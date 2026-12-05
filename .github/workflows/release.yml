@@ -70,6 +70,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # preflight: ids/versions/resources line up. logo: your image -> logo.png (skipped if absent)
+      - name: Preflight and logo
+        shell: bash
+        run: |
+          python -m pip install --quiet pillow
+          python tools/preflight.py
+          python tools/make_logo.py
+
       - name: Build the mod
         id: build
         uses: geode-sdk/build-geode-mod@main
@@ -130,6 +142,18 @@ jobs:
       - name: Retarget mod.json at GD 2.2081 / Geode 5.11.2
         shell: bash
         run: python tools/retarget-gd-version.py 2.2081 5.11.2
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # preflight: ids/versions/resources line up. logo: your image -> logo.png (skipped if absent)
+      - name: Preflight and logo
+        shell: bash
+        run: |
+          python -m pip install --quiet pillow
+          python tools/preflight.py
+          python tools/make_logo.py
 
       - name: Build the mod
         id: build
