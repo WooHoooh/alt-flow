@@ -26,7 +26,8 @@ elif "v" + found.group(1) != version:
     errors.append(f"CMakeLists.txt VERSION {found.group(1)} and mod.json {version} differ - keep them the same")
 
 gd = mod.get("gd", {})
-for platform in ("win", "android"):  # "android" covers both the 32-bit and the 64-bit build
+# "android" covers both the 32-bit and the 64-bit build
+for platform in ("win", "mac", "ios", "android"):
     if platform not in gd:
         errors.append(f"mod.json gd has no {platform!r} entry")
 

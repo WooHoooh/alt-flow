@@ -22,7 +22,8 @@ The switch at the top turns the assist on and off (F7 does too on PC). The first
 - **CPS on screen (Show CPS):** your clicks per second in the bottom-left corner, green while the assist is spamming.
 
 ## Platforms
-Windows, Android 64-bit (ARM64) and Android 32-bit (ARMv7).
+Windows, macOS, iOS (JIT and JIT-less), Android 64-bit (ARM64) and Android 32-bit (ARMv7).
+Geometry Dash 2.2091 (Geode 6.x) and 2.2081 (Geode 5.x).
 
 Designed to run alongside afterflow.
 

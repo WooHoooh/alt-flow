@@ -1,7 +1,16 @@
 name: Build Alt Flow
 
-# Builds Windows, Android 32-bit (ARMv7) and Android 64-bit (ARM64), then merges them into ONE
-# .geode file. Run it from the Actions tab ("Run workflow") or just push.
+# Builds Windows, macOS, iOS, Android 32-bit (ARMv7) and Android 64-bit (ARM64), for two
+# Geometry Dash versions, and merges each set into its own .geode file:
+#
+#   * "Alt Flow"           - GD 2.2091 (Geode 6.x), the current target
+#   * "Alt Flow GD 2.2081" - GD 2.2081 (Geode 5.x), the previous one
+#
+# Run it from the Actions tab ("Run workflow") or just push.
+#
+# The merge never uses zstd: the iOS loader (JIT and JIT-less) unpacks .geode files with minizip
+# only, so a zstd package lists its entries and extracts none of them, and the game then reports
+# "No binary could be found for current platform".
 
 on:
   workflow_dispatch:
@@ -9,7 +18,13 @@ on:
     branches:
       - "**"
 
+permissions:
+  contents: read
+
 jobs:
+  # ------------------------------------------------------------------ 2.2091
+  # The current target: Geode 6.x / GD 2.2091. Every platform is built from the same checkout and
+  # the platform packages are merged into one package by the `package` job below.
   build:
     strategy:
       fail-fast: false
@@ -17,13 +32,33 @@ jobs:
         config:
           - name: Windows
             os: windows-latest
+            id: win
+
+          # Intel runners avoid the long macOS arm64 queue. Both the universal macOS build and
+          # the iOS build work on Intel hosts.
+          - name: macOS
+            os: macos-26-intel
+            id: mac
+            target: MacOS
+
+          - name: iOS
+            os: macos-26-intel
+            id: ios
+            target: iOS
+            # pinned, but it has to be a commit whose bindings tree contains bindings/2.2091:
+            # the ios job builds codegen locally and it has nothing to generate for a gd version
+            # the pin predates
+            bindings-ref: d809df8ec8dd138e07fee335c2eba6df8c08acb8
+            configure-args: -DSKIP_BUILDING_CODEGEN=OFF
 
           - name: Android32
             os: ubuntu-latest
+            id: android32
             target: Android32
 
           - name: Android64
             os: ubuntu-latest
+            id: android64
             target: Android64
 
     name: ${{ matrix.config.name }}
@@ -47,67 +82,171 @@ jobs:
       - name: Build the mod
         uses: geode-sdk/build-geode-mod@main
         with:
+          sdk: given
+          cli: latest
           combine: true
           target: ${{ matrix.config.target }}
+          bindings-ref: ${{ matrix.config.bindings-ref }}
+          configure-args: ${{ matrix.config.configure-args }}
 
   package:
-    name: Package builds
+    name: Package builds (GD 2.2091)
     runs-on: ubuntu-latest
     needs: ["build"]
     # still package what did build if one platform failed; the check below then goes red
     if: ${{ !cancelled() }}
 
     steps:
-      - uses: geode-sdk/build-geode-mod/combine@main
+      - uses: actions/checkout@v4
+
+      # Pinned: build-geode-mod 61a56c6 flipped `zstd` to true by default, and zstd is exactly
+      # what breaks the mod on ios. The geode ios loader has no zstd, so a zstd package lists its
+      # entries and extracts none of them, and the game reports "No binary could be found for
+      # current platform".
+      - uses: geode-sdk/build-geode-mod/combine@61a56c697aea9655e3f31c6c1b83870431f30434
         id: build
+        with:
+          zstd: false
+
+      - name: Check the package
+        shell: bash
+        env:
+          OUT: ${{ steps.build.outputs.build-output }}
+        run: python3 tools/check_package.py "$OUT"
 
       - uses: actions/upload-artifact@v4
         with:
           name: Alt Flow
           path: ${{ steps.build.outputs.build-output }}
 
-      - name: Check every platform is in the package
+  # ------------------------------------------------------------------ 2.2081
+  # The previous game version. GD 2.2081 runs the Geode 5.x line, which is a different SDK from
+  # the 6.x SDK that 2.2091 uses, so this cannot be another entry of the matrix above: it needs
+  # its own SDK and its own mod.json retarget.
+  #
+  # It builds the same five platforms as the 2.2091 matrix, but its packages are uploaded under
+  # their own artifact names (geode-2081-*) so the 2.2091 combiner never sees them, and the
+  # `package-2081` job below merges them into a second, separate package.
+  build-2081:
+    name: ${{ matrix.config.name }} (GD 2.2081)
+    runs-on: ${{ matrix.config.os }}
+    if: ${{ vars.SKIP_GD_2081 != 'true' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        config:
+          - name: Windows
+            os: windows-latest
+            id: win
+
+          - name: macOS
+            os: macos-26-intel
+            id: mac
+            target: MacOS
+
+          - name: iOS
+            os: macos-26-intel
+            id: ios
+            target: iOS
+
+          - name: Android32
+            os: ubuntu-latest
+            id: android32
+            target: Android32
+
+          - name: Android64
+            os: ubuntu-latest
+            id: android64
+            target: Android64
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # Geode refuses to configure when mod.json disagrees with the installed SDK, so the two
+      # version fields are rewritten in the checkout.
+      - name: Retarget mod.json at GD 2.2081 / Geode 5.11.2
         shell: bash
-        env:
-          OUT: ${{ steps.build.outputs.build-output }}
+        run: python tools/retarget-gd-version.py 2.2081 5.11.2
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Preflight and logo
+        shell: bash
         run: |
-          python3 - <<'PY'
-          import glob, json, os, sys, zipfile
+          python -m pip install --quiet pillow
+          python tools/preflight.py
+          python tools/make_logo.py
 
-          out = os.environ["OUT"]
-          files = [out] if os.path.isfile(out) else sorted(glob.glob(os.path.join(out, "**", "*.geode"), recursive=True))
-          if not files:
-              print("::error title=Alt Flow::No .geode file found in the build output")
-              sys.exit(1)
+      - name: Build the mod
+        id: build
+        uses: geode-sdk/build-geode-mod@main
+        with:
+          sdk: given
+          cli: latest
+          # combine: false keeps the build action from uploading a "geode-build-<platform>"
+          # artifact: those names belong to the 2.2091 matrix, and the 2.2091 combiner merges
+          # exactly those. This job uploads its own packages under the geode-2081-* names instead.
+          combine: false
+          target: ${{ matrix.config.target }}
 
-          missing = False
-          lines = ["## Alt Flow package", ""]
-          for path in files:
-              with zipfile.ZipFile(path) as z:
-                  names = z.namelist()
-                  info = json.loads(z.read("mod.json"))
-              lines += [f"`{os.path.basename(path)}` - {info.get('name')} {info.get('version')}", ""]
-              checks = [
-                  ("Windows", any(n.endswith(".dll") for n in names)),
-                  ("Android 64-bit (ARM64)", any(n.endswith(".android64.so") for n in names)),
-                  ("Android 32-bit (ARMv7)", any(n.endswith(".android32.so") for n in names)),
-              ]
-              for label, ok in checks:
-                  lines.append(f"- {'[ok]' if ok else '[MISSING]'} {label}")
-                  if not ok:
-                      missing = True
-                      print(f"::error title=Alt Flow::{label} is missing from the package - open that platform's job above and read its compile error")
-              has_logo = "logo.png" in names
-              lines.append(f"- {'[ok]' if has_logo else '[none]'} logo.png")
-              if not has_logo:
-                  print("::warning title=Alt Flow::No logo.png in the package - add your image to the repo as logo-source.webp (or .png/.jpg) and run again")
-              lines += ["", "<details><summary>files</summary>", "", *[f"- {n}" for n in names], "", "</details>"]
+      - name: Upload the GD 2.2081 build
+        if: ${{ always() && steps.build.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: geode-2081-${{ matrix.config.id }}
+          path: ${{ steps.build.outputs.build-output }}/*.geode
+          if-no-files-found: error
 
-          text = "\n".join(lines) + "\n"
-          print(text)
-          summary = os.environ.get("GITHUB_STEP_SUMMARY")
-          if summary:
-              with open(summary, "a", encoding="utf-8") as f:
-                  f.write(text)
-          sys.exit(1 if missing else 0)
-          PY
+  package-2081:
+    name: Package builds (GD 2.2081)
+    runs-on: ubuntu-latest
+    needs: ["build-2081"]
+    if: ${{ !cancelled() }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: geode-sdk/cli/.github/actions/setup@main
+        with:
+          version: latest
+
+      # only the 2.2081 packages, the 2.2091 ones are named geode-build-*
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: geode-2081-*
+          path: artifacts
+
+      # the same merge the geode combine action does, without the --zstd flag:
+      # zstd is what breaks the mod on ios
+      - name: Merge the platform packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          for mod in $(find ./artifacts -name '*.geode' -type f -printf "%f\n" | sort -u); do
+            args=""
+            for platform in win mac android32 android64 ios; do
+              if [ -f "./artifacts/geode-2081-$platform/$mod" ]; then
+                args="$args ./artifacts/geode-2081-$platform/$mod"
+              fi
+            done
+            if [ -z "$args" ]; then
+              echo "no 2.2081 package found for $mod" >&2
+              exit 1
+            fi
+            echo "Merging $mod:$args"
+            geode package merge $args
+            first=$(echo $args | awk '{print $1}')
+            cp "$first" out/
+          done
+
+      - name: Check the package
+        shell: bash
+        run: python3 tools/check_package.py out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Alt Flow GD 2.2081
+          path: out

@@ -1,3 +1,10 @@
+# v1.10.0
+- iOS support (JIT and JIT-less) and macOS support. The one .geode now holds Windows, macOS, iOS, Android 64-bit and Android 32-bit.
+- Now builds for Geometry Dash 2.2091 (Geode 6.x) and 2.2081 (Geode 5.x). The Actions tab gives you both packages: **Alt Flow** and **Alt Flow GD 2.2081**.
+- The iOS binary is signed when it is built, so the loader can load it, and the package is merged without zstd, which the iOS loader cannot read.
+- Added the missing test file the README talks about: `tests/assist_test.cpp`.
+- The package is checked after every build: every platform has to be in it, and it must not be zstd compressed.
+
 # v1.9.0
 - Ascending and descending wave spam. New Wave page: pick Level, Up or Down and an angle from 5 to 35 degrees. Up and Down keep your CPS and tilt the zigzag; Level works as before.
 - The Live page says Climbing or Falling while the assist flies a tilted wave.
