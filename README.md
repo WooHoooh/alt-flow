@@ -15,6 +15,16 @@ The run summary lists what is inside. A platform that fails to compile shows as 
 
 The package is merged without zstd on purpose: the iOS loader unpacks .geode files with minizip only, so a zstd package would list its files and extract none of them.
 
+## Releases
+- **Push to `main`** and the workflow builds everything and publishes a GitHub release for the version in `mod.json` (the release is updated, not duplicated, if it already exists). Set the repo variable `SKIP_AUTO_RELEASE` to `true` to switch that off.
+- **Push a tag** (`v1.10.0`) and `.github/workflows/release.yml` builds everything from scratch and publishes the release for that tag. The tag has to match the version in `mod.json`, or the run stops.
+
+The release carries two files, one per game version:
+- `alternate.altflow.geode` - Geometry Dash 2.2091 (Geode 6.x)
+- `alternate.altflow-2.2081.geode` - Geometry Dash 2.2081 (Geode 5.x)
+
+The names matter: the in-game update downloads `releases/latest/download/alternate.altflow.geode`.
+
 ## Install
 - Android: copy the .geode to `/storage/emulated/0/Android/media/com.geode.launcher/game/geode/mods/`. The same file works on 32-bit and 64-bit phones.
 - Windows: put it in the `geode/mods` folder of your Geometry Dash folder.

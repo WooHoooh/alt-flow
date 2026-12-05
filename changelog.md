@@ -4,6 +4,7 @@
 - The iOS binary is signed when it is built, so the loader can load it, and the package is merged without zstd, which the iOS loader cannot read.
 - Added the missing test file the README talks about: `tests/assist_test.cpp`.
 - The package is checked after every build: every platform has to be in it, and it must not be zstd compressed.
+- Releases are made by GitHub Actions: a push to main publishes the release for the version in mod.json, and pushing a tag (v1.10.0) runs the release workflow from scratch. Both packages are attached: `alternate.altflow.geode` (2.2091) and `alternate.altflow-2.2081.geode` (2.2081).
 
 # v1.9.0
 - Ascending and descending wave spam. New Wave page: pick Level, Up or Down and an angle from 5 to 35 degrees. Up and Down keep your CPS and tilt the zigzag; Level works as before.

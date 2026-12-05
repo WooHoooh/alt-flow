@@ -239,7 +239,7 @@ jobs:
             echo "Merging $mod:$args"
             geode package merge $args
             first=$(echo $args | awk '{print $1}')
-            cp "$first" out/
+            cp "$first" out/alternate.altflow-2.2081.geode
           done
 
       - name: Check the package
@@ -250,3 +250,34 @@ jobs:
         with:
           name: Alt Flow GD 2.2081
           path: out
+
+  # ------------------------------------------------------------------ release
+  # The packages are built, so publish them: a release for the version in mod.json, with both
+  # packages attached. A release that already exists is updated, not duplicated. Set the repo
+  # variable SKIP_AUTO_RELEASE to true to keep the workflow from publishing anything.
+  release:
+    name: Publish the release
+    runs-on: ubuntu-latest
+    needs: ["package", "package-2081"]
+    if: ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SKIP_AUTO_RELEASE != 'true' && needs.package.result == 'success' }}
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: Alt Flow
+          path: packages/2091
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: Alt Flow GD 2.2081
+          path: packages/2081
+
+      - name: Publish the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 tools/publish_release.py packages/2091/alternate.altflow.geode packages/2081/alternate.altflow-2.2081.geode
