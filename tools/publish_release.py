@@ -27,10 +27,21 @@ def run(args, **kwargs):
     return subprocess.run(args, check=True, **kwargs)
 
 
+def git_identity():
+    """Who the tag is committed as: the actor that started the run."""
+    actor = os.environ.get("GITHUB_ACTOR") or "github-actions"
+    return actor, f"{actor}@users.noreply.github.com"
+
+
 def mod_version():
+    """The version in mod.json, as written (e.g. "v1.10.0")."""
     data = json.loads((ROOT / "mod.json").read_text(encoding="utf-8"))
-    version = str(data.get("version", ""))
-    return version.lstrip("v")
+    return str(data.get("version", ""))
+
+
+def plain_version():
+    """The same version without the leading v (e.g. "1.10.0")."""
+    return mod_version().lstrip("v")
 
 
 def changelog_section(version):
@@ -78,11 +89,15 @@ def main(argv):
     ap.add_argument("--dry-run", action="store_true", help="write the notes and stop")
     args = ap.parse_args(argv[1:])
 
-    version = mod_version()
-    tag = (args.tag or version).lstrip("v")
-    if tag != version:
-        print(f"mod.json says v{version} but the tag is {tag} - fix one of them first", file=sys.stderr)
-        return 1
+    version = plain_version()
+    if args.tag:
+        tag = args.tag
+        if tag.lstrip("v") != version:
+            print(f"mod.json says v{version} but the tag is {tag} - fix one of them first", file=sys.stderr)
+            return 1
+    else:
+        # the tag is the version as mod.json writes it, so v1.10.0 stays v1.10.0
+        tag = mod_version()
 
     assets = [a for a in args.assets if os.path.isfile(a)]
     missing = [a for a in args.assets if not os.path.isfile(a)]
@@ -110,7 +125,12 @@ def main(argv):
         stderr=subprocess.DEVNULL,
     ).returncode == 0
     if not exists:
-        run(["git", "tag", "-a", tag, "-m", f"Alt Flow v{tag}"], cwd=ROOT)
+        name, email = git_identity()
+        run(
+            ["git", "-c", f"user.name={name}", "-c", f"user.email={email}",
+             "tag", "-a", tag, "-m", f"Alt Flow v{version}"],
+            cwd=ROOT,
+        )
         run(["git", "push", "origin", tag], cwd=ROOT)
     else:
         print(f"tag {tag} already exists")
