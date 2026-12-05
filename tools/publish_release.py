@@ -6,8 +6,8 @@ drift apart. The notes are the top section of changelog.md, plus what the
 packages are and where they go.
 
 The asset names matter: the in-game update downloads
-    releases/latest/download/alternate.altflow.geode          (gd 2.2091)
-    releases/latest/download/alternate.altflow-2.2081.geode  (gd 2.2081)
+    releases/latest/download/lumin.altflow.geode          (gd 2.2091)
+    releases/latest/download/lumin.altflow-2.2081.geode  (gd 2.2081)
 so each game version gets its own file inside the same release.
 
 usage: publish_release.py [--tag TAG] [--title TITLE] [--notes-file FILE] ASSET...
@@ -63,8 +63,8 @@ def changelog_section(version):
 
 def write_notes(version, path):
     packages = {
-        "alternate.altflow.geode": "Geometry Dash 2.2091 (Geode 6.x)",
-        "alternate.altflow-2.2081.geode": "Geometry Dash 2.2081 (Geode 5.x)",
+        "lumin.altflow.geode": "Geometry Dash 2.2091 (Geode 6.x)",
+        "lumin.altflow-2.2081.geode": "Geometry Dash 2.2081 (Geode 5.x)",
     }
     lines = [f"**Alt Flow v{version}**", "", changelog_section(version), "", "**packages**"]
     for name, what in packages.items():

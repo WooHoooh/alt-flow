@@ -11,7 +11,7 @@ Two things go wrong often enough to be worth a check:
 
 Usage:
     python tools/check_package.py path/to/output
-    python tools/check_package.py alternate.altflow.geode
+    python tools/check_package.py lumin.altflow.geode
 """
 import glob
 import json

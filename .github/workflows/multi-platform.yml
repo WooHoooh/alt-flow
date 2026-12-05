@@ -239,7 +239,7 @@ jobs:
             echo "Merging $mod:$args"
             geode package merge $args
             first=$(echo $args | awk '{print $1}')
-            cp "$first" out/alternate.altflow-2.2081.geode
+            cp "$first" out/lumin.altflow-2.2081.geode
           done
 
       - name: Check the package
@@ -280,4 +280,4 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: python3 tools/publish_release.py packages/2091/alternate.altflow.geode packages/2081/alternate.altflow-2.2081.geode
+        run: python3 tools/publish_release.py packages/2091/lumin.altflow.geode packages/2081/lumin.altflow-2.2081.geode

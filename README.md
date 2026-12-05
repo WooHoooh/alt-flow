@@ -6,7 +6,7 @@ A Geode mod for Geometry Dash 2.2091 and 2.2081: spam the jump button fast enoug
 1. Put these files in your repo, replacing the old ones. The workflow is `.github/workflows/multi-platform.yml`.
 2. Add your logo image to the repo root, as `logo-source.webp` (or `.png` / `.jpg`; any name works if it is the only image there). The build turns it into `logo.png`: cropped to the icon, transparent outside the rounded corners, 336x336. A `logo.png` you commit yourself is used as it is.
 3. Actions tab, "Build Alt Flow", Run workflow (pushing also starts it). When it finishes you get two artifacts:
-   - **Alt Flow** - `alternate.altflow.geode` for Geometry Dash 2.2091 (Geode 6.x)
+   - **Alt Flow** - `lumin.altflow.geode` for Geometry Dash 2.2091 (Geode 6.x)
    - **Alt Flow GD 2.2081** - the same mod for Geometry Dash 2.2081 (Geode 5.x)
 
    Each one holds Windows, macOS, iOS, Android 64-bit and Android 32-bit in a single file.
@@ -20,10 +20,10 @@ The package is merged without zstd on purpose: the iOS loader unpacks .geode fil
 - **Push a tag** (`v1.10.0`) and `.github/workflows/release.yml` builds everything from scratch and publishes the release for that tag. The tag has to match the version in `mod.json`, or the run stops.
 
 The release carries two files, one per game version:
-- `alternate.altflow.geode` - Geometry Dash 2.2091 (Geode 6.x)
-- `alternate.altflow-2.2081.geode` - Geometry Dash 2.2081 (Geode 5.x)
+- `lumin.altflow.geode` - Geometry Dash 2.2091 (Geode 6.x)
+- `lumin.altflow-2.2081.geode` - Geometry Dash 2.2081 (Geode 5.x)
 
-The names matter: the in-game update downloads `releases/latest/download/alternate.altflow.geode`.
+The names matter: the in-game update downloads `releases/latest/download/lumin.altflow.geode`.
 
 ## Install
 - Android: copy the .geode to `/storage/emulated/0/Android/media/com.geode.launcher/game/geode/mods/`. The same file works on 32-bit and 64-bit phones.
