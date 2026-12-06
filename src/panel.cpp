@@ -619,14 +619,14 @@ protected:
 
         static Stepper const angleStep = {"wave-angle", "Angle (degrees)", 5, 35, 5, ""};
         stepperRow(angleRowRect(), angleStep);
-        if (path == "straight" && !match) { // the angle does nothing while the path is level
+        if (path == "straight") { // the angle does nothing while the path is level
             auto dim = drawNode();
             roundRect(dim, angleRowRect(), 8, c4(cBg(), .5f));
             m_root->addChild(dim, 12);
         }
         float y = angleRowRect().getMinY() - 14;
         label("Wave only. Up and Down keep your CPS and tilt the zigzag.", FontKind::Body, 10.f, cMute(), {PAD + 2, y}, {0.f, .5f}, nullptr, W - 2 * PAD - 4);
-        label(match ? "Level climbs in tight steps while Match your speed is on."
+        label(match ? "Level copies your click pattern while Match your speed is on."
                     : "Level follows Go straight on the Speed page.",
               FontKind::Body, 10.f, cMute(), {PAD + 2, y - 13}, {0.f, .5f}, nullptr, W - 2 * PAD - 4);
     }
@@ -639,10 +639,13 @@ protected:
             "It only takes over in the modes you pick.",
             "Climbing and falling wave spam, same CPS.",
         };
-        // with Match your speed on, the wave climbs in tight steps instead of flying level
+        // with Match your speed on, the wave copies your click pattern instead of flying level
         std::string hint = hints[m_tab];
         if (m_tab == 3 && mod()->getSettingValue<std::string>("rhythm") == "match your speed") {
-            hint = "Match your speed: the wave climbs in tight steps.";
+            hint = "Match your speed: the wave copies your click pattern.";
+        }
+        if (m_tab == 0 && aa::liveView().active) {
+            hint = "Stop spamming or hold the button to take control back.";
         }
         float right = (m_tab == 1 ? resetRect().getMinX() : settingsRect().getMinX()) - 10;
         label(hint, FontKind::Body, 10.f, cMute(), {PAD + 1, 15}, {0.f, .5f}, nullptr, right - PAD);

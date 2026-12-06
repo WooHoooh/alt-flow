@@ -1,7 +1,11 @@
-# v1.11.0
-- Match my speed now makes the wave climb in tight steps: it goes up while the dip between the climbs stays small, so the wave gets smaller as it climbs. It works on the level wave path too, and a wave path that says down still goes down.
+# v1.12.0
+- Fixed the wave on Match your speed: it no longer climbs forever on its own. It copies your click pattern now, so the wave goes up when you hold the button more (the way you spam to climb), keeps the shape of your own spam, and stops when you stop.
+- Holding the button down for a moment hands control back right away, instead of waiting for the spam to time out.
 - The pause menu button is the mod's own icon now, and the panel shows the same icon in its header instead of the drawn mark.
 - New logo: the icon on the repo root is `altflow.png`, and the build turns it into the packaged `logo.png`.
+
+# v1.11.0
+- Match my speed now makes the wave climb in tight steps: it goes up while the dip between the climbs stays small, so the wave gets smaller as it climbs. It works on the level wave path too, and a wave path that says down still goes down.
 
 # v1.10.0
 - iOS support (JIT and JIT-less) and macOS support. The one .geode now holds Windows, macOS, iOS, Android 64-bit and Android 32-bit.

@@ -121,13 +121,9 @@ bool flyingMode(Mode m) {
     return m == Ship || m == Wave || m == Ufo || m == Swing;
 }
 
-// ascending (+1) or descending (-1) wave spam; 0 for every other mode and for a level wave.
-// With "Match your speed" the wave climbs in tight steps even on the level path, so it goes up
-// while the dips between the climbs stay small. A wave page that says "down" still wins.
+// ascending (+1) or descending (-1) wave spam; 0 for every other mode and for a level wave
 int tiltOf(Mode m) {
-    if (m != Wave) return 0;
-    if (g_cfg.matchYou && g_cfg.wavePath == 0) return 1;
-    return g_cfg.wavePath;
+    return m == Wave ? g_cfg.wavePath : 0;
 }
 
 // the rise per run that tilt asks for
@@ -141,7 +137,14 @@ int stepAssist(PlayerObject* p, unsigned tick) {
     double period = 240.0 / g_cps;
     if (int tilt = tiltOf(mode)) {
         return aa::tiltStep(g_tilt, g_rhythm, g_down, tick, p->getPositionX(), p->getPositionY(), p->m_isUpsideDown ? -1.0 : 1.0, period,
-                            tiltSlope(tilt), g_cfg.matchYou);
+                            tiltSlope(tilt));
+    }
+    if (mode == Wave && g_cfg.matchYou) {
+        // Match your speed on a level wave: copy your own spam, hold for as long as you hold and
+        // release for as long as you release. The wave then goes up when you hold the button more
+        // (the way you spam to climb) and stops when you stop. Go straight does not get a say here:
+        // it would flatten the wave into a small zigzag instead of letting it go up.
+        return aa::patternStep(g_rhythm, g_down, tick, period, g_detector.holdFraction());
     }
     if (g_cfg.straight && flyingMode(mode)) {
         g_level.held = g_down;
@@ -240,11 +243,12 @@ class $modify(AAGameLayer, GJBaseGameLayer) {
                 // the click that triggered it is its first click, so there's no gap at the start
                 int tilt = tiltOf(mode);
                 double up = pl->m_player1->m_isUpsideDown ? -1.0 : 1.0;
+                bool pattern = mode == Wave && g_cfg.matchYou && tilt == 0;
                 g_rhythm.start(tick);
                 g_rhythm.step(tick, 240.0 / g_cps,
-                              tilt ? (g_cfg.matchYou ? g_tilt.matchHoldFraction(tiltSlope(tilt), up) : g_tilt.holdFraction(tiltSlope(tilt), up))
-                                   : g_cfg.hold,
-                              tilt != 0);
+                              tilt ? g_tilt.holdFraction(tiltSlope(tilt), up)
+                                   : pattern ? g_detector.holdFraction() : g_cfg.hold,
+                              tilt != 0 || pattern);
                 g_level.start(pl->m_player1->getPositionY());
                 g_level.change(true);
                 g_tilt.start(pl->m_player1->getPositionX(), pl->m_player1->getPositionY());

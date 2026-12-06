@@ -8,7 +8,7 @@
 	},
 	"id": "lumin.altflow",
 	"name": "Alt Flow",
-	"version": "v1.11.0",
+	"version": "v1.12.0",
 	"developer": "Lumin",
 	"description": "Spam fast enough and it takes over, clicking at a steady rate you choose. Comes with a clean control panel.",
 	"tags": [
@@ -87,7 +87,7 @@
 		"rhythm": {
 			"type": "string",
 			"name": "Speed",
-			"description": "fixed: spam at the speeds below. match your speed: spam at the rate you're clicking, just perfectly even. On the wave it also makes the wave climb in tight steps, so it goes up while the wave gets smaller.",
+			"description": "fixed: spam at the speeds below. match your speed: spam at the rate you're clicking, just perfectly even. On a level wave it also copies how long you hold the button, so the wave goes up when you hold more and stops when you stop.",
 			"default": "fixed",
 			"one-of": [
 				"fixed",
@@ -145,7 +145,7 @@
 		"wave-path": {
 			"type": "string",
 			"name": "Wave path",
-			"description": "straight: the wave follows Go straight and stays level. up or down: ascending or descending wave spam, at the Wave CPS, tilted by Wave angle. With Speed on match your speed the wave climbs in tight steps either way.",
+			"description": "straight: the wave follows Go straight and stays level. up or down: ascending or descending wave spam, at the Wave CPS, tilted by Wave angle. With Speed on match your speed a level wave copies your own click pattern instead.",
 			"default": "straight",
 			"one-of": [
 				"straight",

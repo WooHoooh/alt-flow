@@ -7,19 +7,36 @@
 
 namespace aa {
 
-// Watches your presses and releases (seconds) and decides when you are spamming.
+// Watches your presses and releases (seconds) and decides when you are spamming. It also keeps
+// the shape of your spam: how long you hold the button compared to how long between the presses.
 struct Detector {
     double times[4] = {};
     int count = 0;
     double lastRelease = -1e9;
+    double lastPress = -1e9;
+    double avgHold = 0.0; // how long you hold the button, in seconds
+    double avgGap = 0.0;  // how long between your presses, in seconds
 
     void press(double t) {
+        if (lastPress > -1e8) {
+            double gap = t - lastPress;
+            if (gap > 0.0) avgGap = avgGap > 0.0 ? avgGap * .7 + gap * .3 : gap;
+            if (lastRelease < lastPress) { // you never let go, so the button was down all along
+                avgHold = avgHold > 0.0 ? avgHold * .7 + (t - lastPress) * .3 : t - lastPress;
+            }
+        }
         std::copy(times + 1, times + 4, times);
         times[3] = t;
         count = std::min(count + 1, 4);
+        lastPress = t;
     }
 
-    void release(double t) { lastRelease = t; }
+    void release(double t) {
+        if (lastPress > -1e8 && t > lastPress) {
+            avgHold = avgHold > 0.0 ? avgHold * .7 + (t - lastPress) * .3 : t - lastPress;
+        }
+        lastRelease = t;
+    }
 
     double last() const { return times[3]; }
 
@@ -47,9 +64,26 @@ struct Detector {
         return now - std::max(last(), lastRelease) <= gap;
     }
 
+    // How much of each of your clicks you hold the button down: 0.5 is even spam, more than that
+    // sends the wave up, less than that sends it down. It is your own shape, averaged out so the
+    // assist stays steady.
+    double holdFraction() const {
+        if (avgGap <= 0.0) return .5;
+        return std::clamp(avgHold / avgGap, .05, .95);
+    }
+
+    // How long you have been holding the button down, in seconds. Zero when you are not holding.
+    double holdingFor(double now) const {
+        if (lastPress < -1e8 || lastRelease > lastPress) return 0.0;
+        return now - lastPress;
+    }
+
     void reset() {
         count = 0;
         lastRelease = -1e9;
+        lastPress = -1e9;
+        avgHold = 0.0;
+        avgGap = 0.0;
     }
 };
 
@@ -173,29 +207,27 @@ struct Tilt {
     double holdFraction(double slope, double up) const {
         return std::clamp(0.5 + 0.5 * slope * up / k, 0.12, 0.88);
     }
-
-    // Match your speed: the wave climbs in tight steps. The button stays down (or, with gravity
-    // flipped, stays up) for most of the click, so the wave keeps going the way the wave page says
-    // while the dip between the climbs stays small: it goes up and it gets smaller at the same time.
-    // A steeper angle still tightens it further.
-    double matchHoldFraction(double slope, double up) const {
-        double want = slope * up;           // the way the wave should travel
-        double hold = 0.5 + 0.5 * want / k; // the plain climb, as a hold fraction
-        if (want > 0) return std::clamp(std::max(hold, .8), 0.12, 0.92); // hold long, dip short
-        return std::clamp(std::min(hold, .2), 0.08, 0.88);               // tap short, dip short
-    }
 };
 
 // One tick of tilted wave spam: +1 press, -1 release, 0 nothing. `down` is what the assist last told the game.
-// `tight` holds the button longer, which climbs the wave and keeps its dips small.
 inline int tiltStep(Tilt& tilt, Rhythm& rhythm, bool down, unsigned tick, double x, double y, double up, double period,
-                    double slope, bool tight = false) {
+                    double slope) {
     tilt.observe(x, y);
     if (rhythm.held != down) { // the last click came from the leveler
         rhythm.held = down;
         rhythm.releaseAt = tick;
     }
-    return rhythm.step(tick, period, tight ? tilt.matchHoldFraction(slope, up) : tilt.holdFraction(slope, up), true);
+    return rhythm.step(tick, period, tilt.holdFraction(slope, up), true);
+}
+
+// One tick of spam that copies your own shape: the button is held for the same part of every
+// click that you hold it, so the wave goes where your own spam goes.
+inline int patternStep(Rhythm& rhythm, bool down, unsigned tick, double period, double holdFraction) {
+    if (rhythm.held != down) { // the last click came from the leveler
+        rhythm.held = down;
+        rhythm.releaseAt = tick;
+    }
+    return rhythm.step(tick, period, holdFraction, true);
 }
 
 } // namespace aa

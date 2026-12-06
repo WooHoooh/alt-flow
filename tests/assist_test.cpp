@@ -101,33 +101,55 @@ void testTilt() {
     check(t.holdFraction(0.0, 1.0) > .49 && t.holdFraction(0.0, 1.0) < .51, "a level wave is half and half");
 }
 
-void testMatchHold() {
-    aa::Tilt t;
-    t.start(0.0, 0.0);
-    t.observe(10.0, 5.0); // moves 1 up for 1 across, so k is around 1
-    double slope = .36;   // the default wave angle of 20 degrees
-    double plain = t.holdFraction(slope, 1.0);
-    double tight = t.matchHoldFraction(slope, 1.0);
+void testDetectorPattern() {
+    // ten clicks a second, each held for half the time: even spam
+    aa::Detector even;
+    for (int i = 0; i < 8; ++i) {
+        double t = i * .1;
+        even.press(t);
+        even.release(t + .05);
+    }
+    checkNear(even.holdFraction(), .5, .02, "even spam holds the button half the time");
 
-    // the wave goes up: more of the click moves it the way the wave page says
-    check(tight > .5, "the matched climb holds the button down");
-    check(2 * tight - 1 > 2 * plain - 1, "the matched climb climbs more than the plain one");
-    // and the wave gets smaller: the dip is a smaller part of the click
-    check(1 - tight < 1 - plain, "the dip between the climbs is smaller");
-    check(1 - tight <= .21, "the dip is at most a fifth of the click");
+    // holding longer than you wait: the wave goes up
+    aa::Detector up;
+    for (int i = 0; i < 8; ++i) {
+        double t = i * .1;
+        up.press(t);
+        up.release(t + .07);
+    }
+    check(up.holdFraction() > .65, "holding longer than you wait sends the wave up");
 
-    // with the gravity flipped the button is the other way round, but the wave still climbs
-    double flipped = t.matchHoldFraction(slope, -1.0);
-    check(flipped < .5, "flipped, the button is only held briefly");
-    check(1 - 2 * flipped > 0, "flipped, the wave still climbs");
+    // letting go longer than you press: the wave goes down
+    aa::Detector down;
+    for (int i = 0; i < 8; ++i) {
+        double t = i * .1;
+        down.press(t);
+        down.release(t + .03);
+    }
+    check(down.holdFraction() < .35, "letting go longer sends the wave down");
 
-    // a wave page that says down still goes down
-    double down = t.matchHoldFraction(-slope, 1.0);
-    check(2 * down - 1 < 0, "a falling wave keeps falling");
-    check(down <= .21, "a falling wave dips little too");
+    // holding the button down: the assist hands back control
+    aa::Detector hold;
+    hold.press(1.0);
+    checkNear(hold.holdingFor(1.2), .2, .001, "the detector knows you are holding the button");
+    hold.release(1.25);
+    checkNear(hold.holdingFor(1.3), 0.0, .001, "and knows when you let go again");
+}
 
-    // a steeper angle tightens it further
-    check(t.matchHoldFraction(.7, 1.0) >= tight, "a steeper angle keeps the wave tight");
+void testPatternStep() {
+    aa::Rhythm r;
+    r.start(0);
+    double period = 240.0 / 20.0;
+    int held = 0;
+    bool down = false;
+    for (unsigned tick = 0; tick < 240; ++tick) {
+        int action = aa::patternStep(r, down, tick, period, .7);
+        if (action > 0) down = true;
+        if (action < 0) down = false;
+        if (down) ++held;
+    }
+    checkNear(double(held) / 240.0, .7, .04, "the wave copies the hold of your own spam");
 }
 
 void testTiltStep() {
@@ -148,24 +170,6 @@ void testTiltStep() {
     check(held > 120, "a climbing wave holds the button more than half the time");
 }
 
-void testTiltStepTight() {
-    aa::Tilt t;
-    aa::Rhythm r;
-    t.start(0.0, 0.0);
-    r.start(0);
-    double slope = .36; // the default wave angle of 20 degrees
-    double period = 240.0 / 15.0;
-    int held = 0;
-    bool down = false;
-    for (unsigned tick = 0; tick < 240; ++tick) {
-        int action = aa::tiltStep(t, r, down, tick, tick * 2.0, 0.0, 1.0, period, slope, true);
-        if (action > 0) down = true;
-        if (action < 0) down = false;
-        if (down) ++held;
-    }
-    checkNear(double(held) / 240.0, .8, .05, "the matched climb holds the button about 80% of the time");
-}
-
 } // namespace
 
 int main() {
@@ -174,9 +178,9 @@ int main() {
     testRhythmDither();
     testLeveler();
     testTilt();
-    testMatchHold();
+    testDetectorPattern();
+    testPatternStep();
     testTiltStep();
-    testTiltStepTight();
 
     if (g_failed) {
         std::printf("assist_test: %d check(s) failed\n", g_failed);
