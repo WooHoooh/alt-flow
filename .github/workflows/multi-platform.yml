@@ -99,20 +99,46 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Pinned: build-geode-mod 61a56c6 flipped `zstd` to true by default, and zstd is exactly
+      - uses: geode-sdk/cli/.github/actions/setup@main
+        with:
+          version: latest
+
+      # Only the 2.2091 packages. The geode combine action downloads every artifact of the run,
+      # so the 2.2081 packages would land next to these and the merge would trip over them.
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: geode-build-*
+          path: artifacts
+
+      # The same merge the geode combine action does, without the --zstd flag: zstd is exactly
       # what breaks the mod on ios. The geode ios loader has no zstd, so a zstd package lists its
       # entries and extracts none of them, and the game reports "No binary could be found for
       # current platform".
-      - uses: geode-sdk/build-geode-mod/combine@61a56c697aea9655e3f31c6c1b83870431f30434
-        id: build
-        with:
-          zstd: false
+      - name: Merge the platform packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          for mod in $(find ./artifacts -name '*.geode' -type f -printf "%f\n" | sort -u); do
+            args=""
+            for platform in win mac android32 android64 ios; do
+              if [ -f "./artifacts/geode-build-$platform/$mod" ]; then
+                args="$args ./artifacts/geode-build-$platform/$mod"
+              fi
+            done
+            if [ -z "$args" ]; then
+              echo "no 2.2091 package found for $mod" >&2
+              exit 1
+            fi
+            echo "Merging $mod:$args"
+            geode package merge $args
+            first=$(echo $args | awk '{print $1}')
+            cp "$first" out/lumin.altflow.geode
+          done
 
       - name: Check the package
         shell: bash
-        env:
-          OUT: ${{ steps.build.outputs.build-output }}
-        run: python3 tools/check_package.py "$OUT"
+        run: python3 tools/check_package.py out
 
       - uses: actions/upload-artifact@v4
         with:
