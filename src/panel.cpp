@@ -194,12 +194,13 @@ CCRect pathTileRect(int i) {
     return {PAD + i * (w + 8), TOP - 6 - h, w, h};
 }
 CCRect angleRowRect() { return {PAD, TOP - 6 - 70 - 12 - 22, W - 2 * PAD, 22}; }
+CCRect climbRowRect() { return {PAD, BOTTOM, W - 2 * PAD, 22}; }
 CCRect settingsRect() { return {W - PAD - 82, 5, 82, 20}; }
 CCRect resetRect() { return {W - PAD - 82 - 8 - 112, 5, 112, 20}; }
 
 // the settings the recommended preset resets (their defaults are the recommended values)
 constexpr char const* kPresetKeys[] = {
-    "trigger-cps", "quick-start", "go-straight", "rhythm", "hold-percent", "cps-ship", "cps-wave", "cps-ufo", "cps-swing",
+    "trigger-cps", "quick-start", "go-straight", "rhythm", "climb-time", "hold-percent", "cps-ship", "cps-wave", "cps-ufo", "cps-swing",
     "target-cps", "mode-ship", "mode-wave", "mode-ufo", "mode-swing", "mode-cube", "mode-ball", "mode-robot", "mode-spider",
 };
 
@@ -624,11 +625,13 @@ protected:
             roundRect(dim, angleRowRect(), 8, c4(cBg(), .5f));
             m_root->addChild(dim, 12);
         }
-        float y = angleRowRect().getMinY() - 14;
-        label("Wave only. Up and Down keep your CPS and tilt the zigzag.", FontKind::Body, 10.f, cMute(), {PAD + 2, y}, {0.f, .5f}, nullptr, W - 2 * PAD - 4);
-        label(match ? "Level copies your click pattern while Match your speed is on."
-                    : "Level follows Go straight on the Speed page.",
-              FontKind::Body, 10.f, cMute(), {PAD + 2, y - 13}, {0.f, .5f}, nullptr, W - 2 * PAD - 4);
+        float y = angleRowRect().getMinY() - 9;
+        label(match ? "Wave only. Level copies your click pattern, then holds."
+                    : "Wave only. Level follows Go straight, Up and Down tilt it.",
+              FontKind::Body, 10.f, cMute(), {PAD + 2, y}, {0.f, .5f}, nullptr, W - 2 * PAD - 4);
+
+        static Stepper const climbStep = {"climb-time", "Climb time (seconds)", 0, 30, 1, ""};
+        stepperRow(climbRowRect(), climbStep);
     }
 
     void footer() {

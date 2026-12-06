@@ -38,6 +38,7 @@ struct Config {
     double trigger = 8.0;
     bool quickStart = false;
     bool matchYou = false;
+    double climbSeconds = 3.0;    // how long the wave may keep climbing with match your speed
     bool straight = true;
     double hold = .5;
     int wavePath = 0;        // wave spam: 0 level, +1 climbing, -1 falling
@@ -58,6 +59,8 @@ bool g_userP1 = true;
 unsigned g_lastTick = ~0u;
 double g_cps = 0.0;      // what the assist is spamming at right now
 double g_since = 0.0;    // when it took over
+double g_climbCeiling = -1e9; // the wave holds here once its climb time is up
+double g_climbStart = 0.0;   // when the current wave climb started
 double g_stoppedAt = -1e9;
 int g_clicks = 0;        // clicks it made since then
 int g_lastMode = -1;
@@ -83,6 +86,7 @@ void readSettings() {
     g_cfg.trigger = static_cast<double>(mod->getSettingValue<int64_t>("trigger-cps"));
     g_cfg.quickStart = mod->getSettingValue<bool>("quick-start");
     g_cfg.matchYou = mod->getSettingValue<std::string>("rhythm") == "match your speed";
+    g_cfg.climbSeconds = mod->getSettingValue<int64_t>("climb-time");
     g_cfg.straight = mod->getSettingValue<bool>("go-straight");
     g_cfg.hold = mod->getSettingValue<int64_t>("hold-percent") / 100.0;
     auto path = mod->getSettingValue<std::string>("wave-path");
@@ -131,26 +135,41 @@ double tiltSlope(int tilt) {
     return tilt * std::tan(g_cfg.waveAngle * 3.14159265358979323846 / 180.0);
 }
 
+// The wave may climb for a while after the takeover, and then it holds the height it reached:
+// the wave can follow your spam up, but it can never run away. Returns true while it may climb.
+bool waveMayClimb(double y) {
+    if (g_climbCeiling > -1e8) return false;                            // the ceiling is set: hold it
+    if (now() - g_climbStart <= g_cfg.climbSeconds) return true;         // still climbing
+    g_climbCeiling = y;                                                  // freeze the height here
+    return false;
+}
+
 // one tick of the assist: tilted wave spam, level flight when Go straight is on, steady spam otherwise
 int stepAssist(PlayerObject* p, unsigned tick) {
     Mode mode = modeOf(p);
     double period = 240.0 / g_cps;
-    if (int tilt = tiltOf(mode)) {
-        return aa::tiltStep(g_tilt, g_rhythm, g_down, tick, p->getPositionX(), p->getPositionY(), p->m_isUpsideDown ? -1.0 : 1.0, period,
-                            tiltSlope(tilt));
-    }
+    double y = p->getPositionY();
+    double up = p->m_isUpsideDown ? -1.0 : 1.0;
+    int half = std::max(1, static_cast<int>(std::lround(period / 2)));
     if (mode == Wave && g_cfg.matchYou) {
         // Match your speed on a level wave: copy your own spam, hold for as long as you hold and
         // release for as long as you release. The wave then goes up when you hold the button more
         // (the way you spam to climb) and stops when you stop. Go straight does not get a say here:
-        // it would flatten the wave into a small zigzag instead of letting it go up.
-        return aa::patternStep(g_rhythm, g_down, tick, period, g_detector.holdFraction());
+        // it would flatten the wave into a small zigzag instead of letting it go up. The climb only
+        // lasts the climb time, after that the wave holds the height it reached.
+        if (waveMayClimb(y)) return aa::patternStep(g_rhythm, g_down, tick, period, g_detector.holdFraction());
+        g_level.held = g_down;
+        return g_level.stepHoldTo(y, up, g_climbCeiling, 1.0, half);
+    }
+    if (int tilt = tiltOf(mode)) {
+        if (g_cfg.matchYou && !waveMayClimb(y)) {
+            g_level.held = g_down;
+            return g_level.stepHoldTo(y, up, g_climbCeiling, 1.0, half);
+        }
+        return aa::tiltStep(g_tilt, g_rhythm, g_down, tick, p->getPositionX(), y, up, period, tiltSlope(tilt));
     }
     if (g_cfg.straight && flyingMode(mode)) {
         g_level.held = g_down;
-        double y = p->getPositionY();
-        double up = p->m_isUpsideDown ? -1.0 : 1.0;
-        int half = std::max(1, static_cast<int>(std::lround(period / 2)));
         int gap = std::max(2, static_cast<int>(std::lround(period)));
         switch (mode) {
             case Ship: return g_level.stepHold(y, up, 10.0, half);
@@ -255,6 +274,8 @@ class $modify(AAGameLayer, GJBaseGameLayer) {
                 g_down = true;
                 g_lastTick = ~0u;
                 g_since = t;
+                g_climbCeiling = -1e9; // the wave may climb again from here
+                g_climbStart = t;
                 g_clicks = 1;
                 g_lastMode = mode;
                 bool level = tilt == 0 && g_cfg.straight && flyingMode(mode);
@@ -285,6 +306,10 @@ class $modify(AAGameLayer, GJBaseGameLayer) {
                     if (mode != g_lastMode) {
                         note("{} -> {} - {:.0f} cps", kModeKeys[g_lastMode], kModeKeys[mode], g_cps);
                         g_lastMode = mode;
+                        if (mode == Wave) { // a new wave may climb again
+                            g_climbCeiling = -1e9;
+                            g_climbStart = now();
+                        }
                     }
                     if (int action = stepAssist(pl->m_player1, tick)) send(this, action > 0);
                 }

@@ -1,3 +1,9 @@
+# v1.13.0
+- The wave on Match your speed cannot run away anymore: it may climb for **Climb time** seconds (Wave page, 3 by default) and then it holds the height it reached, so it stops going up instead of climbing forever.
+- Match your speed on a level wave copies your own click pattern, so the wave goes up when you hold the button more and stops when you stop.
+- Holding the button down for a moment hands control back right away.
+- The pause menu button is the mod's own icon now, and the panel shows the same icon in its header instead of the drawn mark.
+
 # v1.12.0
 - Fixed the wave on Match your speed: it no longer climbs forever on its own. It copies your click pattern now, so the wave goes up when you hold the button more (the way you spam to climb), keeps the shape of your own spam, and stops when you stop.
 - Holding the button down for a moment hands control back right away, instead of waiting for the spam to time out.

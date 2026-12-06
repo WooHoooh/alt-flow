@@ -160,8 +160,13 @@ struct Leveler {
     // Ship, wave: hold while heading below the target. `up` is +1 when pressing moves the
     // player up on screen (normal gravity), -1 when flipped. `minTicks` = shortest press/release.
     int stepHold(double y, double up, double lookahead, int minTicks) {
+        return stepHoldTo(y, up, target, lookahead, minTicks);
+    }
+
+    // The same, but holding a height you pick instead of the target.
+    int stepHoldTo(double y, double up, double targetY, double lookahead, int minTicks) {
         double vy = observe(y);
-        bool want = (target - (y + vy * lookahead)) * up > 0.0;
+        bool want = (targetY - (y + vy * lookahead)) * up > 0.0;
         if (want != held && sinceSwitch >= minTicks) return change(want);
         return 0;
     }

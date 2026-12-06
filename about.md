@@ -15,8 +15,9 @@ The switch at the top turns the assist on and off (F7 does too on PC). The first
 ## What the settings do
 - **Go straight (on by default):** in ship, wave, ufo and swing it holds the height you started spamming at, so you fly flat. Turn it off for a fixed rhythm that can drift up or down.
 - **Speed per mode:** ship 20, wave 15, ufo 12, swing 12, others 10 CPS by default.
-- **Match my speed:** instead of fixed speeds, spam at the rate you're clicking, just perfectly even. On a level wave it also copies how long you hold the button: hold more than you wait and the wave goes up, just like your own spam does, and it stops when you stop.
+- **Match my speed:** instead of fixed speeds, spam at the rate you're clicking, just perfectly even. On a level wave it also copies how long you hold the button: hold more than you wait and the wave goes up, just like your own spam does, and it stops when you stop. It may climb for **Climb time** seconds, and then it holds the height it reached, so the wave can never run away.
 - **Wave path (Wave page):** *Level* is the normal wave spam (it follows Go straight). *Up* and *Down* tilt the zigzag so the trail climbs or falls at the angle you pick, at the same CPS: each click is held longer than it is released (or shorter). It works with gravity flipped and on a mini wave. With Match my speed on, *Level* copies your own click pattern instead of following Go straight.
+- **Climb time (Wave page):** how long the wave may keep climbing up with Match my speed on, in seconds. After that it holds the height it reached. 0 keeps it level.
 - **Hold %:** how much of each click is held down.
 - **Quick start:** kick in after 2 fast clicks instead of 3.
 - **CPS on screen (Show CPS):** your clicks per second in the bottom-left corner, green while the assist is spamming.

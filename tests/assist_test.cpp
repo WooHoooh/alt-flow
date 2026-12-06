@@ -152,6 +152,16 @@ void testPatternStep() {
     checkNear(double(held) / 240.0, .7, .04, "the wave copies the hold of your own spam");
 }
 
+void testLevelerCeiling() {
+    aa::Leveler l;
+    l.start(100.0);
+    // a height of its own: the wave may not go above 150, so the button stays down until it is there
+    check(l.stepHoldTo(100.0, 1.0, 150.0, 10.0, 2) == 1, "below the ceiling the button is held down");
+    checkNear(l.target, 100.0, .001, "the leveler keeps its own height");
+    for (int i = 0; i < 3; ++i) l.stepHoldTo(101.0, 1.0, 150.0, 10.0, 2);
+    check(l.stepHoldTo(151.0, 1.0, 150.0, 10.0, 2) == -1, "above the ceiling the button comes up again");
+}
+
 void testTiltStep() {
     aa::Tilt t;
     aa::Rhythm r;
@@ -177,6 +187,7 @@ int main() {
     testRhythm();
     testRhythmDither();
     testLeveler();
+    testLevelerCeiling();
     testTilt();
     testDetectorPattern();
     testPatternStep();

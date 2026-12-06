@@ -8,7 +8,7 @@
 	},
 	"id": "lumin.altflow",
 	"name": "Alt Flow",
-	"version": "v1.12.0",
+	"version": "v1.13.0",
 	"developer": "Lumin",
 	"description": "Spam fast enough and it takes over, clicking at a steady rate you choose. Comes with a clean control panel.",
 	"tags": [
@@ -93,6 +93,14 @@
 				"fixed",
 				"match your speed"
 			]
+		},
+		"climb-time": {
+			"type": "int",
+			"name": "Climb time",
+			"description": "Wave only, with Speed on match your speed: how long the wave may keep climbing up, in seconds. After that it holds the height it reached, so the wave can never run away. 0 keeps it level.",
+			"default": 3,
+			"min": 0,
+			"max": 30
 		},
 		"hold-percent": {
 			"type": "int",
