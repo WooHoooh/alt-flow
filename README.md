@@ -31,7 +31,7 @@ The names matter: the in-game update downloads `releases/latest/download/lumin.a
 - macOS: put it in the `geode/mods` folder of your Geometry Dash folder.
 - iOS: put it in the `geode/mods` folder of the Geode launcher (or of the app that hosts it). The build signs the iOS binary, so it loads as it is; a JIT-less install that asks for your own signature wants the file re-signed with ZSign.
 
-Open the panel with F5 (PC) or the **alt flow** button in the pause menu. F7 turns the assist on or off on PC.
+Open the panel with F5 (PC) or the **Alt Flow icon** in the pause menu. F7 turns the assist on or off on PC.
 
 ## Checks you can run on a computer
 ```

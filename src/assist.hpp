@@ -173,16 +173,29 @@ struct Tilt {
     double holdFraction(double slope, double up) const {
         return std::clamp(0.5 + 0.5 * slope * up / k, 0.12, 0.88);
     }
+
+    // Match your speed: the wave climbs in tight steps. The button stays down (or, with gravity
+    // flipped, stays up) for most of the click, so the wave keeps going the way the wave page says
+    // while the dip between the climbs stays small: it goes up and it gets smaller at the same time.
+    // A steeper angle still tightens it further.
+    double matchHoldFraction(double slope, double up) const {
+        double want = slope * up;           // the way the wave should travel
+        double hold = 0.5 + 0.5 * want / k; // the plain climb, as a hold fraction
+        if (want > 0) return std::clamp(std::max(hold, .8), 0.12, 0.92); // hold long, dip short
+        return std::clamp(std::min(hold, .2), 0.08, 0.88);               // tap short, dip short
+    }
 };
 
 // One tick of tilted wave spam: +1 press, -1 release, 0 nothing. `down` is what the assist last told the game.
-inline int tiltStep(Tilt& tilt, Rhythm& rhythm, bool down, unsigned tick, double x, double y, double up, double period, double slope) {
+// `tight` holds the button longer, which climbs the wave and keeps its dips small.
+inline int tiltStep(Tilt& tilt, Rhythm& rhythm, bool down, unsigned tick, double x, double y, double up, double period,
+                    double slope, bool tight = false) {
     tilt.observe(x, y);
     if (rhythm.held != down) { // the last click came from the leveler
         rhythm.held = down;
         rhythm.releaseAt = tick;
     }
-    return rhythm.step(tick, period, tilt.holdFraction(slope, up), true);
+    return rhythm.step(tick, period, tight ? tilt.matchHoldFraction(slope, up) : tilt.holdFraction(slope, up), true);
 }
 
 } // namespace aa

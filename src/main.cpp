@@ -121,9 +121,13 @@ bool flyingMode(Mode m) {
     return m == Ship || m == Wave || m == Ufo || m == Swing;
 }
 
-// ascending (+1) or descending (-1) wave spam; 0 for every other mode and for a level wave
+// ascending (+1) or descending (-1) wave spam; 0 for every other mode and for a level wave.
+// With "Match your speed" the wave climbs in tight steps even on the level path, so it goes up
+// while the dips between the climbs stay small. A wave page that says "down" still wins.
 int tiltOf(Mode m) {
-    return m == Wave ? g_cfg.wavePath : 0;
+    if (m != Wave) return 0;
+    if (g_cfg.matchYou && g_cfg.wavePath == 0) return 1;
+    return g_cfg.wavePath;
 }
 
 // the rise per run that tilt asks for
@@ -137,7 +141,7 @@ int stepAssist(PlayerObject* p, unsigned tick) {
     double period = 240.0 / g_cps;
     if (int tilt = tiltOf(mode)) {
         return aa::tiltStep(g_tilt, g_rhythm, g_down, tick, p->getPositionX(), p->getPositionY(), p->m_isUpsideDown ? -1.0 : 1.0, period,
-                            tiltSlope(tilt));
+                            tiltSlope(tilt), g_cfg.matchYou);
     }
     if (g_cfg.straight && flyingMode(mode)) {
         g_level.held = g_down;
@@ -237,7 +241,10 @@ class $modify(AAGameLayer, GJBaseGameLayer) {
                 int tilt = tiltOf(mode);
                 double up = pl->m_player1->m_isUpsideDown ? -1.0 : 1.0;
                 g_rhythm.start(tick);
-                g_rhythm.step(tick, 240.0 / g_cps, tilt ? g_tilt.holdFraction(tiltSlope(tilt), up) : g_cfg.hold, tilt != 0);
+                g_rhythm.step(tick, 240.0 / g_cps,
+                              tilt ? (g_cfg.matchYou ? g_tilt.matchHoldFraction(tiltSlope(tilt), up) : g_tilt.holdFraction(tiltSlope(tilt), up))
+                                   : g_cfg.hold,
+                              tilt != 0);
                 g_level.start(pl->m_player1->getPositionY());
                 g_level.change(true);
                 g_tilt.start(pl->m_player1->getPositionX(), pl->m_player1->getPositionY());
@@ -335,11 +342,12 @@ class $modify(AAPlayLayer, PlayLayer) {
 class $modify(AAPauseLayer, PauseLayer) {
     void customSetup() {
         PauseLayer::customSetup();
-        auto sprite = ButtonSprite::create("alt flow");
-        sprite->setScale(.6f);
-        auto menu = CCMenu::createWithItem(CCMenuItemSpriteExtra::create(sprite, this, menu_selector(AAPauseLayer::onAssistPanel)));
+        // the mod's own icon (the packaged logo.png, made from altflow.png) instead of a text button
+        auto icon = geode::createModLogo(Mod::get());
+        icon->setScale(.6f);
+        auto menu = CCMenu::createWithItem(CCMenuItemSpriteExtra::create(icon, this, menu_selector(AAPauseLayer::onAssistPanel)));
         auto size = CCDirector::get()->getWinSize();
-        menu->setPosition({45.f, size.height - 22.f});
+        menu->setPosition({36.f, size.height - 28.f});
         menu->setID("assist-menu"_spr);
         this->addChild(menu, 100);
     }

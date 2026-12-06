@@ -8,7 +8,7 @@
 	},
 	"id": "lumin.altflow",
 	"name": "Alt Flow",
-	"version": "v1.10.0",
+	"version": "v1.11.0",
 	"developer": "Lumin",
 	"description": "Spam fast enough and it takes over, clicking at a steady rate you choose. Comes with a clean control panel.",
 	"tags": [
@@ -87,7 +87,7 @@
 		"rhythm": {
 			"type": "string",
 			"name": "Speed",
-			"description": "fixed: spam at the speeds below. match your speed: spam at the rate you're clicking, just perfectly even.",
+			"description": "fixed: spam at the speeds below. match your speed: spam at the rate you're clicking, just perfectly even. On the wave it also makes the wave climb in tight steps, so it goes up while the wave gets smaller.",
 			"default": "fixed",
 			"one-of": [
 				"fixed",
@@ -145,7 +145,7 @@
 		"wave-path": {
 			"type": "string",
 			"name": "Wave path",
-			"description": "straight: the wave follows Go straight and stays level. up or down: ascending or descending wave spam, at the Wave CPS, tilted by Wave angle.",
+			"description": "straight: the wave follows Go straight and stays level. up or down: ascending or descending wave spam, at the Wave CPS, tilted by Wave angle. With Speed on match your speed the wave climbs in tight steps either way.",
 			"default": "straight",
 			"one-of": [
 				"straight",
@@ -156,7 +156,7 @@
 		"wave-angle": {
 			"type": "int",
 			"name": "Wave angle",
-			"description": "How steeply up and down tilt the wave spam, in degrees. 20 is a steady climb, 35 is steep.",
+			"description": "How steeply up and down tilt the wave spam, in degrees. 20 is a steady climb, 35 is steep. A steeper angle makes the wave climb more and the wave itself smaller.",
 			"default": 20,
 			"min": 5,
 			"max": 35

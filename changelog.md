@@ -1,3 +1,8 @@
+# v1.11.0
+- Match my speed now makes the wave climb in tight steps: it goes up while the dip between the climbs stays small, so the wave gets smaller as it climbs. It works on the level wave path too, and a wave path that says down still goes down.
+- The pause menu button is the mod's own icon now, and the panel shows the same icon in its header instead of the drawn mark.
+- New logo: the icon on the repo root is `altflow.png`, and the build turns it into the packaged `logo.png`.
+
 # v1.10.0
 - iOS support (JIT and JIT-less) and macOS support. The one .geode now holds Windows, macOS, iOS, Android 64-bit and Android 32-bit.
 - Now builds for Geometry Dash 2.2091 (Geode 6.x) and 2.2081 (Geode 5.x). The Actions tab gives you both packages: **Alt Flow** and **Alt Flow GD 2.2081**.

@@ -262,6 +262,7 @@ public:
 protected:
     CCNode* m_anim = nullptr; // only for the opening motion
     CCNode* m_root = nullptr;
+    CCNode* m_logo = nullptr; // the mod's own icon, from the packaged logo.png
     CCDrawNode* m_draw = nullptr;
     CCMenu* m_menu = nullptr;
     int m_tab = 0;
@@ -397,6 +398,8 @@ protected:
 
         m_draw = drawNode();
         m_root->addChild(m_draw);
+        m_logo = geode::createModLogo(Mod::get()); // the icon, made fresh so the rebuild cannot leave it dangling
+        if (m_logo) m_root->addChild(m_logo, 4);
         m_menu = CCMenu::create();
         m_menu->setPosition({0, 0});
         m_root->addChild(m_menu, 10);
@@ -428,12 +431,11 @@ protected:
     void header() {
         float cy = H - HEAD / 2;
 
-        // the mark from the logo: a tile holding a triangle and a chevron
-        roundRect(m_draw, {PAD, cy - 13, 26, 26}, 7, c4(cCard()), 1.25f, c4(cAccent()));
-        CCPoint tri[3] = {{PAD + 7.f, cy - 6.f}, {PAD + 14.5f, cy}, {PAD + 7.f, cy + 6.f}};
-        m_draw->drawPolygon(tri, 3, c4(cAccentSoft()), 0, c4(cAccentSoft()));
-        m_draw->drawSegment({PAD + 16.f, cy + 5.5f}, {PAD + 20.5f, cy}, 1.1f, c4(cAccentSoft()));
-        m_draw->drawSegment({PAD + 20.5f, cy}, {PAD + 16.f, cy - 5.5f}, 1.1f, c4(cAccentSoft()));
+        // the mod's own icon, from the packaged logo.png (made from altflow.png)
+        if (m_logo) {
+            m_logo->setScale(26.f / 50.f); // the logo node is 50x50
+            m_logo->setPosition({PAD + 13, cy});
+        }
         label("Alt Flow", FontKind::Display, 17.f, cText(), {PAD + 36, cy + 1}, {0.f, .5f}, nullptr, masterRect().getMinX() - PAD - 36 - 10);
 
         bool on = flag("enabled");
@@ -604,6 +606,7 @@ protected:
         static char const* const names[] = {"Level", "Up", "Down"};
         std::string path = mod()->getSettingValue<std::string>("wave-path");
         int angle = num("wave-angle");
+        bool match = mod()->getSettingValue<std::string>("rhythm") == "match your speed";
         for (int i = 0; i < 3; ++i) {
             bool on = path == keys[i];
             button(pathTileRect(i), [this, i, on, angle](CCDrawNode* d, CCNode* face) {
@@ -616,14 +619,16 @@ protected:
 
         static Stepper const angleStep = {"wave-angle", "Angle (degrees)", 5, 35, 5, ""};
         stepperRow(angleRowRect(), angleStep);
-        if (path == "straight") { // the angle does nothing while the path is level
+        if (path == "straight" && !match) { // the angle does nothing while the path is level
             auto dim = drawNode();
             roundRect(dim, angleRowRect(), 8, c4(cBg(), .5f));
             m_root->addChild(dim, 12);
         }
         float y = angleRowRect().getMinY() - 14;
         label("Wave only. Up and Down keep your CPS and tilt the zigzag.", FontKind::Body, 10.f, cMute(), {PAD + 2, y}, {0.f, .5f}, nullptr, W - 2 * PAD - 4);
-        label("Level follows Go straight on the Speed page.", FontKind::Body, 10.f, cMute(), {PAD + 2, y - 13}, {0.f, .5f}, nullptr, W - 2 * PAD - 4);
+        label(match ? "Level climbs in tight steps while Match your speed is on."
+                    : "Level follows Go straight on the Speed page.",
+              FontKind::Body, 10.f, cMute(), {PAD + 2, y - 13}, {0.f, .5f}, nullptr, W - 2 * PAD - 4);
     }
 
     void footer() {
@@ -634,8 +639,13 @@ protected:
             "It only takes over in the modes you pick.",
             "Climbing and falling wave spam, same CPS.",
         };
+        // with Match your speed on, the wave climbs in tight steps instead of flying level
+        std::string hint = hints[m_tab];
+        if (m_tab == 3 && mod()->getSettingValue<std::string>("rhythm") == "match your speed") {
+            hint = "Match your speed: the wave climbs in tight steps.";
+        }
         float right = (m_tab == 1 ? resetRect().getMinX() : settingsRect().getMinX()) - 10;
-        label(hints[m_tab], FontKind::Body, 10.f, cMute(), {PAD + 1, 15}, {0.f, .5f}, nullptr, right - PAD);
+        label(hint, FontKind::Body, 10.f, cMute(), {PAD + 1, 15}, {0.f, .5f}, nullptr, right - PAD);
         if (m_tab == 1) {
             ghostButton(resetRect(), "Recommended", [] {
                 for (auto key : kPresetKeys) {

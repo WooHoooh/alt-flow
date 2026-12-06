@@ -101,6 +101,35 @@ void testTilt() {
     check(t.holdFraction(0.0, 1.0) > .49 && t.holdFraction(0.0, 1.0) < .51, "a level wave is half and half");
 }
 
+void testMatchHold() {
+    aa::Tilt t;
+    t.start(0.0, 0.0);
+    t.observe(10.0, 5.0); // moves 1 up for 1 across, so k is around 1
+    double slope = .36;   // the default wave angle of 20 degrees
+    double plain = t.holdFraction(slope, 1.0);
+    double tight = t.matchHoldFraction(slope, 1.0);
+
+    // the wave goes up: more of the click moves it the way the wave page says
+    check(tight > .5, "the matched climb holds the button down");
+    check(2 * tight - 1 > 2 * plain - 1, "the matched climb climbs more than the plain one");
+    // and the wave gets smaller: the dip is a smaller part of the click
+    check(1 - tight < 1 - plain, "the dip between the climbs is smaller");
+    check(1 - tight <= .21, "the dip is at most a fifth of the click");
+
+    // with the gravity flipped the button is the other way round, but the wave still climbs
+    double flipped = t.matchHoldFraction(slope, -1.0);
+    check(flipped < .5, "flipped, the button is only held briefly");
+    check(1 - 2 * flipped > 0, "flipped, the wave still climbs");
+
+    // a wave page that says down still goes down
+    double down = t.matchHoldFraction(-slope, 1.0);
+    check(2 * down - 1 < 0, "a falling wave keeps falling");
+    check(down <= .21, "a falling wave dips little too");
+
+    // a steeper angle tightens it further
+    check(t.matchHoldFraction(.7, 1.0) >= tight, "a steeper angle keeps the wave tight");
+}
+
 void testTiltStep() {
     aa::Tilt t;
     aa::Rhythm r;
@@ -119,6 +148,24 @@ void testTiltStep() {
     check(held > 120, "a climbing wave holds the button more than half the time");
 }
 
+void testTiltStepTight() {
+    aa::Tilt t;
+    aa::Rhythm r;
+    t.start(0.0, 0.0);
+    r.start(0);
+    double slope = .36; // the default wave angle of 20 degrees
+    double period = 240.0 / 15.0;
+    int held = 0;
+    bool down = false;
+    for (unsigned tick = 0; tick < 240; ++tick) {
+        int action = aa::tiltStep(t, r, down, tick, tick * 2.0, 0.0, 1.0, period, slope, true);
+        if (action > 0) down = true;
+        if (action < 0) down = false;
+        if (down) ++held;
+    }
+    checkNear(double(held) / 240.0, .8, .05, "the matched climb holds the button about 80% of the time");
+}
+
 } // namespace
 
 int main() {
@@ -127,7 +174,9 @@ int main() {
     testRhythmDither();
     testLeveler();
     testTilt();
+    testMatchHold();
     testTiltStep();
+    testTiltStepTight();
 
     if (g_failed) {
         std::printf("assist_test: %d check(s) failed\n", g_failed);
