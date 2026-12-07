@@ -188,51 +188,125 @@ struct Leveler {
     }
 };
 
-// Ascending / descending wave spam. The clicks stay as steady as ever, but each one is held longer
-// than it is released (or shorter), so the wave's trail tilts up or down at the angle you pick.
-struct Tilt {
-    double k = 1.0; // vertical speed per unit of horizontal speed: 1 for a normal wave, more for a mini one
+// The wave rig. A level wave's trail is a zigzag whose two sides are its climb and its fall, so the net
+// of a click's hold and release is the trail it leaves. That net is the only thing steered here: it is
+// solved from the wave's own measured k rather than from an angle that assumed one, so the trail is the
+// angle the setting says on a normal wave and on a mini one alike.
+constexpr double kHoldLow = .06;   // a click is never all press or all release: the trail would freeze
+constexpr double kHoldHigh = .94;
+constexpr double kMaxAngle = 55.0; // the steepest trail a setting can ask for, in degrees
+constexpr double kEaseFrom = .6;   // how far along the room the lean starts easing off
+
+// One wave spam. Your spam rate sets the click rate; the rig decides how much of each click is held.
+//
+// A path is a line to fly, measured from where the takeover began: level holds that height, Up and Down
+// lean the trail by the angle you set until the wave has travelled the room it is given, and then it
+// levels off. Because the room is a distance and not a timer, a climb ends in a plateau however long you
+// keep tapping, and a level path never accumulates height between takeovers. There is nothing to reset
+// and nothing to remember.
+struct WaveRig {
+    // what the path asks for
+    double angle = 0.0; // the trail of a climb, in degrees (+ climbs, - falls)
+    double room = 60.0; // how far a path may travel from the spawn, in world units
+
+    // the click
+    double holdFraction = .5; // how much of each click is held down
+    unsigned releaseAt = 0;   // the tick the hold ends
+    double nextPress = 0.0;   // the tick the next click starts
+    bool held = false;
+    double carry = 0.0;       // hold time left by rounding, paid back on the next clicks
+
+    // what the wave is flying at
+    double k = 1.0; // vertical speed per unit of run: 1 for a normal wave, more for a mini one
     double lastX = 0.0, lastY = 0.0;
+    double y0 = 0.0; // the spawn: every path is measured from here
+    int tilt = 0;    // +1 up, -1 down, 0 level
 
-    void start(double x, double y) {
+    void start(double x, double y, double angleNow, double roomNow) {
+        angle = angleNow;
+        room = std::max(1.0, roomNow);
+        holdFraction = .5;
+        releaseAt = 0;
+        nextPress = 0.0;
+        held = false;
+        carry = 0.0;
+        k = 1.0;
         lastX = x;
         lastY = y;
+        y0 = y;
+        tilt = 0;
     }
 
-    // Learns k from how the wave actually moves. Sliding along a block or a teleport says nothing about it.
+    // Learns k from how the wave actually moves. Sliding along a block or through a portal says nothing
+    // about it, and pressing on purpose says nothing either: the trail is the wave itself.
     void observe(double x, double y) {
-        double dx = x - lastX, dy = std::abs(y - lastY);
+        double dx = x - lastX, dy = y - lastY;
         lastX = x;
         lastY = y;
-        if (dx > 0.01 && dx < 50.0 && dy > 0.3 * dx && dy < 4.0 * dx) k = std::clamp(k + (dy / dx - k) * 0.1, 0.5, 4.0);
+        if (dx <= .01 || dx > 60.0) return; // a pause or a teleport
+        double ady = std::abs(dy);
+        if (ady > .3 * dx && ady < 4.0 * dx) k = std::clamp(k + (ady / dx - k) * .1, .35, 4.0);
     }
 
-    // How much of each click to hold so the trail rises `slope` per unit of run (negative: it falls).
-    // `up` is +1 when holding moves the wave up on screen, -1 when gravity is flipped.
-    double holdFraction(double slope, double up) const {
-        return std::clamp(0.5 + 0.5 * slope * up / k, 0.12, 0.88);
+    // How far along the path it is: 0 at the spawn, 1 at the end of the room it was given.
+    double progress(double up) const {
+        double travelled = std::abs((lastY - y0) * up);
+        return std::clamp(travelled / std::max(1.0, room), 0.0, 1.0);
+    }
+
+    // how much of a click to hold for a trail of slope `s` per unit of run (+ climbs, - falls)
+    double holdFor(double s) const { return std::clamp(.5 + .5 * s / std::max(.2, k), kHoldLow, kHoldHigh); }
+
+    // How steep the path is this tick, per unit of run, positive when it lifts the wave. The lean holds
+    // all the way to the last stretch of the room and then fades to nothing, so the wave levels onto a
+    // plateau instead of running off, and a level path asks for nothing at all.
+    double ask(double up) const {
+        if (tilt == 0) return 0.0;
+        double leaned = std::tan(std::clamp(std::abs(angle), 2.0, kMaxAngle) * 3.14159265358979323846 / 180.0);
+        double p = progress(up);
+        double ease = p <= kEaseFrom ? 1.0 : std::clamp((1.0 - p) / (1.0 - kEaseFrom), 0.0, 1.0);
+        return (tilt > 0 ? 1.0 : -1.0) * up * leaned * ease;
+    }
+
+    // What the path does this tick: `tilt` +1 climbing, -1 falling, 0 level; `up` +1 when holding lifts
+    // the wave on screen, so a gravity-flipped run needs no special case. It also picks the hold for the
+    // coming click, eased in so the trail never jerks.
+    void steer(int tiltNow, double up) {
+        tilt = tiltNow;
+        double want = holdFor(ask(up));
+        holdFraction = std::clamp(holdFraction + (want - holdFraction) * .3, kHoldLow, kHoldHigh);
+    }
+
+    // One tick of the click: +1 press, -1 release, 0 nothing. Every click runs press to release and is
+    // finished before the next one starts, so a trail that changes shape never cuts a click in half.
+    int step(unsigned tick, double period) {
+        if (held && static_cast<long long>(tick) >= static_cast<long long>(releaseAt)) {
+            held = false;
+            return -1;
+        }
+        if (!held && static_cast<double>(tick) >= nextPress) {
+            int whole = std::max(2, static_cast<int>(period));
+            double want = period * holdFraction + carry;
+            int downFor = std::clamp(static_cast<int>(std::lround(want)), 1, whole - 1);
+            carry = std::clamp(want - downFor, -1.0, 1.0);
+            held = true;
+            releaseAt = tick + static_cast<unsigned>(downFor);
+            nextPress += period;
+            if (nextPress <= static_cast<double>(tick)) nextPress = static_cast<double>(tick) + period;
+            return 1;
+        }
+        return 0;
     }
 };
 
-// One tick of tilted wave spam: +1 press, -1 release, 0 nothing. `down` is what the assist last told the game.
-inline int tiltStep(Tilt& tilt, Rhythm& rhythm, bool down, unsigned tick, double x, double y, double up, double period,
-                    double slope) {
-    tilt.observe(x, y);
-    if (rhythm.held != down) { // the last click came from the leveler
-        rhythm.held = down;
-        rhythm.releaseAt = tick;
-    }
-    return rhythm.step(tick, period, tilt.holdFraction(slope, up), true);
-}
-
-// One tick of spam that copies your own shape: the button is held for the same part of every
-// click that you hold it, so the wave goes where your own spam goes.
-inline int patternStep(Rhythm& rhythm, bool down, unsigned tick, double period, double holdFraction) {
-    if (rhythm.held != down) { // the last click came from the leveler
-        rhythm.held = down;
-        rhythm.releaseAt = tick;
-    }
-    return rhythm.step(tick, period, holdFraction, true);
+// One tick of the wave: +1 press, -1 release, 0 nothing. `down` is what the assist last told the game,
+// `tilt` is +1 up, -1 down, 0 level and `up` is +1 when holding lifts the wave on screen. It learns from
+// the wave and hands back this tick's action.
+inline int waveStep(WaveRig& rig, bool down, unsigned tick, double period, int tilt, double up, double x, double y) {
+    (void)down;
+    rig.observe(x, y);
+    rig.steer(tilt, up);
+    return rig.step(tick, period);
 }
 
 } // namespace aa

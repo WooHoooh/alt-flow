@@ -194,13 +194,13 @@ CCRect pathTileRect(int i) {
     return {PAD + i * (w + 8), TOP - 6 - h, w, h};
 }
 CCRect angleRowRect() { return {PAD, TOP - 6 - 70 - 12 - 22, W - 2 * PAD, 22}; }
-CCRect climbRowRect() { return {PAD, BOTTOM, W - 2 * PAD, 22}; }
+CCRect roomRowRect() { return {PAD, BOTTOM, W - 2 * PAD, 22}; }
 CCRect settingsRect() { return {W - PAD - 82, 5, 82, 20}; }
 CCRect resetRect() { return {W - PAD - 82 - 8 - 112, 5, 112, 20}; }
 
 // the settings the recommended preset resets (their defaults are the recommended values)
 constexpr char const* kPresetKeys[] = {
-    "trigger-cps", "quick-start", "go-straight", "rhythm", "climb-time", "hold-percent", "cps-ship", "cps-wave", "cps-ufo", "cps-swing",
+    "trigger-cps", "quick-start", "go-straight", "rhythm", "wave-distance", "hold-percent", "cps-ship", "cps-wave", "cps-ufo", "cps-swing",
     "target-cps", "mode-ship", "mode-wave", "mode-ufo", "mode-swing", "mode-cube", "mode-ball", "mode-robot", "mode-spider",
 };
 
@@ -607,7 +607,7 @@ protected:
         static char const* const names[] = {"Level", "Up", "Down"};
         std::string path = mod()->getSettingValue<std::string>("wave-path");
         int angle = num("wave-angle");
-        bool match = mod()->getSettingValue<std::string>("rhythm") == "match your speed";
+        int tilt = path == "up" ? 1 : path == "down" ? -1 : 0;
         for (int i = 0; i < 3; ++i) {
             bool on = path == keys[i];
             button(pathTileRect(i), [this, i, on, angle](CCDrawNode* d, CCNode* face) {
@@ -626,12 +626,26 @@ protected:
             m_root->addChild(dim, 12);
         }
         float y = angleRowRect().getMinY() - 9;
-        label(match ? "Wave only. Level copies your click pattern, then holds."
-                    : "Wave only. Level follows Go straight, Up and Down tilt it.",
+        label(tilt == 0 ? "Wave only. Your spam rate sets the click rate, whatever the path."
+                         : "Wave only. The trail leans at your angle until it has covered the distance, then levels off.",
               FontKind::Body, 10.f, cMute(), {PAD + 2, y}, {0.f, .5f}, nullptr, W - 2 * PAD - 4);
 
-        static Stepper const climbStep = {"climb-time", "Climb time (seconds)", 0, 30, 1, ""};
-        stepperRow(climbRowRect(), climbStep);
+        // how far a path may travel from where it started, in waves: a climb leans at your angle until
+        // it has gone this far and then levels off, so a longer climb is a gentler one, never a runaway
+        static Stepper const roomStep = {"wave-distance", "Distance (waves)", 1, 12, 1, ""};
+        stepperRow(roomRowRect(), roomStep);
+
+        // what the wave is doing right now, while it has the button: no guessing how it is flying
+        auto live = aa::liveView();
+        if (live.active && live.path) {
+            float y = roomRowRect().getMaxY() + 10;
+            float done = static_cast<float>(std::clamp(live.along, 0.0, 1.0));
+            float barW = 92.f;
+            roundRect(m_draw, {PAD, y, barW, 5}, 2.5f, c4(cInset()));
+            if (done > 0.f) roundRect(m_draw, {PAD, y, barW * done, 5}, 2.5f, c4(cAccentSoft()));
+            label(fmt::format("holding {:.0f}% of each click", live.hold * 100.0), FontKind::Body, 9.5f, cSub(),
+                  {PAD + barW + 8, y + 2.5f}, {0.f, .5f});
+        }
     }
 
     void footer() {

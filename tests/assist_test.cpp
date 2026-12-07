@@ -89,17 +89,19 @@ void testLeveler() {
     check(f.stepHold(110.0, -1.0, 10.0, 2) == 1, "with flipped gravity the other way is up");
 }
 
-void testTilt() {
-    aa::Tilt t;
-    t.start(0.0, 0.0);
-    t.observe(10.0, 5.0); // moves 1 up for 1 across, so k is around 1
-    double rising = t.holdFraction(.5, 1.0);
-    double falling = t.holdFraction(-.5, 1.0);
-    check(rising > .7, "a climbing wave holds the button longer");
-    check(falling < .3, "a falling wave holds it shorter");
-    checkNear(rising + falling, 1.0, .01, "up and down are mirror images");
-    check(t.holdFraction(0.0, 1.0) > .49 && t.holdFraction(0.0, 1.0) < .51, "a level wave is half and half");
-}
+// A wave flying the rig, tick by tick: the wave itself is a simple integrator of the same kind GD uses,
+// so a test can see the trail the rig's clicks actually leave.
+struct FakeWave {
+    double y = 0.0, x = 0.0;
+    double k = 1.0;      // rise per unit of run while the button is down (and the fall while it is up)
+    double flow = 1.0;   // run per tick
+    bool down = false;
+    void tick(bool press) {
+        down = press;
+        x += flow;
+        y += (down ? k : -k) * flow;
+    }
+};
 
 void testDetectorPattern() {
     // ten clicks a second, each held for half the time: even spam
@@ -137,21 +139,6 @@ void testDetectorPattern() {
     checkNear(hold.holdingFor(1.3), 0.0, .001, "and knows when you let go again");
 }
 
-void testPatternStep() {
-    aa::Rhythm r;
-    r.start(0);
-    double period = 240.0 / 20.0;
-    int held = 0;
-    bool down = false;
-    for (unsigned tick = 0; tick < 240; ++tick) {
-        int action = aa::patternStep(r, down, tick, period, .7);
-        if (action > 0) down = true;
-        if (action < 0) down = false;
-        if (down) ++held;
-    }
-    checkNear(double(held) / 240.0, .7, .04, "the wave copies the hold of your own spam");
-}
-
 void testLevelerCeiling() {
     aa::Leveler l;
     l.start(100.0);
@@ -161,25 +148,81 @@ void testLevelerCeiling() {
     for (int i = 0; i < 3; ++i) l.stepHoldTo(101.0, 1.0, 150.0, 10.0, 2);
     check(l.stepHoldTo(151.0, 1.0, 150.0, 10.0, 2) == -1, "above the ceiling the button comes up again");
 }
+void testWaveRig() {
+    aa::WaveRig rig;
+    rig.start(0.0, 100.0, 20.0, 80.0);
+    checkNear(rig.k, 1.0, .001, "a new wave starts at the k of a normal wave");
+    rig.observe(0.0, 100.0);
+    checkNear(rig.k, 1.0, .001, "a still wave teaches nothing new");
 
-void testTiltStep() {
-    aa::Tilt t;
-    aa::Rhythm r;
-    t.start(0.0, 0.0);
-    r.start(0);
-    double slope = .5;
-    double period = 240.0 / 15.0;
-    int held = 0;
-    bool down = false;
-    for (unsigned tick = 0; tick < 240; ++tick) {
-        int action = aa::tiltStep(t, r, down, tick, tick * 2.0, 0.0, 1.0, period, slope);
-        if (action > 0) down = true;
-        if (action < 0) down = false;
-        if (down) ++held;
-    }
-    check(held > 120, "a climbing wave holds the button more than half the time");
+    // a climb holds more of each click than a fall does, and a steeper climb holds longer than a shallow one
+    aa::WaveRig up;
+    up.start(0.0, 100.0, 25.0, 80.0);
+    for (int i = 0; i < 12; ++i) up.steer(1, 1.0);
+    aa::WaveRig down;
+    down.start(0.0, 100.0, 25.0, 80.0);
+    for (int i = 0; i < 12; ++i) down.steer(-1, 1.0);
+    check(up.holdFraction > .6, "climbing holds the button for most of each click");
+    check(down.holdFraction < .4, "falling lets go for most of each click");
+
+    aa::WaveRig shallow;
+    shallow.start(0.0, 100.0, 5.0, 80.0);
+    for (int i = 0; i < 12; ++i) shallow.steer(1, 1.0);
+    check(up.holdFraction > shallow.holdFraction, "a steeper climb holds the button longer");
+
+    // flipped gravity flips the hold, so the same setting still climbs the wave on screen
+    aa::WaveRig flipped;
+    flipped.start(0.0, 100.0, 25.0, 80.0);
+    for (int i = 0; i < 12; ++i) flipped.steer(1, -1.0);
+    check(flipped.holdFraction < .4, "upside down, climbing means letting go for most of each click");
+
+    // a level path asks for nothing, at any height
+    aa::WaveRig level;
+    level.start(0.0, 100.0, 25.0, 80.0);
+    level.steer(0, 1.0);
+    level.observe(0.0, 300.0);
+    level.steer(0, 1.0);
+    checkNear(level.holdFraction, .5, .02, "a level path holds the button half and half, wherever it is");
+
+    // the room is a distance, not a timer: at the end of it the lean is spent, so the wave levels off
+    aa::WaveRig far;
+    far.start(0.0, 100.0, 30.0, 50.0);
+    far.steer(1, 1.0);
+    far.observe(0.0, 100.0 + 50.0);
+    checkNear(far.progress(1.0), 1.0, .001, "progress is capped at the room the path was given");
+    double there = far.holdFor(far.ask(1.0));
+    checkNear(there, .5, .02, "at the end of the room the wave flies level");
 }
+void testWaveStep() {
+    // 15 clicks a second on a wave that rises at k per unit of run while the button is down and falls by
+    // the same while it is up. The rig only ever sees where the wave is, so this is the whole test.
+    auto fly = [](double angle, int tilt, double up, double room, int ticks) {
+        aa::WaveRig rig;
+        rig.start(0.0, 0.0, angle, room);
+        double x = 0.0, y = 0.0;
+        bool down = false;
+        for (unsigned tick = 0; tick < static_cast<unsigned>(ticks); ++tick) {
+            int action = aa::waveStep(rig, down, tick, 16.0, tilt, up, x, y);
+            if (action > 0) down = true;
+            if (action < 0) down = false;
+            x += 2.0;
+            y += (down ? 1.0 : -1.0) * 2.0 * up;
+        }
+        return y;
+    };
 
+    check(fly(30.0, 1, 1.0, 400.0, 2400) > 40.0, "a climbing wave really does climb: the trail is not a guess");
+    check(fly(30.0, -1, 1.0, 400.0, 2400) < -40.0, "a falling path takes the wave down");
+    checkNear(fly(30.0, 0, 1.0, 400.0, 2400), 0.0, 8.0, "a level path does not walk the wave away");
+    check(fly(30.0, 1, -1.0, 400.0, 2400) > 40.0, "upside down, climbing still lifts the wave on screen");
+
+    // the room is a distance, not a timer: given a short one, the wave levels off inside it and a long
+    // takeover does not take it any further
+    double near50 = fly(45.0, 1, 1.0, 50.0, 4000);
+    double near400 = fly(45.0, 1, 1.0, 400.0, 4000);
+    check(near400 > near50, "a longer room lets the wave climb further");
+    check(near50 < 180.0, "a climb ends in a plateau instead of running away");
+}
 } // namespace
 
 int main() {
@@ -188,10 +231,9 @@ int main() {
     testRhythmDither();
     testLeveler();
     testLevelerCeiling();
-    testTilt();
     testDetectorPattern();
-    testPatternStep();
-    testTiltStep();
+    testWaveRig();
+    testWaveStep();
 
     if (g_failed) {
         std::printf("assist_test: %d check(s) failed\n", g_failed);

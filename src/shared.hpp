@@ -17,6 +17,9 @@ struct LiveView {
     double yourCps = 0.0;  // how fast you're clicking
     char const* mode = "cube";
     char const* path = nullptr; // "Climbing" or "Falling" while the wave spam is tilted
+    double hold = 0.0;          // how much of each click the wave is holding, 0 when it's not flying one
+    double yours = 0.0;         // ...and how much of each click you hold, for comparison
+    double along = 0.0;         // how far along the wave's path it is, 0 at the start 1 at the end
 };
 
 LiveView liveView();

@@ -1,3 +1,10 @@
+# v1.14.0
+- The wave spam is rebuilt from scratch. Your spam rate still sets the click rate, and Level, Up and Down still pick the path, but what the wave does is now **measured** and steered instead of assumed: it reads how steep the wave really is as it flies, so the trail is the angle you set on a normal wave and on a mini one alike, and Upside down needs no special case.
+- The runaway is gone for good. A path is now a **distance**, not a timer: Up and Down lean at your angle until the wave has covered **Wave distance** (Wave page, 3 waves by default) and then they level off. Keeping the button spammed can never send it climbing off the screen, and a level path never accumulates height between takeovers.
+- Every click is flown whole. A click always presses and always releases before the next one starts, so a path that changes shape never leaves a click half-cut.
+- Handing back is clean. When the assist lets go, the release that ends its own click goes into the game's queue directly, so nothing it did stays behind to land on top of your next tap. That is the feeling of a button that is stuck, and it is fixed at the source.
+- The Wave page shows what the wave is doing while it flies: how much of each click it is holding and how far along its path it is.
+- Climb time is replaced by Wave distance, and Speed no longer changes how a wave flies: your hitbox has no business being decided by which speed you spam at.
 # v1.13.0
 - The wave on Match your speed cannot run away anymore: it may climb for **Climb time** seconds (Wave page, 3 by default) and then it holds the height it reached, so it stops going up instead of climbing forever.
 - Match your speed on a level wave copies your own click pattern, so the wave goes up when you hold the button more and stops when you stop.

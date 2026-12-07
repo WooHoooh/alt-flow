@@ -8,7 +8,7 @@
 	},
 	"id": "lumin.altflow",
 	"name": "Alt Flow",
-	"version": "v1.13.0",
+	"version": "v1.14.0",
 	"developer": "Lumin",
 	"description": "Spam fast enough and it takes over, clicking at a steady rate you choose. Comes with a clean control panel.",
 	"tags": [
@@ -87,20 +87,20 @@
 		"rhythm": {
 			"type": "string",
 			"name": "Speed",
-			"description": "fixed: spam at the speeds below. match your speed: spam at the rate you're clicking, just perfectly even. On a level wave it also copies how long you hold the button, so the wave goes up when you hold more and stops when you stop.",
+			"description": "fixed: spam at the speeds below. match your speed: spam at the rate you're clicking, just perfectly even. Either way a wave follows its own Wave path and angle.",
 			"default": "fixed",
 			"one-of": [
 				"fixed",
 				"match your speed"
 			]
 		},
-		"climb-time": {
+		"wave-distance": {
 			"type": "int",
-			"name": "Climb time",
-			"description": "Wave only, with Speed on match your speed: how long the wave may keep climbing up, in seconds. After that it holds the height it reached, so the wave can never run away. 0 keeps it level.",
+			"name": "Wave distance",
+			"description": "Wave only: how far the wave's path may travel from where it started, in waves. Up and Down lean at the angle you set until they have covered this distance, then level off. A short distance is a tight, steep climb; a long one is a long, shallow climb.",
 			"default": 3,
-			"min": 0,
-			"max": 30
+			"min": 1,
+			"max": 12
 		},
 		"hold-percent": {
 			"type": "int",
@@ -153,7 +153,7 @@
 		"wave-path": {
 			"type": "string",
 			"name": "Wave path",
-			"description": "straight: the wave follows Go straight and stays level. up or down: ascending or descending wave spam, at the Wave CPS, tilted by Wave angle. With Speed on match your speed a level wave copies your own click pattern instead.",
+			"description": "straight: the wave holds the height it was at. up or down: it climbs or falls at Wave angle for the Wave distance, then levels off. Your spam rate sets the click rate either way.",
 			"default": "straight",
 			"one-of": [
 				"straight",
@@ -164,7 +164,7 @@
 		"wave-angle": {
 			"type": "int",
 			"name": "Wave angle",
-			"description": "How steeply up and down tilt the wave spam, in degrees. 20 is a steady climb, 35 is steep. A steeper angle makes the wave climb more and the wave itself smaller.",
+			"description": "How steeply the wave climbs or falls, in degrees, from the very first click. 20 is a steady trail, 35 is steep. The wave is never sent past the height it started at by more than the Wave distance allows.",
 			"default": 20,
 			"min": 5,
 			"max": 35
