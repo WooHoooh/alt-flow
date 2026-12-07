@@ -123,15 +123,14 @@ void stop(GJBaseGameLayer* layer, char const* why) {
     note("handed back{} - {:.1f}s - {} clicks", why, now() - g_since, g_clicks);
     if (g_down == g_userHeld) return;
     g_down = g_userHeld;
-    // a plain release for this tick, and nothing else: the next press of yours starts the click again
-    layer->m_queuedButtons.emplace_back().m_pushTime = 0.0;
-    auto& button = layer->m_queuedButtons.back();
-    button.m_timestamp = layer->m_timestamp;
-    button.m_holding = false;
-    button.m_released = true;
-    button.m_isPlayer1 = g_userP1;
-    button.m_button = static_cast<int>(PlayerButton::Jump);
+    // A plain release for this tick, and nothing else: the next press of yours starts the click again.
+    // Only the fields this build's bindings actually have are touched, so it compiles on every GD version.
+    auto& cmd = layer->m_queuedButtons.emplace_back();
+    if constexpr (requires { cmd.m_button; }) cmd.m_button = PlayerButton::Jump;
+    if constexpr (requires { cmd.m_isPush; }) cmd.m_isPush = false;
+    if constexpr (requires { cmd.m_timestamp; }) cmd.m_timestamp = layer->m_timestamp;
 }
+
 bool flyingMode(Mode m) {
     return m == Ship || m == Wave || m == Ufo || m == Swing;
 }
