@@ -8,9 +8,11 @@ else()
 endif()
 set(CMAKE_CXX_VISIBILITY_PRESET hidden)
 
-project(AltFlow VERSION 1.9.0)
+project(AltFlow VERSION 2.0.0)
 
-add_library(${PROJECT_NAME} SHARED src/main.cpp src/panel.cpp)
+# every .cpp in src/ is built, so adding a file never needs a change here
+file(GLOB_RECURSE SOURCES CONFIGURE_DEPENDS src/*.cpp)
+add_library(${PROJECT_NAME} SHARED ${SOURCES})
 
 if (NOT DEFINED ENV{GEODE_SDK})
     message(FATAL_ERROR "Unable to find Geode SDK! Please define GEODE_SDK environment variable to point to Geode")

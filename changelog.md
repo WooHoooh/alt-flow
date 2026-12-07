@@ -1,3 +1,10 @@
+# v2.0.0
+- Ported to Geometry Dash 2.2091 and Geode v6. The mod ID is now `lumin.altflow` (the file is `lumin.altflow.geode`): delete the old `alternate.altflow.geode`, and settings start fresh.
+- Fixed the click rate: ascending and descending wave spam could click much faster than the CPS you set. Clicks are now paced against the game's real tick rate, and the Live page shows what is really being sent if it ever differs from your setting.
+- New Controllable wave (off by default): steer the wave by how you click. Hold longer to climb, shorter to fall, even to stay level. The automatic Wave path settings stay for anyone who doesn't want it.
+- The pause-menu button is now the Alt Flow logo, a small square you can drag anywhere. It remembers where you left it.
+- New updater: when the game starts it checks GitHub for a newer release and offers to install it (Dismiss / Update, with a download bar and an automatic restart). Turn it off with Check for updates.
+
 # v1.9.0
 - Ascending and descending wave spam. New Wave page: pick Level, Up or Down and an angle from 5 to 35 degrees. Up and Down keep your CPS and tilt the zigzag; Level works as before.
 - The Live page says Climbing or Falling while the assist flies a tilted wave.

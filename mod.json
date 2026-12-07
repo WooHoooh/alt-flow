@@ -1,12 +1,12 @@
 {
-	"geode": "5.11.2",
+	"geode": "6.0.0",
 	"gd": {
-		"win": "2.2081",
-		"android": "2.2081"
+		"win": "2.2091",
+		"android": "2.2091"
 	},
-	"id": "alternate.altflow",
+	"id": "lumin.altflow",
 	"name": "Alt Flow",
-	"version": "v1.9.0",
+	"version": "v2.0.0",
 	"developer": "Lumin",
 	"description": "Spam fast enough and it takes over, clicking at a steady rate you choose. Comes with a clean control panel.",
 	"tags": [
@@ -51,6 +51,12 @@
 			"name": "Replay tutorial",
 			"description": "Turn on to see the short tour again the next time you open the panel.",
 			"default": false
+		},
+		"check-updates": {
+			"type": "bool",
+			"name": "Check for updates",
+			"description": "When the game starts, look for a newer Alt Flow release and offer to install it.",
+			"default": true
 		},
 		"show-cps": {
 			"type": "bool",
@@ -140,10 +146,16 @@
 			"type": "title",
 			"name": "Wave"
 		},
+		"wave-control": {
+			"type": "bool",
+			"name": "Controllable wave",
+			"description": "Off (normal): the automatic Wave path below is used. On: you steer the wave while the assist keeps your CPS steady: straight, up or down.",
+			"default": false
+		},
 		"wave-path": {
 			"type": "string",
 			"name": "Wave path",
-			"description": "straight: the wave follows Go straight and stays level. up or down: ascending or descending wave spam, at the Wave CPS, tilted by Wave angle.",
+			"description": "The automatic wave, used while Controllable wave is off. straight: follows Go straight and stays level. up or down: ascending or descending wave spam at the Wave CPS, tilted by Wave angle.",
 			"default": "straight",
 			"one-of": [
 				"straight",
@@ -214,5 +226,10 @@
 			"min": 60,
 			"max": 140
 		}
+	},
+	"resources": {
+		"files": [
+			"logo.png"
+		]
 	}
 }
