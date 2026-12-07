@@ -125,7 +125,8 @@ void stop(GJBaseGameLayer* layer, char const* why) {
     g_down = g_userHeld;
     // A plain release for this tick, and nothing else: the next press of yours starts the click again.
     // Only the fields this build's bindings actually have are touched, so it compiles on every GD version.
-    auto& cmd = layer->m_queuedButtons.emplace_back();
+    layer->m_queuedButtons.emplace_back();
+    auto& cmd = layer->m_queuedButtons.back();
     if constexpr (requires { cmd.m_button; }) cmd.m_button = PlayerButton::Jump;
     if constexpr (requires { cmd.m_isPush; }) cmd.m_isPush = false;
     if constexpr (requires { cmd.m_timestamp; }) cmd.m_timestamp = layer->m_timestamp;
