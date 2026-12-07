@@ -1,6 +1,6 @@
 // Alt Flow: while you spam the jump button at or above the trigger rate, it takes the
-// button over and clicks at a steady rate on the 240 tps tick grid. Stop spamming and control
-// goes straight back to you.
+// button over and clicks at a steady rate on the tick grid (240 per second, measured from the game).
+// Stop spamming and control goes straight back to you.
 
 #include "assist.hpp"
 #include "shared.hpp"
@@ -42,6 +42,7 @@ struct Config {
     double hold = .5;
     int wavePath = 0;        // wave spam: 0 level, +1 climbing, -1 falling
     double waveAngle = 20.0; // degrees, for climbing and falling
+    bool waveControl = false; // Controllable wave: how you click steers it
     bool modeOn[ModeCount] = {};
     double modeCps[ModeCount] = {};
 } g_cfg;
@@ -50,6 +51,10 @@ aa::Detector g_detector;
 aa::Rhythm g_rhythm;
 aa::Leveler g_level;
 aa::Tilt g_tilt;
+aa::Control g_ctl;
+aa::TickClock g_clock; // ticks per real second, learned: 240 unless the game runs another tick rate
+aa::RateMeter g_sent;  // clicks the assist really sent
+int g_prevTilt = 0;    // last tick's tilt, to level off at the current height when a tilt ends
 bool g_active = false;
 bool g_down = false;     // what the assist last told the game
 bool g_sending = false;
@@ -88,6 +93,7 @@ void readSettings() {
     auto path = mod->getSettingValue<std::string>("wave-path");
     g_cfg.wavePath = path == "up" ? 1 : path == "down" ? -1 : 0;
     g_cfg.waveAngle = static_cast<double>(mod->getSettingValue<int64_t>("wave-angle"));
+    g_cfg.waveControl = mod->getSettingValue<bool>("wave-control");
     double other = static_cast<double>(mod->getSettingValue<int64_t>("target-cps"));
     for (int m = 0; m < ModeCount; ++m) {
         g_cfg.modeOn[m] = mod->getSettingValue<bool>(fmt::format("mode-{}", kModeKeys[m]));
@@ -105,6 +111,7 @@ void send(GJBaseGameLayer* layer, bool down) {
     layer->handleButton(down, static_cast<int>(PlayerButton::Jump), g_userP1);
     g_sending = false;
     g_clicks += down;
+    if (down) g_sent.click(now());
     // GD's queued input modes stamp inputs with wall-clock time; pin ours to this tick
     if (layer->m_queuedButtons.size() > queued) layer->m_queuedButtons.back().m_timestamp = layer->m_timestamp;
 }
@@ -121,9 +128,12 @@ bool flyingMode(Mode m) {
     return m == Ship || m == Wave || m == Ufo || m == Swing;
 }
 
-// ascending (+1) or descending (-1) wave spam; 0 for every other mode and for a level wave
-int tiltOf(Mode m) {
-    return m == Wave ? g_cfg.wavePath : 0;
+// Which way the wave spam is tilted on screen: +1 climbing, -1 falling, 0 level. Only ever for the wave.
+// Controllable wave: how you click steers it (flipped gravity reverses what holding does). Otherwise the automatic Wave path.
+int tiltOf(Mode m, double up) {
+    if (m != Wave) return 0;
+    if (g_cfg.waveControl) return g_ctl.state * (up > 0.0 ? 1 : -1);
+    return g_cfg.wavePath;
 }
 
 // the rise per run that tilt asks for
@@ -134,15 +144,18 @@ double tiltSlope(int tilt) {
 // one tick of the assist: tilted wave spam, level flight when Go straight is on, steady spam otherwise
 int stepAssist(PlayerObject* p, unsigned tick) {
     Mode mode = modeOf(p);
-    double period = 240.0 / g_cps;
-    if (int tilt = tiltOf(mode)) {
-        return aa::tiltStep(g_tilt, g_rhythm, g_down, tick, p->getPositionX(), p->getPositionY(), p->m_isUpsideDown ? -1.0 : 1.0, period,
-                            tiltSlope(tilt));
+    double period = g_clock.tps / g_cps; // in ticks
+    double up = p->m_isUpsideDown ? -1.0 : 1.0;
+    int tilt = tiltOf(mode, up);
+    if (tilt != g_prevTilt) { // a new tilt, or the end of one: carry on from where the wave is now
+        if (tilt == 0) g_level.start(p->getPositionY());
+        else g_tilt.start(p->getPositionX(), p->getPositionY());
+        g_prevTilt = tilt;
     }
+    if (tilt) return aa::tiltStep(g_tilt, g_rhythm, g_down, tick, p->getPositionX(), p->getPositionY(), up, period, tiltSlope(tilt));
     if (g_cfg.straight && flyingMode(mode)) {
         g_level.held = g_down;
         double y = p->getPositionY();
-        double up = p->m_isUpsideDown ? -1.0 : 1.0;
         int half = std::max(1, static_cast<int>(std::lround(period / 2)));
         int gap = std::max(2, static_cast<int>(std::lround(period)));
         switch (mode) {
@@ -174,14 +187,16 @@ aa::LiveView aa::liveView() {
     v.enabled = Mod::get()->getSettingValue<bool>("enabled");
     v.active = g_active;
     v.cps = g_cps;
+    v.sent = g_active ? g_sent.rate(now()) : 0.0;
     v.yourCps = g_detector.alive(now(), 1.0) ? g_detector.rate() : 0.0;
     if (auto pl = PlayLayer::get()) {
         Mode m = modeOf(pl->m_player1);
         v.inLevel = true;
         v.mode = kModeKeys[m];
         v.modeOn = Mod::get()->getSettingValue<bool>(fmt::format("mode-{}", kModeKeys[m]));
-        v.straight = g_active && g_cfg.straight && flyingMode(m) && tiltOf(m) == 0;
-        if (g_active && tiltOf(m) != 0) v.path = tiltOf(m) > 0 ? "Climbing" : "Falling";
+        int tilt = tiltOf(m, pl->m_player1->m_isUpsideDown ? -1.0 : 1.0);
+        v.straight = g_active && g_cfg.straight && flyingMode(m) && tilt == 0;
+        if (g_active && tilt != 0) v.path = tilt > 0 ? "Climbing" : "Falling";
     }
     return v;
 }
@@ -199,13 +214,22 @@ void aa::toggleAssist() {
 }
 
 #ifdef GEODE_IS_DESKTOP
+// Desktop hotkeys. If a Geode release changes how keybind settings are listened to, the mod still builds
+// (just without the hotkeys) instead of failing; the panel still opens from the pause menu.
+template <class Probe>
+void installHotkeys(Probe probe) {
+    if constexpr (requires { listenForKeybindSettingPresses("toggle-key", probe); }) {
+        listenForKeybindSettingPresses("toggle-key", [](auto const&, bool down, bool repeat, double) {
+            if (down && !repeat) aa::toggleAssist();
+        });
+        listenForKeybindSettingPresses("panel-key", [](auto const&, bool down, bool repeat, double) {
+            if (down && !repeat) aa::togglePanel();
+        });
+    }
+}
+
 $on_mod(Loaded) { // phones have no keyboard: the panel opens from the pause menu there
-    listenForKeybindSettingPresses("toggle-key", [](Keybind const&, bool down, bool repeat, double) {
-        if (down && !repeat) aa::toggleAssist();
-    });
-    listenForKeybindSettingPresses("panel-key", [](Keybind const&, bool down, bool repeat, double) {
-        if (down && !repeat) aa::togglePanel();
-    });
+    installHotkeys([](auto const&, bool, bool, double) {});
 }
 #endif
 
@@ -226,6 +250,7 @@ class $modify(AAGameLayer, GJBaseGameLayer) {
             readSettings();
             double t = now();
             g_detector.press(t);
+            g_ctl.press(t);
             // right after a hand-back (a stumble in your spam), two quick clicks pick it straight back up
             int needed = g_cfg.quickStart || t - g_stoppedAt < .4 ? 2 : 3;
             if (!g_active && helpsHere(pl) && g_detector.spamming(g_cfg.trigger, needed)) {
@@ -234,13 +259,16 @@ class $modify(AAGameLayer, GJBaseGameLayer) {
                 g_active = true;
                 g_cps = cpsFor(mode);
                 // the click that triggered it is its first click, so there's no gap at the start
-                int tilt = tiltOf(mode);
                 double up = pl->m_player1->m_isUpsideDown ? -1.0 : 1.0;
+                int tilt = tiltOf(mode, up);
+                g_prevTilt = tilt;
                 g_rhythm.start(tick);
-                g_rhythm.step(tick, 240.0 / g_cps, tilt ? g_tilt.holdFraction(tiltSlope(tilt), up) : g_cfg.hold, tilt != 0);
+                g_rhythm.step(tick, g_clock.tps / g_cps, tilt ? g_tilt.holdFraction(tiltSlope(tilt), up) : g_cfg.hold, tilt != 0);
                 g_level.start(pl->m_player1->getPositionY());
                 g_level.change(true);
                 g_tilt.start(pl->m_player1->getPositionX(), pl->m_player1->getPositionY());
+                g_sent.reset(t);
+                g_sent.click(t);
                 g_down = true;
                 g_lastTick = ~0u;
                 g_since = t;
@@ -253,7 +281,9 @@ class $modify(AAGameLayer, GJBaseGameLayer) {
             }
         }
         else {
-            g_detector.release(now());
+            double t = now();
+            g_detector.release(t);
+            g_ctl.release(t);
         }
         if (g_active) return; // the assist owns the button while you spam
         GJBaseGameLayer::handleButton(down, button, isPlayer1);
@@ -261,6 +291,7 @@ class $modify(AAGameLayer, GJBaseGameLayer) {
 
     void processCommands(float dt, bool isHalfTick, bool isLastTick) {
         auto pl = PlayLayer::get();
+        g_clock.observe(m_gameState.m_currentProgress, now()); // keeps "cps" meaning clicks per real second
         if (g_active && static_cast<GJBaseGameLayer*>(pl) == this) {
             unsigned tick = m_gameState.m_currentProgress;
             if (tick != g_lastTick) { // once per tick (half-tick calls share one)
@@ -291,6 +322,11 @@ class $modify(AAPlayLayer, PlayLayer) {
     void setupHasCompleted() {
         PlayLayer::setupHasCompleted();
         readSettings();
+        // the mod used to be called alternate.altflow: if that copy is still installed too, both would click at once
+        if (auto old = Loader::get()->getLoadedMod("alternate.altflow"); old && old->isEnabled()) {
+            note("the old copy (alternate.altflow) is still on: delete it, or two assists click at once");
+            Notification::create("Alt Flow: delete the old alternate.altflow, two copies click at once", NotificationIcon::Warning, 4.f)->show();
+        }
         auto label = CCLabelBMFont::create("0 cps", "bigFont.fnt");
         label->setScale(.4f);
         label->setAnchorPoint({0.f, 0.f});
@@ -306,7 +342,7 @@ class $modify(AAPlayLayer, PlayLayer) {
         if (!label) return;
         label->setVisible(Mod::get()->getSettingValue<bool>("show-cps"));
         if (g_active) {
-            int tilt = tiltOf(modeOf(m_player1));
+            int tilt = tiltOf(modeOf(m_player1), m_player1->m_isUpsideDown ? -1.0 : 1.0);
             bool level = tilt == 0 && g_cfg.straight && flyingMode(modeOf(m_player1));
             label->setString(fmt::format("{} {:.0f} cps", tilt > 0 ? "climbing" : tilt < 0 ? "falling" : level ? "straight" : "assist", g_cps).c_str());
             label->setColor({90, 255, 140});
@@ -327,24 +363,127 @@ class $modify(AAPlayLayer, PlayLayer) {
         g_down = false;
         g_rhythm.held = false;
         g_detector.reset();
+        g_ctl.reset();
+        g_prevTilt = 0;
         PlayLayer::resetLevel();
     }
 };
 
-// pause menu button that opens the panel (the only way in on phones)
+// The Alt Flow logo as a small square button in the pause menu (the way in on phones). Tap it to open the
+// panel, drag it anywhere you like; it stays where you leave it.
+class AADragButton : public CCLayer {
+public:
+    static constexpr float kSize = 36.f; // how big the square is, in screen units
+
+    static AADragButton* create() {
+        auto b = new AADragButton();
+        if (b->init()) {
+            b->autorelease();
+            return b;
+        }
+        delete b;
+        return nullptr;
+    }
+
+    bool init() override {
+        if (!CCLayer::init()) return false;
+        CCNode* face = nullptr;
+        if (auto logo = CCSprite::create("logo.png"_spr)) {
+            logo->setScale(kSize / std::max(1.f, logo->getContentSize().width)); // whatever the picture's own size
+            if (auto texture = logo->getTexture()) texture->setAntiAliasTexParameters();
+            face = logo;
+        }
+        else { // the picture isn't in the package: draw the mark instead
+            auto d = CCDrawNode::create();
+            float h = kSize / 2;
+            CCPoint tile[4] = {{-h, -h}, {h, -h}, {h, h}, {-h, h}};
+            d->drawPolygon(tile, 4, ccc4f(.075f, .063f, .11f, 1.f), 1.5f, ccc4f(.545f, .36f, .965f, 1.f));
+            CCPoint tri[3] = {{-9.f, -8.f}, {-9.f, 8.f}, {0.f, 0.f}};
+            d->drawPolygon(tri, 3, ccc4f(.725f, .643f, 1.f, 1.f), 0, ccc4f(.725f, .643f, 1.f, 1.f));
+            d->drawSegment({3.f, 8.f}, {10.f, 0.f}, 1.4f, ccc4f(.725f, .643f, 1.f, 1.f));
+            d->drawSegment({10.f, 0.f}, {3.f, -8.f}, 1.4f, ccc4f(.725f, .643f, 1.f, 1.f));
+            face = d;
+        }
+        m_face = face;
+        m_faceScale = face->getScale();
+        this->addChild(face);
+
+        // where you left it last time, as a share of the screen so a different screen size still shows it
+        auto win = CCDirector::get()->getWinSize();
+        float fx = static_cast<float>(Mod::get()->getSavedValue<double>("pause-btn-x", -1.0));
+        float fy = static_cast<float>(Mod::get()->getSavedValue<double>("pause-btn-y", -1.0));
+        float edge = kSize / 2 + 3.f;
+        CCPoint start = fx >= 0.f && fy >= 0.f ? CCPoint(fx * win.width, fy * win.height) : CCPoint(edge + 4.f, win.height - edge - 4.f);
+        this->setPosition(keepOnScreen(start));
+        this->setTouchEnabled(true);
+        return true;
+    }
+
+    void registerWithTouchDispatcher() override {
+        CCDirector::get()->getTouchDispatcher()->addTargetedDelegate(this, -600, true); // ahead of the pause menu
+    }
+
+    bool ccTouchBegan(CCTouch* touch, CCEvent*) override {
+        if (!this->isVisible() || !this->getParent() || aa::panelOpen()) return false; // behind the panel it just sits there
+        auto local = this->convertToNodeSpace(touch->getLocation());
+        float reach = kSize / 2 + 4.f;
+        if (std::abs(local.x) > reach || std::abs(local.y) > reach) return false;
+        m_down = true;
+        m_dragging = false;
+        m_touchStart = this->getParent()->convertToNodeSpace(touch->getLocation());
+        m_posStart = this->getPosition();
+        m_face->setScale(m_faceScale * 1.1f);
+        return true;
+    }
+
+    void ccTouchMoved(CCTouch* touch, CCEvent*) override {
+        if (!m_down) return;
+        CCPoint delta = this->getParent()->convertToNodeSpace(touch->getLocation()) - m_touchStart;
+        if (!m_dragging && std::abs(delta.x) + std::abs(delta.y) > 8.f) m_dragging = true; // a tap that wobbles a little is still a tap
+        if (m_dragging) this->setPosition(keepOnScreen(m_posStart + delta));
+    }
+
+    void ccTouchEnded(CCTouch*, CCEvent*) override {
+        if (m_down) finish(!m_dragging);
+    }
+
+    void ccTouchCancelled(CCTouch*, CCEvent*) override {
+        if (m_down) finish(false);
+    }
+
+protected:
+    CCNode* m_face = nullptr;
+    float m_faceScale = 1.f;
+    bool m_down = false, m_dragging = false;
+    CCPoint m_touchStart, m_posStart;
+
+    CCPoint keepOnScreen(CCPoint p) const {
+        auto win = CCDirector::get()->getWinSize();
+        float edge = kSize / 2 + 3.f;
+        return CCPoint(std::clamp(p.x, edge, win.width - edge), std::clamp(p.y, edge, win.height - edge));
+    }
+
+    void finish(bool tap) {
+        bool moved = m_dragging;
+        m_down = false;
+        m_dragging = false;
+        m_face->setScale(m_faceScale);
+        if (moved) { // remember where it was left
+            auto win = CCDirector::get()->getWinSize();
+            auto at = this->getPosition();
+            Mod::get()->setSavedValue<double>("pause-btn-x", at.x / win.width);
+            Mod::get()->setSavedValue<double>("pause-btn-y", at.y / win.height);
+        }
+        if (tap) aa::togglePanel();
+    }
+};
+
 class $modify(AAPauseLayer, PauseLayer) {
     void customSetup() {
         PauseLayer::customSetup();
-        auto sprite = ButtonSprite::create("alt flow");
-        sprite->setScale(.6f);
-        auto menu = CCMenu::createWithItem(CCMenuItemSpriteExtra::create(sprite, this, menu_selector(AAPauseLayer::onAssistPanel)));
-        auto size = CCDirector::get()->getWinSize();
-        menu->setPosition({45.f, size.height - 22.f});
-        menu->setID("assist-menu"_spr);
-        this->addChild(menu, 100);
-    }
-
-    void onAssistPanel(CCObject*) {
-        aa::togglePanel();
+        if (auto button = AADragButton::create()) {
+            button->setID("assist-button"_spr);
+            this->addChild(button, 100);
+        }
     }
 };

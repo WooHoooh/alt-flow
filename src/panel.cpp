@@ -142,7 +142,7 @@ void drawSwitch(CCDrawNode* d, CCRect track, bool on) {
 }
 
 // a tiny picture of the wave's trail: dir 0 level, 1 climbing, -1 falling; the tilt is the Angle setting
-void drawTrail(CCDrawNode* d, CCPoint center, float width, int dir, float angleDeg, ccColor4F color) {
+void drawTrail(CCDrawNode* d, CCPoint center, float width, int dir, float angleDeg, ccColor4F color, float maxHeight = 38.f) {
     constexpr int cycles = 3;
     float slope = std::tan(angleDeg * 3.14159265f / 180.f);
     float hold = std::clamp(.5f + .5f * dir * slope, .15f, .85f);
@@ -157,7 +157,7 @@ void drawTrail(CCDrawNode* d, CCPoint center, float width, int dir, float angleD
         pts[2 * c + 2] = CCPoint(x, y);
     }
     for (auto const& q : pts) lo = std::min(lo, q.y), hi = std::max(hi, q.y);
-    float fit = std::min(1.f, 38.f / std::max(1.f, hi - lo)); // keep steep ones inside the tile, same angle
+    float fit = std::min(1.f, maxHeight / std::max(1.f, hi - lo)); // keep steep ones inside the tile, same angle
     CCPoint mid{x / 2, (lo + hi) / 2};
     for (int i = 0; i < 2 * cycles; ++i) {
         d->drawSegment(center + (pts[i] - mid) * fit, center + (pts[i + 1] - mid) * fit, .9f, color);
@@ -189,11 +189,12 @@ CCRect tileRect(int i) {
     float w = (W - 2 * PAD - 18) / 4, h = 62;
     return {PAD + (i % 4) * (w + 6), TOP - 6 - h * (i / 4 + 1) - 8.f * (i / 4), w, h};
 }
+CCRect controlRowRect() { return {PAD, TOP - 6 - 22, W - 2 * PAD, 22}; }
 CCRect pathTileRect(int i) {
-    float w = (W - 2 * PAD - 16) / 3, h = 70;
-    return {PAD + i * (w + 8), TOP - 6 - h, w, h};
+    float w = (W - 2 * PAD - 16) / 3, h = 54;
+    return {PAD + i * (w + 8), TOP - 6 - 22 - 8 - h, w, h};
 }
-CCRect angleRowRect() { return {PAD, TOP - 6 - 70 - 12 - 22, W - 2 * PAD, 22}; }
+CCRect angleRowRect() { return {PAD, TOP - 6 - 22 - 8 - 54 - 8 - 22, W - 2 * PAD, 22}; }
 CCRect settingsRect() { return {W - PAD - 82, 5, 82, 20}; }
 CCRect resetRect() { return {W - PAD - 82 - 8 - 112, 5, 112, 20}; }
 
@@ -225,6 +226,7 @@ std::vector<TutorialStep> const& tutorialSteps() {
         {1, join(speedRow(1, 0), speedRow(1, 1)), "CPS by mode", "How fast it clicks in each\nmode. Higher wave CPS makes\na tighter zigzag.", nullptr},
         {1, resetRect(), "Recommended", "Puts every speed and mode\nback to the recommended\nsetup.", nullptr},
         {2, join(tileRect(0), tileRect(3)), "Modes", "Tap a gamemode to let the\nassist help there. Ship, wave,\nUFO and swing start on.", nullptr},
+        {3, controlRowRect(), "Controllable wave", "Off: the automatic Wave path\nrules. On: you steer by how you\nclick, hold longer to climb.", nullptr},
         {3, join(pathTileRect(0), pathTileRect(2)), "Wave path", "Level keeps the wave flat. Up\nand Down tilt it, like climbing\nor falling wave spam.", nullptr},
         {3, angleRowRect(), "Angle", "How steeply Up and Down\ntilt the wave, in degrees.", nullptr},
         {0, {}, "You're set", "Open this with F5 or the Alt\nFlow button in the pause menu,\nthen spam a ship section.",
@@ -500,7 +502,10 @@ protected:
 
         m_cpsLabel = label(cpsText(live), FontKind::Display, 36.f, live.active ? cGood() : cText(), {card.getMidX(), card.getMaxY() - 52},
                            {.5f, .5f}, nullptr, card.size.width - 24);
-        label(live.active ? "assist CPS" : "your CPS", FontKind::Body, 10.f, cMute(), {card.getMidX(), card.getMaxY() - 76}, {.5f, .5f});
+        std::string caption = live.active ? "assist CPS" : "your CPS";
+        // only when what it really sends is far from what you set (so a problem can't hide)
+        if (live.active && live.sent > 0.0 && std::abs(live.sent - live.cps) > std::max(2.0, live.cps * 0.2)) caption = fmt::format("assist CPS, sending {:.0f}", live.sent);
+        label(caption, FontKind::Body, 10.f, cMute(), {card.getMidX(), card.getMaxY() - 76}, {.5f, .5f}, nullptr, card.size.width - 16);
         m_draw->drawSegment({card.getMinX() + 14, card.getMaxY() - 87}, {card.getMaxX() - 14, card.getMaxY() - 87}, .5f, hairline(.08f));
 
         std::string a, b;
@@ -604,26 +609,34 @@ protected:
         static char const* const names[] = {"Level", "Up", "Down"};
         std::string path = mod()->getSettingValue<std::string>("wave-path");
         int angle = num("wave-angle");
+        bool control = flag("wave-control");
+
+        // off (normal): the automatic wave below. on: you steer it by how you click
+        switchRow(controlRowRect(), "Controllable wave", "wave-control");
+
         for (int i = 0; i < 3; ++i) {
-            bool on = path == keys[i];
+            bool on = !control && path == keys[i];
             button(pathTileRect(i), [this, i, on, angle](CCDrawNode* d, CCNode* face) {
                 auto sz = face->getContentSize();
                 roundRect(d, {0, 0, sz.width, sz.height}, 9, on ? c4(cAccent(), .16f) : c4(cCard()), 1.f, on ? c4(cAccent(), .9f) : hairline(.07f));
-                drawTrail(d, {sz.width / 2, 44}, 60.f, i == 1 ? 1 : i == 2 ? -1 : 0, static_cast<float>(angle), on ? c4(cAccentSoft()) : c4(cSub()));
-                label(names[i], FontKind::Body, 10.5f, on ? cText() : cSub(), {sz.width / 2, 10}, {.5f, .5f}, face);
-            }, [i] { mod()->setSettingValue<std::string>("wave-path", keys[i]); }, 1.05f);
+                drawTrail(d, {sz.width / 2, 35}, 60.f, i == 1 ? 1 : i == 2 ? -1 : 0, static_cast<float>(angle), on ? c4(cAccentSoft()) : c4(cSub()), 24.f);
+                label(names[i], FontKind::Body, 10.5f, on ? cText() : cSub(), {sz.width / 2, 9}, {.5f, .5f}, face);
+            }, [i] {
+                mod()->setSettingValue<std::string>("wave-path", keys[i]);
+                mod()->setSettingValue<bool>("wave-control", false); // picking an automatic path means automatic
+            }, 1.05f);
         }
 
         static Stepper const angleStep = {"wave-angle", "Angle (degrees)", 5, 35, 5, ""};
         stepperRow(angleRowRect(), angleStep);
-        if (path == "straight") { // the angle does nothing while the path is level
+        if (!control && path == "straight") { // the angle does nothing while the automatic path is level
             auto dim = drawNode();
             roundRect(dim, angleRowRect(), 8, c4(cBg(), .5f));
             m_root->addChild(dim, 12);
         }
-        float y = angleRowRect().getMinY() - 14;
-        label("Wave only. Up and Down keep your CPS and tilt the zigzag.", FontKind::Body, 10.f, cMute(), {PAD + 2, y}, {0.f, .5f}, nullptr, W - 2 * PAD - 4);
-        label("Level follows Go straight on the Speed page.", FontKind::Body, 10.f, cMute(), {PAD + 2, y - 13}, {0.f, .5f}, nullptr, W - 2 * PAD - 4);
+        float y = angleRowRect().getMinY() - 12;
+        label("Controllable: hold longer to climb, shorter to fall, even to stay level.", FontKind::Body, 10.f, cMute(), {PAD + 2, y}, {0.f, .5f}, nullptr, W - 2 * PAD - 4);
+        label("Level, Up and Down are automatic. Angle is how steep it tilts.", FontKind::Body, 10.f, cMute(), {PAD + 2, y - 13}, {0.f, .5f}, nullptr, W - 2 * PAD - 4);
     }
 
     void footer() {
@@ -632,7 +645,7 @@ protected:
             isMobile() ? "Open this from the pause menu" : "F5 opens this, F7 turns it on or off",
             "Speeds are clicks per second.",
             "It only takes over in the modes you pick.",
-            "Climbing and falling wave spam, same CPS.",
+            "Hold longer to climb, shorter to fall.",
         };
         float right = (m_tab == 1 ? resetRect().getMinX() : settingsRect().getMinX()) - 10;
         label(hints[m_tab], FontKind::Body, 10.f, cMute(), {PAD + 1, 15}, {0.f, .5f}, nullptr, right - PAD);
@@ -785,4 +798,8 @@ void aa::togglePanel() {
     if (AAPanel::s_open) return AAPanel::s_open->close();
     if (auto pl = PlayLayer::get(); pl && !pl->m_isPaused) pl->pauseGame(false); // don't fly blind behind the panel
     if (auto panel = AAPanel::create()) panel->show();
+}
+
+bool aa::panelOpen() {
+    return AAPanel::s_open != nullptr;
 }

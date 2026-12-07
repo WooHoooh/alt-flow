@@ -14,6 +14,7 @@ struct LiveView {
     bool inLevel = false;
     bool modeOn = false;   // the current gamemode is one it helps in
     double cps = 0.0;      // what it's spamming at
+    double sent = 0.0;     // what it is really sending, clicks per real second (0 until it has been going for half a second)
     double yourCps = 0.0;  // how fast you're clicking
     char const* mode = "cube";
     char const* path = nullptr; // "Climbing" or "Falling" while the wave spam is tilted
@@ -25,5 +26,6 @@ unsigned eventCount();                     // total ever logged, to notice new l
 void clearLog();
 void toggleAssist();
 void togglePanel();
+bool panelOpen(); // the control panel is on screen (the draggable pause button ignores touches then)
 
 } // namespace aa

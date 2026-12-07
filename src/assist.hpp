@@ -153,19 +153,37 @@ struct Leveler {
 // than it is released (or shorter), so the wave's trail tilts up or down at the angle you pick.
 struct Tilt {
     double k = 1.0; // vertical speed per unit of horizontal speed: 1 for a normal wave, more for a mini one
-    double lastX = 0.0, lastY = 0.0;
+    double x0 = 0.0, y0 = 0.0;
+    int ticks = 0, heldTicks = 0;
+    double sumRise = 3800.0, sumHold = 3800.0; // least-squares sums for k, starting out as "about 1"
 
     void start(double x, double y) {
-        lastX = x;
-        lastY = y;
+        x0 = x;
+        y0 = y;
+        ticks = heldTicks = 0;
     }
 
-    // Learns k from how the wave actually moves. Sliding along a block or a teleport says nothing about it.
-    void observe(double x, double y) {
-        double dx = x - lastX, dy = std::abs(y - lastY);
-        lastX = x;
-        lastY = y;
-        if (dx > 0.01 && dx < 50.0 && dy > 0.3 * dx && dy < 4.0 * dx) k = std::clamp(k + (dy / dx - k) * 0.1, 0.5, 4.0);
+    // Learns k from how far the wave got over a short stretch, given how long the button was held in it. Counting held
+    // ticks (not single steps) keeps this right even if the game only moves the player on screen once a frame, and
+    // pooling the stretches (weighted by how lopsided each one was) keeps a very slight tilt from being guessed from noise.
+    void observe(double x, double y, bool held, double up) {
+        ++ticks;
+        heldTicks += held ? 1 : 0;
+        if (ticks < 96) return;
+        double bias = 2.0 * heldTicks / ticks - 1.0; // positive when held more than released
+        double run = x - x0, rise = (y - y0) * up;   // rise: how far it went in the direction holding pulls
+        double lopsided = bias * run;
+        if (run > 1.0 && std::abs(bias) > 0.02) {
+            double sample = rise / lopsided;
+            if (std::abs(bias) < 0.15 || (sample > 0.8 && sample < 2.6)) { // a clear stretch outside that band was blocked, not flying
+                sumRise = sumRise * 0.92 + rise * lopsided;
+                sumHold = sumHold * 0.92 + lopsided * lopsided;
+                k = std::clamp(sumRise / sumHold, 0.8, 2.6);
+            }
+        }
+        x0 = x;
+        y0 = y;
+        ticks = heldTicks = 0;
     }
 
     // How much of each click to hold so the trail rises `slope` per unit of run (negative: it falls).
@@ -177,12 +195,105 @@ struct Tilt {
 
 // One tick of tilted wave spam: +1 press, -1 release, 0 nothing. `down` is what the assist last told the game.
 inline int tiltStep(Tilt& tilt, Rhythm& rhythm, bool down, unsigned tick, double x, double y, double up, double period, double slope) {
-    tilt.observe(x, y);
     if (rhythm.held != down) { // the last click came from the leveler
         rhythm.held = down;
         rhythm.releaseAt = tick;
     }
-    return rhythm.step(tick, period, tilt.holdFraction(slope, up), true);
+    int action = rhythm.step(tick, period, tilt.holdFraction(slope, up), true);
+    tilt.observe(x, y, action > 0 ? true : action < 0 ? false : down, up);
+    return action;
 }
+
+// Controllable wave: the wave spam follows how YOU click. Hold each click a bit longer than you release it and the
+// assist climbs; a bit shorter and it falls; about even and it stays level. Needs a couple of clicks to be sure.
+struct Control {
+    double pressAt = -1.0, prevPress = -1.0;
+    double duty = 0.5; // the share of each click you hold the button, smoothed over the last few clicks
+    bool have = false;
+    int state = 0;     // +1 hold-heavy, -1 release-heavy, 0 even
+    int streak = 0;    // clicks in a row that point away from the current state
+
+    void reset() {
+        pressAt = prevPress = -1.0;
+        duty = 0.5;
+        have = false;
+        state = streak = 0;
+    }
+
+    void press(double t) {
+        if (pressAt >= 0.0 && t - pressAt > 0.6) reset(); // you stopped; start fresh
+        prevPress = pressAt;
+        pressAt = t;
+    }
+
+    void release(double t) {
+        if (pressAt < 0.0 || prevPress < 0.0) return;
+        double period = pressAt - prevPress, hold = t - pressAt;
+        if (period < 0.025 || period > 0.6 || hold < 0.0) return;
+        double u = std::clamp(hold / period, 0.0, 1.0);
+        duty = have ? duty * 0.65 + u * 0.35 : u;
+        have = true;
+        int target = state;
+        if (state == 0) target = duty > 0.62 ? 1 : duty < 0.38 ? -1 : 0;
+        else if (state == 1) target = duty < 0.56 ? (duty < 0.38 ? -1 : 0) : 1;
+        else target = duty > 0.44 ? (duty > 0.62 ? 1 : 0) : -1;
+        if (target == state) streak = 0;
+        else if (++streak >= 2) {
+            state = target;
+            streak = 0;
+        }
+    }
+};
+
+// Ticks per real second, learned from the game itself: 240 normally, more with a physics bypass.
+// Clicks are scheduled in ticks, so this is what keeps "cps" meaning clicks per real second.
+struct TickClock {
+    double tps = 240.0;
+    unsigned tick0 = 0;
+    double time0 = 0.0, last = 0.0;
+    bool have = false;
+
+    void observe(unsigned tick, double t) {
+        if (!have || t - last > 0.25 || tick < tick0) { // first look, a pause or a restart: begin a new stretch
+            tick0 = tick;
+            time0 = last = t;
+            have = true;
+            return;
+        }
+        last = t;
+        if (t - time0 < 0.75) return;
+        double rate = (tick - tick0) / (t - time0);
+        // within 5% of 240 is just frame jitter: stay exactly on 240. Anything else is a different tick rate.
+        if (rate > 30.0 && rate < 4000.0) tps = std::abs(rate - 240.0) < 12.0 ? 240.0 : tps + (rate - tps) * 0.7;
+        tick0 = tick;
+        time0 = t;
+    }
+};
+
+// How many clicks the assist really sent in the last second, to show on the panel.
+struct RateMeter {
+    double times[64] = {};
+    int count = 0, next = 0;
+    double began = 0.0;
+
+    void reset(double t) {
+        count = next = 0;
+        began = t;
+    }
+
+    void click(double t) {
+        times[next] = t;
+        next = (next + 1) % 64;
+        count = std::min(count + 1, 64);
+    }
+
+    double rate(double t) const {
+        double age = t - began;
+        if (age < 0.5) return 0.0;
+        int n = 0;
+        for (int i = 0; i < count; ++i) n += (times[i] <= t && t - times[i] <= 1.0) ? 1 : 0;
+        return n / std::min(1.0, age);
+    }
+};
 
 } // namespace aa
