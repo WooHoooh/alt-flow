@@ -1,13 +1,16 @@
 name: Build Alt Flow
 
-# Builds Windows, Android 32-bit (ARMv7) and Android 64-bit (ARM64), then merges them into ONE
-# .geode file. Run it from the Actions tab ("Run workflow") or just push.
+# Builds lumin.altflow.geode for Geometry Dash 2.2091 on Geode v6: Windows, Android 32-bit and
+# Android 64-bit, merged into ONE file. Run it from the Actions tab ("Run workflow") or just push.
 
 on:
   workflow_dispatch:
   push:
     branches:
       - "**"
+
+permissions:
+  contents: read
 
 jobs:
   build:
@@ -36,13 +39,13 @@ jobs:
         with:
           python-version: "3.12"
 
-      # preflight: ids/versions/resources line up. logo: your image -> logo.png (skipped if absent)
-      - name: Preflight and logo
+      # your logo image -> logo.png (the mod icon and the pause-menu button), then quick sanity checks
+      - name: Logo and preflight
         shell: bash
         run: |
           python -m pip install --quiet pillow
-          python tools/preflight.py
           python tools/make_logo.py
+          python tools/preflight.py
 
       - name: Build the mod
         uses: geode-sdk/build-geode-mod@main
@@ -66,7 +69,7 @@ jobs:
           name: Alt Flow
           path: ${{ steps.build.outputs.build-output }}
 
-      - name: Check every platform is in the package
+      - name: Check the package
         shell: bash
         env:
           OUT: ${{ steps.build.outputs.build-output }}
@@ -80,23 +83,24 @@ jobs:
               print("::error title=Alt Flow::No .geode file found in the build output")
               sys.exit(1)
 
-          missing = False
+          bad = False
           lines = ["## Alt Flow package", ""]
           for path in files:
               with zipfile.ZipFile(path) as z:
                   names = z.namelist()
                   info = json.loads(z.read("mod.json"))
-              lines += [f"`{os.path.basename(path)}` - {info.get('name')} {info.get('version')}", ""]
+              lines += [f"`{os.path.basename(path)}` - {info.get('name')} {info.get('version')} (Geode {info.get('geode')}, GD {info.get('gd')})", ""]
               checks = [
                   ("Windows", any(n.endswith(".dll") for n in names)),
                   ("Android 64-bit (ARM64)", any(n.endswith(".android64.so") for n in names)),
                   ("Android 32-bit (ARMv7)", any(n.endswith(".android32.so") for n in names)),
+                  ("file is named lumin.altflow.geode", os.path.basename(path) == "lumin.altflow.geode" and info.get("id") == "lumin.altflow"),
               ]
               for label, ok in checks:
                   lines.append(f"- {'[ok]' if ok else '[MISSING]'} {label}")
                   if not ok:
-                      missing = True
-                      print(f"::error title=Alt Flow::{label} is missing from the package - open that platform's job above and read its compile error")
+                      bad = True
+                      print(f"::error title=Alt Flow::{label} - check that platform's job above for its compile error")
               has_logo = "logo.png" in names
               lines.append(f"- {'[ok]' if has_logo else '[none]'} logo.png")
               if not has_logo:
@@ -109,5 +113,5 @@ jobs:
           if summary:
               with open(summary, "a", encoding="utf-8") as f:
                   f.write(text)
-          sys.exit(1 if missing else 0)
+          sys.exit(1 if bad else 0)
           PY
