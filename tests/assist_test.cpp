@@ -158,40 +158,51 @@ void testWaveRig() {
     // a climb holds more of each click than a fall does, and a steeper climb holds longer than a shallow one
     aa::WaveRig up;
     up.start(0.0, 100.0, 25.0, 80.0);
-    for (int i = 0; i < 12; ++i) up.steer(1, 1.0);
+    for (int i = 0; i < 12; ++i) up.steer(1, 1.0, 80.0);
     aa::WaveRig down;
     down.start(0.0, 100.0, 25.0, 80.0);
-    for (int i = 0; i < 12; ++i) down.steer(-1, 1.0);
+    for (int i = 0; i < 12; ++i) down.steer(-1, 1.0, 80.0);
     check(up.holdFraction > .6, "climbing holds the button for most of each click");
     check(down.holdFraction < .4, "falling lets go for most of each click");
 
     aa::WaveRig shallow;
     shallow.start(0.0, 100.0, 5.0, 80.0);
-    for (int i = 0; i < 12; ++i) shallow.steer(1, 1.0);
+    for (int i = 0; i < 12; ++i) shallow.steer(1, 1.0, 80.0);
     check(up.holdFraction > shallow.holdFraction, "a steeper climb holds the button longer");
 
     // flipped gravity flips the hold, so the same setting still climbs the wave on screen
     aa::WaveRig flipped;
     flipped.start(0.0, 100.0, 25.0, 80.0);
-    for (int i = 0; i < 12; ++i) flipped.steer(1, -1.0);
+    for (int i = 0; i < 12; ++i) flipped.steer(1, -1.0, 80.0);
     check(flipped.holdFraction < .4, "upside down, climbing means letting go for most of each click");
 
     // a level path asks for nothing, at any height
     aa::WaveRig level;
     level.start(0.0, 100.0, 25.0, 80.0);
-    level.steer(0, 1.0);
+    level.steer(0, 1.0, 80.0);
     level.observe(0.0, 300.0);
-    level.steer(0, 1.0);
+    level.steer(0, 1.0, 80.0);
     checkNear(level.holdFraction, .5, .02, "a level path holds the button half and half, wherever it is");
 
     // the room is a distance, not a timer: at the end of it the lean is spent, so the wave levels off
     aa::WaveRig far;
     far.start(0.0, 100.0, 30.0, 50.0);
-    far.steer(1, 1.0);
+    far.steer(1, 1.0, 50.0);
     far.observe(0.0, 100.0 + 50.0);
     checkNear(far.progress(1.0), 1.0, .001, "progress is capped at the room the path was given");
     double there = far.holdFor(far.ask(1.0));
     checkNear(there, .5, .02, "at the end of the room the wave flies level");
+
+    // every path is measured from the height the takeover happened at, not from wherever the wave has got to
+    aa::WaveRig anchored;
+    anchored.start(0.0, 100.0, 30.0, 80.0);
+    anchored.steer(1, 1.0, 80.0);
+    checkNear(anchored.progress(1.0), 0.0, .001, "a fresh path is measured from the takeover height");
+    anchored.observe(0.0, 150.0);
+    checkNear(anchored.used(40.0), .5, .001, "half way up the room is half way along the curve");
+    checkNear(anchored.progress(1.0), .68, .02, "and the curve eases, so it is already past half way up");
+    anchored.observe(0.0, 500.0);
+    checkNear(anchored.holdFor(anchored.ask(1.0)), .5, .02, "above the room the climb asks for nothing");
 }
 void testWaveStep() {
     // 15 clicks a second on a wave that rises at k per unit of run while the button is down and falls by
@@ -202,7 +213,7 @@ void testWaveStep() {
         double x = 0.0, y = 0.0;
         bool down = false;
         for (unsigned tick = 0; tick < static_cast<unsigned>(ticks); ++tick) {
-            int action = aa::waveStep(rig, down, tick, 16.0, tilt, up, x, y);
+            int action = aa::waveStep(rig, down, tick, 16.0, tilt, up, x, y, room);
             if (action > 0) down = true;
             if (action < 0) down = false;
             x += 2.0;
@@ -222,6 +233,8 @@ void testWaveStep() {
     double near400 = fly(45.0, 1, 1.0, 400.0, 4000);
     check(near400 > near50, "a longer room lets the wave climb further");
     check(near50 < 180.0, "a climb ends in a plateau instead of running away");
+    check(fly(45.0, 1, 1.0, 200.0, 20000) < 260.0, "however long you spam, a climb never gets past its room");
+    check(fly(45.0, -1, 1.0, 200.0, 20000) > -260.0, "nor does a fall, so neither end runs away");
 }
 } // namespace
 

@@ -22,6 +22,20 @@ permissions:
   contents: read
 
 jobs:
+  # The game-independent half of the mod (src/assist.hpp) is plain C++ with no Geode in it, so the
+  # maths that decides the clicks can be checked on its own, in seconds, before anything is built.
+  tests:
+    name: Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the click maths
+        shell: bash
+        run: |
+          g++ -std=c++20 -Wall -Wextra -Werror tests/assist_test.cpp -o assist_test
+          ./assist_test
+
   # ------------------------------------------------------------------ 2.2091
   # The current target: Geode 6.x / GD 2.2091. Every platform is built from the same checkout and
   # the platform packages are merged into one package by the `package` job below.
