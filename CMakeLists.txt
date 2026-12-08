@@ -10,7 +10,7 @@ if (APPLE)
 endif()
 set(CMAKE_CXX_VISIBILITY_PRESET hidden)
 
-project(AltFlow VERSION 1.14.0)
+project(AltFlow VERSION 1.2.0)
 
 # every .cpp in src/ is built, so adding a file never needs a change here
 file(GLOB_RECURSE SOURCES CONFIGURE_DEPENDS src/*.cpp)

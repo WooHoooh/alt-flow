@@ -1,4 +1,4 @@
-# v1.14.0
+# v1.2.0
 - Ported to Geometry Dash 2.2091 and Geode v6. The mod ID is now `lumin.altflow` (the file is `lumin.altflow.geode`): delete the old `alternate.altflow.geode`, and settings start fresh.
 - Windows, macOS, iOS (JIT and JIT-less), Android 64-bit and Android 32-bit build from the one workflow, for Geometry Dash 2.2091 and 2.2081. A push to main publishes the release for the version in mod.json; pushing a tag rebuilds it from scratch.
 - Fixed the click rate: the wave spam could click much faster than the CPS you set. Clicks are now paced against the game's real tick rate, and the Live page shows what is really being sent if it ever differs from your setting.
