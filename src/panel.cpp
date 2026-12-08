@@ -226,7 +226,7 @@ std::vector<TutorialStep> const& tutorialSteps() {
         {1, join(speedRow(1, 0), speedRow(1, 1)), "CPS by mode", "How fast it clicks in each\nmode. Higher wave CPS makes\na tighter zigzag.", nullptr},
         {1, resetRect(), "Recommended", "Puts every speed and mode\nback to the recommended\nsetup.", nullptr},
         {2, join(tileRect(0), tileRect(3)), "Modes", "Tap a gamemode to let the\nassist help there. Ship, wave,\nUFO and swing start on.", nullptr},
-        {3, controlRowRect(), "Controllable wave", "Off: the automatic Wave path\nrules. On: you steer by how you\nclick, hold longer to climb.", nullptr},
+        {3, controlRowRect(), "Controllable wave", "On: you steer the wave by how\nyou click. Off: the Wave path\nbelow rules.", nullptr},
         {3, join(pathTileRect(0), pathTileRect(2)), "Wave path", "Level keeps the wave flat. Up\nand Down tilt it, like climbing\nor falling wave spam.", nullptr},
         {3, angleRowRect(), "Angle", "How steeply Up and Down\ntilt the wave, in degrees.", nullptr},
         {0, {}, "You're set", "Open this with F5 or the Alt\nFlow button in the pause menu,\nthen spam a ship section.",
@@ -611,7 +611,7 @@ protected:
         int angle = num("wave-angle");
         bool control = flag("wave-control");
 
-        // off (normal): the automatic wave below. on: you steer it by how you click
+        // on: you steer it by how you click. off (normal): the automatic wave path below
         switchRow(controlRowRect(), "Controllable wave", "wave-control");
 
         for (int i = 0; i < 3; ++i) {
@@ -636,7 +636,7 @@ protected:
         }
         float y = angleRowRect().getMinY() - 12;
         label("Controllable: hold longer to climb, shorter to fall, even to stay level.", FontKind::Body, 10.f, cMute(), {PAD + 2, y}, {0.f, .5f}, nullptr, W - 2 * PAD - 4);
-        label("Level, Up and Down are automatic. Angle is how steep it tilts.", FontKind::Body, 10.f, cMute(), {PAD + 2, y - 13}, {0.f, .5f}, nullptr, W - 2 * PAD - 4);
+        label("Automatic: Level holds your height, Up and Down tilt from it.", FontKind::Body, 10.f, cMute(), {PAD + 2, y - 13}, {0.f, .5f}, nullptr, W - 2 * PAD - 4);
     }
 
     void footer() {

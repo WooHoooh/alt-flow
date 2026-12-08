@@ -152,14 +152,16 @@ struct Leveler {
 // Ascending / descending wave spam. The clicks stay as steady as ever, but each one is held longer
 // than it is released (or shorter), so the wave's trail tilts up or down at the angle you pick.
 struct Tilt {
-    double k = 1.0; // vertical speed per unit of horizontal speed: 1 for a normal wave, more for a mini one
+    double k = 1.0;   // vertical speed per unit of horizontal speed: 1 for a normal wave, more for a mini one
     double x0 = 0.0, y0 = 0.0;
+    double home = 0.0; // the height the assist took over at: level means this, and up is measured from it
     int ticks = 0, heldTicks = 0;
     double sumRise = 3800.0, sumHold = 3800.0; // least-squares sums for k, starting out as "about 1"
 
     void start(double x, double y) {
         x0 = x;
         y0 = y;
+        home = y;
         ticks = heldTicks = 0;
     }
 
@@ -186,6 +188,21 @@ struct Tilt {
         ticks = heldTicks = 0;
     }
 
+    // The wave only ever flies up from where it took over. How far it has got, 0..1, eased so the levelling
+    // at the top is smooth: the trail will never carry the wave away, however long you keep spamming.
+    // Anything above the takeover height is out of reach, so the climb stops there.
+    static double progress(double rise, double riseLimit) {
+        if (riseLimit <= 0.0) return 1.0;
+        double t = std::clamp(rise / riseLimit, 0.0, 1.0);
+        return t * t * (3.0 - 2.0 * t);
+    }
+
+    // The rise the tilt asks for, thinned out as the wave nears the top of the climb: at the top it is 0,
+    // so the trail turns level there instead of running off the screen.
+    double asked(double slope, double rise, double riseLimit) const {
+        return slope * (1.0 - progress(rise, riseLimit));
+    }
+
     // How much of each click to hold so the trail rises `slope` per unit of run (negative: it falls).
     // `up` is +1 when holding moves the wave up on screen, -1 when gravity is flipped.
     double holdFraction(double slope, double up) const {
@@ -194,12 +211,16 @@ struct Tilt {
 };
 
 // One tick of tilted wave spam: +1 press, -1 release, 0 nothing. `down` is what the assist last told the game.
-inline int tiltStep(Tilt& tilt, Rhythm& rhythm, bool down, unsigned tick, double x, double y, double up, double period, double slope) {
+// `slope` is how steeply the trail should rise, `riseLimit` how far up from `tilt.home` it may get: the climb
+// levels off over the last stretch before it.
+inline int tiltStep(Tilt& tilt, Rhythm& rhythm, bool down, unsigned tick, double x, double y, double up, double period,
+                     double slope, double riseLimit) {
     if (rhythm.held != down) { // the last click came from the leveler
         rhythm.held = down;
         rhythm.releaseAt = tick;
     }
-    int action = rhythm.step(tick, period, tilt.holdFraction(slope, up), true);
+    double rise = (y - tilt.home) * up;
+    int action = rhythm.step(tick, period, tilt.holdFraction(tilt.asked(slope, rise, riseLimit), up), true);
     tilt.observe(x, y, action > 0 ? true : action < 0 ? false : down, up);
     return action;
 }

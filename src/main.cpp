@@ -141,6 +141,13 @@ double tiltSlope(int tilt) {
     return tilt * std::tan(g_cfg.waveAngle * 3.14159265358979323846 / 180.0);
 }
 
+// how far up from the height the assist took over at a climb may get: about 55% of the screen, in the
+// direction holding pulls (flipped gravity pulls the other way). The climb levels off over the last stretch.
+double tiltLimit(double up) {
+    auto size = CCDirector::get()->getWinSize();
+    return std::abs(size.height) * .55 / std::max(.01, std::abs(up));
+}
+
 // one tick of the assist: tilted wave spam, level flight when Go straight is on, steady spam otherwise
 int stepAssist(PlayerObject* p, unsigned tick) {
     Mode mode = modeOf(p);
@@ -149,10 +156,12 @@ int stepAssist(PlayerObject* p, unsigned tick) {
     int tilt = tiltOf(mode, up);
     if (tilt != g_prevTilt) { // a new tilt, or the end of one: carry on from where the wave is now
         if (tilt == 0) g_level.start(p->getPositionY());
-        else g_tilt.start(p->getPositionX(), p->getPositionY());
-        g_prevTilt = tilt;
+        g_prevTilt = tilt; // a climb always starts from the takeover height, so it can't stack up over a session
     }
-    if (tilt) return aa::tiltStep(g_tilt, g_rhythm, g_down, tick, p->getPositionX(), p->getPositionY(), up, period, tiltSlope(tilt));
+    if (tilt) {
+        double slope = tiltSlope(tilt);
+        return aa::tiltStep(g_tilt, g_rhythm, g_down, tick, p->getPositionX(), p->getPositionY(), up, period, slope, tiltLimit(up));
+    }
     if (g_cfg.straight && flyingMode(mode)) {
         g_level.held = g_down;
         double y = p->getPositionY();
@@ -262,11 +271,14 @@ class $modify(AAGameLayer, GJBaseGameLayer) {
                 double up = pl->m_player1->m_isUpsideDown ? -1.0 : 1.0;
                 int tilt = tiltOf(mode, up);
                 g_prevTilt = tilt;
+                // where it took over is where a level path stays and where an up path climbs from
+                g_tilt.start(pl->m_player1->getPositionX(), pl->m_player1->getPositionY());
+                double slope = tiltSlope(tilt);
+                double hold = tilt ? g_tilt.holdFraction(g_tilt.asked(slope, 0.0, tiltLimit(up)), up) : g_cfg.hold;
                 g_rhythm.start(tick);
-                g_rhythm.step(tick, g_clock.tps / g_cps, tilt ? g_tilt.holdFraction(tiltSlope(tilt), up) : g_cfg.hold, tilt != 0);
+                g_rhythm.step(tick, g_clock.tps / g_cps, hold, tilt != 0);
                 g_level.start(pl->m_player1->getPositionY());
                 g_level.change(true);
-                g_tilt.start(pl->m_player1->getPositionX(), pl->m_player1->getPositionY());
                 g_sent.reset(t);
                 g_sent.click(t);
                 g_down = true;

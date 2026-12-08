@@ -12,9 +12,10 @@ Open it with the **Alt Flow logo** in the pause menu (any device, including phon
 
 The switch at the top turns the assist on and off (F7 does too on PC). The first time you open the panel a short tour walks through the controls. Replay it any time with the **?** button or the **Replay tutorial** setting. **Recommended** on the Speed page puts every speed and mode back to the recommended setup. **Panel size** is in the mod's settings.
 
-## Wave: automatic or controllable
-- **Controllable wave (off by default = normal):** turn it on and *you* steer the wave by how you click while the assist keeps your CPS steady. Hold each click a bit longer than you release it to **climb**, a bit shorter to **fall**, about even to **stay level**. **Wave angle** is how steep it tilts.
-- **Wave path (when Controllable wave is off):** *Level* is the normal wave spam (it follows Go straight). *Up* and *Down* tilt the zigzag so the trail climbs or falls at the angle you pick, at the same CPS. All of this works with gravity flipped and on a mini wave.
+## Wave: it never spams you upward
+Spamming the wave never carries you up the screen. The height you took over at is the one the spam holds: a level path stays there, and **Up** climbs from it, so nothing stacks up from one takeover to the next. Clicks stay whole (every one is pressed and released) and a climb **levels off** a little over half the screen above where it started, at the angle you pick, so it parks instead of running away.
+- **Controllable wave (on by default):** *you* steer the wave by how you click while the assist keeps your CPS steady. Hold each click a bit longer than you release it to **climb**, a bit shorter to **fall**, about even to **stay level**. **Wave angle** is how steep it tilts.
+- **Wave path (when Controllable wave is off):** *Level* holds the height you took over at. *Up* and *Down* tilt the zigzag so the trail climbs or falls at the angle you pick, at the same CPS. All of this works with gravity flipped and on a mini wave.
 
 ## What the settings do
 - **Go straight (on by default):** in ship, wave, ufo and swing it holds the height you started spamming at, so you fly flat. Turn it off for a fixed rhythm that can drift up or down.

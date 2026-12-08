@@ -149,13 +149,13 @@
 		"wave-control": {
 			"type": "bool",
 			"name": "Controllable wave",
-			"description": "Off (normal): the automatic Wave path below is used. On: you steer the wave while the assist keeps your CPS steady: straight, up or down.",
-			"default": false
+			"description": "Off (normal): spamming keeps the wave level where you took over, and the Wave path below picks up or down. On: how you click steers it while the assist keeps your CPS steady.",
+			"default": true
 		},
 		"wave-path": {
 			"type": "string",
 			"name": "Wave path",
-			"description": "The automatic wave, used while Controllable wave is off. straight: follows Go straight and stays level. up or down: ascending or descending wave spam at the Wave CPS, tilted by Wave angle.",
+			"description": "The automatic wave, used while Controllable wave is off. straight: holds the height you took over at. up or down: climbing or descending wave spam at the Wave CPS, tilted by Wave angle, levelling off a little over half a screen up.",
 			"default": "straight",
 			"one-of": [
 				"straight",
