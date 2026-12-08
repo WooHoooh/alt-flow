@@ -16,6 +16,7 @@ The switch at the top turns the assist on and off (F7 does too on PC). The first
 Spamming the wave never carries you up the screen. The height you took over at is the one the spam holds: a level path stays there, and **Up** climbs from it, so nothing stacks up from one takeover to the next. Clicks stay whole (every one is pressed and released) and a climb **levels off** a little over half the screen above where it started, at the angle you pick, so it parks instead of running away.
 - **Controllable wave (on by default):** *you* steer the wave by how you click while the assist keeps your CPS steady. Hold each click a bit longer than you release it to **climb**, a bit shorter to **fall**, about even to **stay level**. **Wave angle** is how steep it tilts.
 - **Wave path (when Controllable wave is off):** *Level* holds the height you took over at. *Up* and *Down* tilt the zigzag so the trail climbs or falls at the angle you pick, at the same CPS. All of this works with gravity flipped and on a mini wave.
+- **Wave distance:** how far a climb or a fall may travel from where it started, in waves. Up and Down lean at your angle until they have used it up, so a short distance is a tight, steep climb and a long one is a shallow climb that lasts longer. It is also capped at a little over half the screen, so a path always parks in view.
 
 ## What the settings do
 - **Go straight (on by default):** in ship, wave, ufo and swing it holds the height you started spamming at, so you fly flat. Turn it off for a fixed rhythm that can drift up or down.
