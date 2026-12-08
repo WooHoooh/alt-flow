@@ -323,7 +323,7 @@ class $modify(AAPlayLayer, PlayLayer) {
         PlayLayer::setupHasCompleted();
         readSettings();
         // the mod used to be called alternate.altflow: if that copy is still installed too, both would click at once
-        if (auto old = Loader::get()->getLoadedMod("alternate.altflow"); old && old->isEnabled()) {
+        if (auto old = Loader::get()->getLoadedMod("alternate.altflow"); old && old->isOrWillBeEnabled()) {
             note("the old copy (alternate.altflow) is still on: delete it, or two assists click at once");
             Notification::create("Alt Flow: delete the old alternate.altflow, two copies click at once", NotificationIcon::Warning, 4.f)->show();
         }
