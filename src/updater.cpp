@@ -8,6 +8,7 @@
 
 #include <Geode/Geode.hpp>
 #include <Geode/modify/MenuLayer.hpp>
+#include <Geode/utils/async.hpp>
 #include <Geode/utils/web.hpp>
 
 #include <algorithm>
@@ -203,10 +204,12 @@ public:
 
     // look for a newer release; shows the offer only if there is one
     void check() {
-        m_checking.bind([this](web::WebTask::Event* e) {
-            auto* res = e->getValue();
-            if (!res || res->code() < 200 || res->code() >= 300) return; // no answer, or no release: stay quiet
-            auto body = res->string();
+        auto req = web::WebRequest();
+        req.header("User-Agent", "AltFlow-Updater");
+        req.header("Accept", "application/vnd.github+json");
+        m_checking.spawn(req.get(kLatestRelease), [this](web::WebResponse res) {
+            if (!res.ok()) return; // no answer, or no release: stay quiet
+            auto body = res.string();
             if (!body) return;
             std::string tag = aa::update::field(body.unwrap(), "tag_name");
             std::string url = aa::update::assetUrl(body.unwrap(), kAssetName);
@@ -214,12 +217,8 @@ public:
             if (url.empty() || !aa::update::newer(tag, mine)) return;
             m_url = url;
             auto text = fmt::format("v{} installed, latest is {}", aa::update::plain(mine), aa::update::plain(tag));
-            FLAlertLayer::create(this, "Alt Flow Out of Date", text, "Dismiss", "Update")->show();
+            FLAlertLayer::create(this, "Alt Flow Out of Date", text.c_str(), "Dismiss", "Update")->show();
         });
-        auto req = web::WebRequest();
-        req.header("User-Agent", "AltFlow-Updater");
-        req.header("Accept", "application/vnd.github+json");
-        m_checking.setFilter(req.get(kLatestRelease));
     }
 
     void FLAlert_Clicked(FLAlertLayer*, bool update) override {
@@ -227,8 +226,8 @@ public:
     }
 
 private:
-    EventListener<web::WebTask> m_checking;
-    EventListener<web::WebTask> m_download;
+    geode::async::TaskHolder<web::WebResponse> m_checking;
+    geode::async::TaskHolder<web::WebResponse> m_download;
     std::string m_url;
     AAUpdateLayer* m_screen = nullptr;
 
@@ -237,28 +236,27 @@ private:
         if (!m_screen) return;
         m_screen->retain();
         m_screen->show();
-        m_download.bind([this](web::WebTask::Event* e) {
-            if (auto* res = e->getValue()) {
-                if (res->code() < 200 || res->code() >= 300) return end("The download failed (code " + std::to_string(res->code()) + ")");
-                auto const& bytes = res->data();
-                // a .geode file is a zip: refuse anything else rather than break the mod
-                if (bytes.size() < 1000 || bytes[0] != 'P' || bytes[1] != 'K') return end("The download was not a mod file");
-                auto written = utils::file::writeBinary(Mod::get()->getPackagePath(), bytes);
-                if (!written) return end("Could not save the update");
-                m_screen->finished();
-                m_screen->release();
-                m_screen = nullptr;
-            }
-            else if (auto* progress = e->getProgress()) {
-                m_screen->progress(static_cast<double>(progress->downloaded()), static_cast<double>(progress->downloadTotal()));
-            }
-            else if (e->isCancelled()) {
-                end("The download was cancelled");
-            }
-        });
         auto req = web::WebRequest();
         req.header("User-Agent", "AltFlow-Updater");
-        m_download.setFilter(req.get(m_url));
+        req.onProgress([](web::WebProgress const& p) {
+            auto done = static_cast<double>(p.downloaded());
+            auto total = static_cast<double>(p.downloadTotal());
+            Loader::get()->queueInMainThread([done, total] {
+                auto& up = AAUpdater::get();
+                if (up.m_screen) up.m_screen->progress(done, total);
+            });
+        });
+        m_download.spawn(req.get(m_url), [this](web::WebResponse res) {
+            if (!res.ok()) return end("The download failed (code " + std::to_string(res.code()) + ")");
+            auto const& bytes = res.data();
+            // a .geode file is a zip: refuse anything else rather than break the mod
+            if (bytes.size() < 1000 || bytes[0] != 'P' || bytes[1] != 'K') return end("The download was not a mod file");
+            auto written = utils::file::writeBinary(Mod::get()->getPackagePath(), bytes);
+            if (!written) return end("Could not save the update");
+            m_screen->finished();
+            m_screen->release();
+            m_screen = nullptr;
+        });
     }
 
     void end(std::string const& why) {
