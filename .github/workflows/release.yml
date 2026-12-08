@@ -1,0 +1,253 @@
+name: Release Alt Flow
+
+# Publishes a GitHub release once every platform of every game version has built. The tag is the
+# version: push a tag like v1.10.0 (or 1.10.0) and the workflow builds the packages, merges them
+# per game version and uploads them to the release for that tag.
+#
+# The asset names matter: the in-game update downloads
+#   releases/latest/download/lumin.altflow.geode          (gd 2.2091)
+#   releases/latest/download/lumin.altflow-2.2081.geode  (gd 2.2081)
+# so each game version gets its own file inside the same release.
+#
+# The regular build workflow also publishes a release by itself when a push to main carries a
+# version that has no release yet, so you do not have to push a tag at all.
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+      - '[0-9]+.[0-9]+.[0-9]+'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Version to publish, without the v (creates the tag and the release)'
+        required: true
+        default: '1.10.0'
+
+permissions:
+  contents: write
+
+jobs:
+  # ------------------------------------------------------------------ 2.2091
+  build-2091:
+    name: ${{ matrix.config.name }} (GD 2.2091)
+    runs-on: ${{ matrix.config.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        config:
+          - name: Windows
+            os: windows-latest
+            id: win
+
+          # Intel runners avoid the long macOS arm64 queue. Both the universal macOS build and
+          # the iOS build work on Intel hosts.
+          - name: macOS
+            os: macos-26-intel
+            id: mac
+            target: MacOS
+
+          - name: iOS
+            os: macos-26-intel
+            id: ios
+            target: iOS
+            # pinned, but it has to be a commit whose bindings tree contains bindings/2.2091:
+            # the ios job builds codegen locally and it has nothing to generate for a gd version
+            # the pin predates
+            bindings-ref: d809df8ec8dd138e07fee335c2eba6df8c08acb8
+            configure-args: -DSKIP_BUILDING_CODEGEN=OFF
+
+          - name: Android32
+            os: ubuntu-latest
+            id: android32
+            target: Android32
+
+          - name: Android64
+            os: ubuntu-latest
+            id: android64
+            target: Android64
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # preflight: ids/versions/resources line up. logo: your image -> logo.png (skipped if absent)
+      - name: Preflight and logo
+        shell: bash
+        run: |
+          python -m pip install --quiet pillow
+          python tools/preflight.py
+          python tools/make_logo.py
+
+      - name: Build the mod
+        id: build
+        uses: geode-sdk/build-geode-mod@main
+        with:
+          sdk: given
+          cli: latest
+          # the packages are merged by the merge job below, so the action must not upload its own
+          # combined artifacts
+          combine: false
+          target: ${{ matrix.config.target }}
+          bindings-ref: ${{ matrix.config.bindings-ref }}
+          configure-args: ${{ matrix.config.configure-args }}
+
+      - name: Upload the GD 2.2091 build
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-2091-${{ matrix.config.id }}
+          path: ${{ steps.build.outputs.build-output }}/*.geode
+          if-no-files-found: error
+
+  # ------------------------------------------------------------------ 2.2081
+  build-2081:
+    name: ${{ matrix.config.name }} (GD 2.2081)
+    runs-on: ${{ matrix.config.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        config:
+          - name: Windows
+            os: windows-latest
+            id: win
+
+          - name: macOS
+            os: macos-26-intel
+            id: mac
+            target: MacOS
+
+          - name: iOS
+            os: macos-26-intel
+            id: ios
+            target: iOS
+
+          - name: Android32
+            os: ubuntu-latest
+            id: android32
+            target: Android32
+
+          - name: Android64
+            os: ubuntu-latest
+            id: android64
+            target: Android64
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # Geode refuses to configure when mod.json disagrees with the installed SDK, so the two
+      # version fields are rewritten in the checkout.
+      - name: Retarget mod.json at GD 2.2081 / Geode 5.11.2
+        shell: bash
+        run: python tools/retarget-gd-version.py 2.2081 5.11.2
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # preflight: ids/versions/resources line up. logo: your image -> logo.png (skipped if absent)
+      - name: Preflight and logo
+        shell: bash
+        run: |
+          python -m pip install --quiet pillow
+          python tools/preflight.py
+          python tools/make_logo.py
+
+      - name: Build the mod
+        id: build
+        uses: geode-sdk/build-geode-mod@main
+        with:
+          sdk: given
+          cli: latest
+          combine: false
+          target: ${{ matrix.config.target }}
+
+      - name: Upload the GD 2.2081 build
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-2081-${{ matrix.config.id }}
+          path: ${{ steps.build.outputs.build-output }}/*.geode
+          if-no-files-found: error
+
+  # ------------------------------------------------------------------ merge
+  merge:
+    name: Merge the platform packages
+    runs-on: ubuntu-latest
+    needs: ["build-2091", "build-2081"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: geode-sdk/cli/.github/actions/setup@main
+        with:
+          version: latest
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: artifacts
+
+      # the same merge the geode combine action does, without the --zstd flag:
+      # zstd is what breaks the mod on ios
+      - name: Merge the platform packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          for version in 2091 2081; do
+            args=""
+            for platform in win mac android32 android64 ios; do
+              for mod in $(find "./artifacts/release-$version-$platform" -name '*.geode' -type f 2>/dev/null); do
+                args="$args $mod"
+              done
+            done
+            if [ -z "$args" ]; then
+              echo "no package found for $version" >&2
+              exit 1
+            fi
+            echo "Merging $version:$args"
+            geode package merge $args
+            first=$(echo $args | awk '{print $1}')
+            if [ "$version" = "2081" ]; then
+              cp "$first" out/lumin.altflow-2.2081.geode
+            else
+              cp "$first" out/lumin.altflow.geode
+            fi
+          done
+          ls -la out/
+
+      - name: Check the packages
+        run: python3 tools/check_package.py out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-packages
+          path: out
+
+  # ------------------------------------------------------------------ publish
+  publish:
+    name: Publish the release
+    runs-on: ubuntu-latest
+    needs: ["merge"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-packages
+          path: packages
+
+      - name: Publish the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            python3 tools/publish_release.py --tag "${{ inputs.tag }}" packages/*.geode
+          else
+            python3 tools/publish_release.py packages/*.geode
+          fi
