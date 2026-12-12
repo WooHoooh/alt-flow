@@ -1,246 +1,245 @@
 {
-	"geode": "6.0.0",
-	"gd": {
-		"win": "2.2091",
-		"mac": "2.2091",
-		"ios": "2.2091",
-		"android": "2.2091"
-	},
-	"id": "lumin.altflow",
-	"name": "Alt Flow",
-	"version": "v1.2.0",
-	"developer": "Lumin",
-	"description": "Spam fast enough and it takes over, clicking at a steady rate you choose. Comes with a clean control panel.",
-	"tags": [
-		"cheat",
-		"gameplay"
-	],
-	"settings": {
-		"general-title": {
-			"type": "title",
-			"name": "General"
-		},
-		"enabled": {
-			"type": "bool",
-			"name": "Enabled",
-			"description": "Also the switch at the top of the panel, or the Toggle key.",
-			"default": true
-		},
-		"toggle-key": {
-			"type": "keybind",
-			"name": "Toggle key",
-			"description": "Turns the assist on or off from anywhere.",
-			"default": "F7",
-			"category": "gameplay",
-			"platforms": [
-				"win",
-				"mac"
-			]
-		},
-		"panel-key": {
-			"type": "keybind",
-			"name": "Panel key",
-			"description": "Opens or closes the control panel (on phones: the alt flow button in the pause menu).",
-			"default": "F5",
-			"category": "universal",
-			"platforms": [
-				"win",
-				"mac"
-			]
-		},
-		"replay-tutorial": {
-			"type": "bool",
-			"name": "Replay tutorial",
-			"description": "Turn on to see the short tour again the next time you open the panel.",
-			"default": false
-		},
-		"check-updates": {
-			"type": "bool",
-			"name": "Check for updates",
-			"description": "When the game starts, look for a newer Alt Flow release and offer to install it.",
-			"default": true
-		},
-		"show-cps": {
-			"type": "bool",
-			"name": "Show CPS",
-			"description": "Your clicks per second in the bottom-left corner; turns green while the assist is spamming for you.",
-			"default": true
-		},
-		"trigger-cps": {
-			"type": "int",
-			"name": "Trigger CPS",
-			"description": "Spam at least this fast and the assist takes over. Stop spamming and you get control back.",
-			"default": 8,
-			"min": 3,
-			"max": 30
-		},
-		"quick-start": {
-			"type": "bool",
-			"name": "Quick start",
-			"description": "Kick in after 2 fast clicks instead of 3, so it reacts sooner when a spam part starts. Can trigger on fast double jumps.",
-			"default": false
-		},
-		"rhythm-title": {
-			"type": "title",
-			"name": "Rhythm"
-		},
-		"go-straight": {
-			"type": "bool",
-			"name": "Go straight",
-			"description": "Ship, wave, ufo and swing: hold the height you started spamming at, so you fly flat. The CPS below is the fastest it clicks. Turn off to spam at a fixed rhythm that can drift up or down.",
-			"default": true
-		},
-		"rhythm": {
-			"type": "string",
-			"name": "Speed",
-			"description": "fixed: spam at the speeds below. match your speed: spam at the rate you're clicking, just perfectly even. Either way a wave follows its own Wave path and angle.",
-			"default": "fixed",
-			"one-of": [
-				"fixed",
-				"match your speed"
-			]
-		},
-		"wave-distance": {
-			"type": "int",
-			"name": "Wave distance",
-			"description": "Wave only: how far the wave's path may travel from where it started, in waves. Up and Down lean at the angle you set until they have covered this distance, then level off. A short distance is a tight, steep climb; a long one is a long, shallow climb.",
-			"default": 3,
-			"min": 1,
-			"max": 12
-		},
-		"hold-percent": {
-			"type": "int",
-			"name": "Hold %",
-			"description": "How much of each click is held down, when not going straight. Higher makes the ship climb more and the wave go up longer.",
-			"default": 50,
-			"min": 10,
-			"max": 90
-		},
-		"cps-ship": {
-			"type": "int",
-			"name": "Ship CPS",
-			"default": 20,
-			"min": 2,
-			"max": 60
-		},
-		"cps-wave": {
-			"type": "int",
-			"name": "Wave CPS",
-			"default": 15,
-			"min": 2,
-			"max": 60
-		},
-		"cps-ufo": {
-			"type": "int",
-			"name": "UFO CPS",
-			"default": 12,
-			"min": 2,
-			"max": 60
-		},
-		"cps-swing": {
-			"type": "int",
-			"name": "Swing CPS",
-			"default": 12,
-			"min": 2,
-			"max": 60
-		},
-		"target-cps": {
-			"type": "int",
-			"name": "Other modes CPS",
-			"description": "Cube, ball, robot and spider.",
-			"default": 10,
-			"min": 2,
-			"max": 60
-		},
-		"wave-title": {
-			"type": "title",
-			"name": "Wave"
-		},
-		"wave-control": {
-			"type": "bool",
-			"name": "Controllable wave",
-			"category": "gameplay",
-			"description": "Off (normal): spamming keeps the wave level where you took over, and the Wave path below picks up or down. On: how you click steers it while the assist keeps your CPS steady.",
-			"default": true
-		},
-		"wave-path": {
-			"type": "string",
-			"name": "Wave path",
-			"description": "The automatic wave, used while Controllable wave is off. straight: holds the height you took over at. up or down: climbing or descending wave spam, tilted by Wave angle and levelling off a little over half a screen up. Your spam rate sets the click rate either way.",
-			"default": "straight",
-			"one-of": [
-				"straight",
-				"up",
-				"down"
-			]
-		},
-		"wave-angle": {
-			"type": "int",
-			"name": "Wave angle",
-			"description": "How steeply the wave climbs or falls, in degrees, from the very first click. 20 is a steady trail, 35 is steep. The wave is never sent past the height it started at by more than the Wave distance allows.",
-			"default": 20,
-			"min": 5,
-			"max": 35
-		},
-		"modes-title": {
-			"type": "title",
-			"name": "Helps in"
-		},
-		"mode-ship": {
-			"type": "bool",
-			"name": "Ship",
-			"default": true
-		},
-		"mode-wave": {
-			"type": "bool",
-			"name": "Wave",
-			"default": true
-		},
-		"mode-ufo": {
-			"type": "bool",
-			"name": "UFO",
-			"default": true
-		},
-		"mode-swing": {
-			"type": "bool",
-			"name": "Swing",
-			"default": true
-		},
-		"mode-cube": {
-			"type": "bool",
-			"name": "Cube",
-			"default": false
-		},
-		"mode-ball": {
-			"type": "bool",
-			"name": "Ball",
-			"default": false
-		},
-		"mode-robot": {
-			"type": "bool",
-			"name": "Robot",
-			"default": false
-		},
-		"mode-spider": {
-			"type": "bool",
-			"name": "Spider",
-			"default": false
-		},
-		"ui-title": {
-			"type": "title",
-			"name": "Panel"
-		},
-		"ui-panel-size": {
-			"type": "int",
-			"name": "Panel size %",
-			"default": 100,
-			"min": 60,
-			"max": 140
-		}
-	},
-	"resources": {
-		"files": [
-			"logo.png"
-		]
-	}
+    "geode": "6.0.0",
+    "gd": {
+        "win": "2.2091",
+        "android": "2.2091"
+    },
+    "id": "lumin.altflow",
+    "name": "Alt Flow",
+    "version": "v2.0.1",
+    "developer": "Lumin",
+    "description": "Spam fast enough and it takes over, clicking at a steady rate you choose. Comes with a clean control panel.",
+    "tags": [
+        "cheat",
+        "gameplay"
+    ],
+    "settings": {
+        "general-title": {
+            "type": "title",
+            "name": "General"
+        },
+        "enabled": {
+            "type": "bool",
+            "name": "Enabled",
+            "description": "Also the switch at the top of the panel, or the Toggle key.",
+            "default": true
+        },
+        "toggle-key": {
+            "type": "keybind",
+            "name": "Toggle key",
+            "description": "Turns the assist on or off from anywhere.",
+            "default": "F7",
+            "category": "gameplay",
+            "platforms": [
+                "win",
+                "mac"
+            ]
+        },
+        "panel-key": {
+            "type": "keybind",
+            "name": "Panel key",
+            "description": "Opens or closes the control panel (on phones: the alt flow button in the pause menu).",
+            "default": "F5",
+            "category": "universal",
+            "platforms": [
+                "win",
+                "mac"
+            ]
+        },
+        "replay-tutorial": {
+            "type": "bool",
+            "name": "Replay tutorial",
+            "description": "Turn on to see the short tour again the next time you open the panel.",
+            "default": false
+        },
+        "check-updates": {
+            "type": "bool",
+            "name": "Check for updates",
+            "description": "When the game starts, look for a newer Alt Flow release and offer to install it.",
+            "default": true
+        },
+        "show-cps": {
+            "type": "bool",
+            "name": "Show CPS",
+            "description": "Your clicks per second in the bottom-left corner; turns green while the assist is spamming for you.",
+            "default": true
+        },
+        "trigger-cps": {
+            "type": "int",
+            "name": "Trigger CPS",
+            "description": "Spam at least this fast and the assist takes over. Stop spamming and you get control back.",
+            "default": 8,
+            "min": 3,
+            "max": 30
+        },
+        "quick-start": {
+            "type": "bool",
+            "name": "Quick start",
+            "description": "Kick in after 2 fast clicks instead of 3, so it reacts sooner when a spam part starts. Can trigger on fast double jumps.",
+            "default": false
+        },
+        "hand-back": {
+            "type": "string",
+            "name": "Hand-back speed",
+            "description": "How fast control comes back to you after you stop spamming. quick: control returns about 40% sooner, judged from your own rhythm. original: the old, slower hand-back that never cuts out an uneven spammer.",
+            "default": "quick",
+            "one-of": [
+                "quick",
+                "original"
+            ]
+        },
+        "rhythm-title": {
+            "type": "title",
+            "name": "Rhythm"
+        },
+        "go-straight": {
+            "type": "bool",
+            "name": "Go straight",
+            "description": "Ship, wave, ufo and swing: hold the height you started spamming at, so you fly flat. The CPS below is the fastest it clicks. Turn off to spam at a fixed rhythm that can drift up or down.",
+            "default": true
+        },
+        "rhythm": {
+            "type": "string",
+            "name": "Speed",
+            "description": "fixed: spam at the speeds below. match your speed: spam at the rate you're clicking, just perfectly even.",
+            "default": "fixed",
+            "one-of": [
+                "fixed",
+                "match your speed"
+            ]
+        },
+        "hold-percent": {
+            "type": "int",
+            "name": "Hold %",
+            "description": "How much of each click is held down, when not going straight. Higher makes the ship climb more and the wave go up longer.",
+            "default": 50,
+            "min": 10,
+            "max": 90
+        },
+        "cps-ship": {
+            "type": "int",
+            "name": "Ship CPS",
+            "default": 20,
+            "min": 2,
+            "max": 60
+        },
+        "cps-wave": {
+            "type": "int",
+            "name": "Wave CPS",
+            "default": 15,
+            "min": 2,
+            "max": 60
+        },
+        "cps-ufo": {
+            "type": "int",
+            "name": "UFO CPS",
+            "default": 12,
+            "min": 2,
+            "max": 60
+        },
+        "cps-swing": {
+            "type": "int",
+            "name": "Swing CPS",
+            "default": 12,
+            "min": 2,
+            "max": 60
+        },
+        "target-cps": {
+            "type": "int",
+            "name": "Other modes CPS",
+            "description": "Cube, ball, robot and spider.",
+            "default": 10,
+            "min": 2,
+            "max": 60
+        },
+        "wave-title": {
+            "type": "title",
+            "name": "Wave"
+        },
+        "wave-control": {
+            "type": "bool",
+            "name": "Controllable wave",
+            "description": "Off (normal): the automatic Wave path below is used. On: you steer the wave while the assist keeps your CPS steady: straight, up or down.",
+            "default": false
+        },
+        "wave-path": {
+            "type": "string",
+            "name": "Wave path",
+            "description": "The automatic wave, used while Controllable wave is off. straight: follows Go straight and stays level. up or down: ascending or descending wave spam at the Wave CPS, tilted by Wave angle.",
+            "default": "straight",
+            "one-of": [
+                "straight",
+                "up",
+                "down"
+            ]
+        },
+        "wave-angle": {
+            "type": "int",
+            "name": "Wave angle",
+            "description": "How steeply up and down tilt the wave spam, in degrees. 20 is a steady climb, 35 is steep.",
+            "default": 20,
+            "min": 5,
+            "max": 35
+        },
+        "modes-title": {
+            "type": "title",
+            "name": "Helps in"
+        },
+        "mode-ship": {
+            "type": "bool",
+            "name": "Ship",
+            "default": true
+        },
+        "mode-wave": {
+            "type": "bool",
+            "name": "Wave",
+            "default": true
+        },
+        "mode-ufo": {
+            "type": "bool",
+            "name": "UFO",
+            "default": true
+        },
+        "mode-swing": {
+            "type": "bool",
+            "name": "Swing",
+            "default": true
+        },
+        "mode-cube": {
+            "type": "bool",
+            "name": "Cube",
+            "default": false
+        },
+        "mode-ball": {
+            "type": "bool",
+            "name": "Ball",
+            "default": false
+        },
+        "mode-robot": {
+            "type": "bool",
+            "name": "Robot",
+            "default": false
+        },
+        "mode-spider": {
+            "type": "bool",
+            "name": "Spider",
+            "default": false
+        },
+        "ui-title": {
+            "type": "title",
+            "name": "Panel"
+        },
+        "ui-panel-size": {
+            "type": "int",
+            "name": "Panel size %",
+            "default": 100,
+            "min": 60,
+            "max": 140
+        }
+    },
+    "resources": {
+        "files": [
+            "logo.png"
+        ]
+    }
 }
