@@ -42,8 +42,7 @@ struct Config {
     double hold = .5;
     int wavePath = 0;        // wave spam: 0 level, +1 climbing, -1 falling
     double waveAngle = 20.0; // degrees, for climbing and falling
-    bool waveControl = true;  // Controllable wave: how you click steers it
-    double waveRoom = 3.0;    // how far a wave path may travel from its start, in waves
+    bool waveControl = false; // Controllable wave: how you click steers it
     bool modeOn[ModeCount] = {};
     double modeCps[ModeCount] = {};
 } g_cfg;
@@ -51,7 +50,7 @@ struct Config {
 aa::Detector g_detector;
 aa::Rhythm g_rhythm;
 aa::Leveler g_level;
-aa::WaveRig g_wave;
+aa::Tilt g_tilt;
 aa::Control g_ctl;
 aa::TickClock g_clock; // ticks per real second, learned: 240 unless the game runs another tick rate
 aa::RateMeter g_sent;  // clicks the assist really sent
@@ -89,13 +88,14 @@ void readSettings() {
     g_cfg.trigger = static_cast<double>(mod->getSettingValue<int64_t>("trigger-cps"));
     g_cfg.quickStart = mod->getSettingValue<bool>("quick-start");
     g_cfg.matchYou = mod->getSettingValue<std::string>("rhythm") == "match your speed";
+    auto handBack = mod->getSettingValue<std::string>("hand-back");
+    g_detector.eager = handBack == "original" ? 0.0 : 1.3;
     g_cfg.straight = mod->getSettingValue<bool>("go-straight");
     g_cfg.hold = mod->getSettingValue<int64_t>("hold-percent") / 100.0;
     auto path = mod->getSettingValue<std::string>("wave-path");
     g_cfg.wavePath = path == "up" ? 1 : path == "down" ? -1 : 0;
     g_cfg.waveAngle = static_cast<double>(mod->getSettingValue<int64_t>("wave-angle"));
     g_cfg.waveControl = mod->getSettingValue<bool>("wave-control");
-    g_cfg.waveRoom = static_cast<double>(mod->getSettingValue<int64_t>("wave-distance"));
     double other = static_cast<double>(mod->getSettingValue<int64_t>("target-cps"));
     for (int m = 0; m < ModeCount; ++m) {
         g_cfg.modeOn[m] = mod->getSettingValue<bool>(fmt::format("mode-{}", kModeKeys[m]));
@@ -118,25 +118,12 @@ void send(GJBaseGameLayer* layer, bool down) {
     if (layer->m_queuedButtons.size() > queued) layer->m_queuedButtons.back().m_timestamp = layer->m_timestamp;
 }
 
-// Control goes back to you. The button has to match your finger when it does, and because your own clicks
-// were never fed to the game while the assist had it, the release that ends the assist's last click is
-// written straight into this tick's queue instead of going through handleButton again: nothing the assist
-// did stays behind in a buffer to land on top of your next tap, which is what made the button feel stuck
-// after a hand-back. Your own input lanes and ghosts are untouched.
 void stop(GJBaseGameLayer* layer, char const* why) {
     if (!g_active) return;
     g_active = false;
     g_stoppedAt = now();
     note("handed back{} - {:.1f}s - {} clicks", why, now() - g_since, g_clicks);
-    if (g_down == g_userHeld) return;
-    g_down = g_userHeld;
-    // A plain release for this tick, and nothing else: the next press of yours starts the click again.
-    // Only the fields this build's bindings actually have are touched, so it compiles on every GD version.
-    layer->m_queuedButtons.emplace_back();
-    auto& cmd = layer->m_queuedButtons.back();
-    if constexpr (requires { cmd.m_button; }) cmd.m_button = PlayerButton::Jump;
-    if constexpr (requires { cmd.m_isPush; }) cmd.m_isPush = false;
-    if constexpr (requires { cmd.m_timestamp; }) cmd.m_timestamp = layer->m_timestamp;
+    if (g_down != g_userHeld) send(layer, g_userHeld);
 }
 
 bool flyingMode(Mode m) {
@@ -151,20 +138,12 @@ int tiltOf(Mode m, double up) {
     return g_cfg.wavePath;
 }
 
-// One wave of a normal wave, crest to floor, in world units: the yardstick a distance setting is in.
-constexpr double kWaveSize = 90.0;
-
-// How far a wave path may travel from where the takeover began. It is a distance, not a timer: a climb leans
-// at your angle until it has used it up and then it levels off, so a longer climb is a gentler one. It is
-// also capped at a little over half the screen, so however far you ask for, a climb parks in view instead of
-// running away. Keeping the button spammed can never make it climb further than this.
-double reachFor() {
-    double asked = std::clamp(g_cfg.waveRoom, 1.0, 12.0) * kWaveSize;
-    double screen = std::abs(CCDirector::get()->getWinSize().height) * .55;
-    return std::min(asked, screen);
+// the rise per run that tilt asks for
+double tiltSlope(int tilt) {
+    return tilt * std::tan(g_cfg.waveAngle * 3.14159265358979323846 / 180.0);
 }
 
-// one tick of the assist: the wave rig, level flight when Go straight is on, steady spam otherwise
+// one tick of the assist: tilted wave spam, level flight when Go straight is on, steady spam otherwise
 int stepAssist(PlayerObject* p, unsigned tick) {
     Mode mode = modeOf(p);
     double period = g_clock.tps / g_cps; // in ticks
@@ -172,14 +151,10 @@ int stepAssist(PlayerObject* p, unsigned tick) {
     int tilt = tiltOf(mode, up);
     if (tilt != g_prevTilt) { // a new tilt, or the end of one: carry on from where the wave is now
         if (tilt == 0) g_level.start(p->getPositionY());
-        g_prevTilt = tilt; // a climb is always measured from the takeover height, so it can't stack up
+        else g_tilt.start(p->getPositionX(), p->getPositionY());
+        g_prevTilt = tilt;
     }
-    if (mode == Wave && !(g_cfg.straight && tilt == 0)) {
-        // The wave runs on its own rig: your spam rate sets the click rate, and the rig reads the trail it
-        // leaves to lean along the path you picked (level, or up or down at your angle). It never hands the
-        // wave a click it cannot finish, and a path is bounded, so a climb parks instead of running away.
-        return aa::waveStep(g_wave, g_down, tick, period, tilt, up, p->getPositionX(), p->getPositionY(), reachFor());
-    }
+    if (tilt) return aa::tiltStep(g_tilt, g_rhythm, g_down, tick, p->getPositionX(), p->getPositionY(), up, period, tiltSlope(tilt));
     if (g_cfg.straight && flyingMode(mode)) {
         g_level.held = g_down;
         double y = p->getPositionY();
@@ -192,7 +167,7 @@ int stepAssist(PlayerObject* p, unsigned tick) {
             default: return g_level.stepFlip(y, 2.0, gap);
         }
     }
-    if (g_rhythm.held != g_down) { // last click came from another controller
+    if (g_rhythm.held != g_down) { // last click came from the leveler
         g_rhythm.held = g_down;
         g_rhythm.releaseAt = tick;
     }
@@ -221,15 +196,9 @@ aa::LiveView aa::liveView() {
         v.inLevel = true;
         v.mode = kModeKeys[m];
         v.modeOn = Mod::get()->getSettingValue<bool>(fmt::format("mode-{}", kModeKeys[m]));
-        double up = pl->m_player1->m_isUpsideDown ? -1.0 : 1.0;
-        int tilt = tiltOf(m, up);
+        int tilt = tiltOf(m, pl->m_player1->m_isUpsideDown ? -1.0 : 1.0);
         v.straight = g_active && g_cfg.straight && flyingMode(m) && tilt == 0;
         if (g_active && tilt != 0) v.path = tilt > 0 ? "Climbing" : "Falling";
-        if (m == Wave) {
-            v.hold = g_wave.holdFraction;
-            v.yours = g_detector.alive(now(), 1.0) ? g_detector.holdFraction() : .5;
-            v.along = g_wave.progress(up);
-        }
     }
     return v;
 }
@@ -291,24 +260,15 @@ class $modify(AAGameLayer, GJBaseGameLayer) {
                 unsigned tick = m_gameState.m_currentProgress;
                 g_active = true;
                 g_cps = cpsFor(mode);
-                // The click that triggered it is its first click, so there's no gap at the start. Where it took
-                // over is the height a level path holds and the height an Up or Down path is measured from.
-                auto p = pl->m_player1;
-                double up = p->m_isUpsideDown ? -1.0 : 1.0;
+                // the click that triggered it is its first click, so there's no gap at the start
+                double up = pl->m_player1->m_isUpsideDown ? -1.0 : 1.0;
                 int tilt = tiltOf(mode, up);
                 g_prevTilt = tilt;
-                double period = g_clock.tps / g_cps;
-                bool rig = mode == Wave && !(g_cfg.straight && tilt == 0);
-                if (rig) {
-                    // the wave starts where it took over, at the angle you picked, and learns its own k
-                    g_wave.start(p->getPositionX(), p->getPositionY(), tilt ? tilt * g_cfg.waveAngle : 0.0, reachFor());
-                    g_wave.steer(tilt, up, reachFor());
-                    g_wave.step(tick, period); // its first click, sent below as yours
-                }
                 g_rhythm.start(tick);
-                if (!rig) g_rhythm.step(tick, period, g_cfg.hold);
-                g_level.start(p->getPositionY());
+                g_rhythm.step(tick, g_clock.tps / g_cps, tilt ? g_tilt.holdFraction(tiltSlope(tilt), up) : g_cfg.hold, tilt != 0);
+                g_level.start(pl->m_player1->getPositionY());
                 g_level.change(true);
+                g_tilt.start(pl->m_player1->getPositionX(), pl->m_player1->getPositionY());
                 g_sent.reset(t);
                 g_sent.click(t);
                 g_down = true;
@@ -365,7 +325,7 @@ class $modify(AAPlayLayer, PlayLayer) {
         PlayLayer::setupHasCompleted();
         readSettings();
         // the mod used to be called alternate.altflow: if that copy is still installed too, both would click at once
-        if (auto old = Loader::get()->getLoadedMod("alternate.altflow"); old && old->isOrWillBeEnabled()) {
+        if (auto old = Loader::get()->getLoadedMod("alternate.altflow"); old && old->isEnabled()) {
             note("the old copy (alternate.altflow) is still on: delete it, or two assists click at once");
             Notification::create("Alt Flow: delete the old alternate.altflow, two copies click at once", NotificationIcon::Warning, 4.f)->show();
         }

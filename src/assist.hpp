@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 // Game-independent half of Alt Flow, kept apart so tests/assist_test.cpp can check it.
 
@@ -7,34 +7,23 @@
 
 namespace aa {
 
-// Watches your presses and releases (seconds) and decides when you are spamming. It also keeps
-// the shape of your spam: how long you hold the button compared to how long between the presses.
+// Watches your presses and releases (seconds) and decides when you are spamming.
 struct Detector {
     double times[4] = {};
     int count = 0;
     double lastRelease = -1e9;
-    double lastPress = -1e9;
-    double avgHold = 0.0; // how long you hold the button, in seconds
-    double avgGap = 0.0;  // how long between your presses, in seconds
+    double holds[4] = {};   // how long you recently held each click
+    int holdN = 0;
+    double eager = 1.3;     // how long to wait for your next click, in click intervals (0 = the original fixed 1.5 intervals)
 
     void press(double t) {
-        if (lastPress > -1e8) {
-            double gap = t - lastPress;
-            if (gap > 0.0) avgGap = avgGap > 0.0 ? avgGap * .7 + gap * .3 : gap;
-            if (lastRelease < lastPress) { // you never let go, so the button was down all along
-                avgHold = avgHold > 0.0 ? avgHold * .7 + (t - lastPress) * .3 : t - lastPress;
-            }
-        }
         std::copy(times + 1, times + 4, times);
         times[3] = t;
         count = std::min(count + 1, 4);
-        lastPress = t;
     }
 
     void release(double t) {
-        if (lastPress > -1e8 && t > lastPress) {
-            avgHold = avgHold > 0.0 ? avgHold * .7 + (t - lastPress) * .3 : t - lastPress;
-        }
+        if (count > 0 && t >= times[3] && t - times[3] < 0.3) holds[holdN++ & 3] = t - times[3];
         lastRelease = t;
     }
 
@@ -54,36 +43,45 @@ struct Detector {
         return count >= presses && rate(presses) >= trigger;
     }
 
-    // Still spamming: you pressed or let go recently, judged by your own speed (1.5 of your
-    // click intervals), so fast spam hands back fast. Never longer than the trigger speed allows.
+    // Still spamming? Judged from your own rhythm, so a steady spammer gets control back quickly
+    // and a shaky one isn't cut off mid-spam. Never waits longer than the trigger speed allows.
+    //  - button up: you stopped once your next click is overdue (`eager` x your longest recent click
+    //    interval, counted from your last press)
+    //  - button held: you stopped once it has been down clearly longer than you usually hold a click
+    // Until it has seen a few clicks (or with eager = 0) it uses 1.5 click intervals.
     bool alive(double now, double trigger) const {
         if (count == 0) return false;
         double r = rate();
         double limit = 1.5 / trigger;
+        if (eager <= 0.0) {
+            // original rule
+        } else if (lastRelease > last()) {
+            double interval = longestInterval();
+            if (interval > 0.0) {
+                double due = std::max(last() + eager * interval + 0.008, lastRelease + 0.04);
+                return now <= due && now - lastRelease <= limit;
+            }
+        } else {
+            double usual = std::max(std::max(holds[0], holds[1]), std::max(holds[2], holds[3]));
+            if (r > 0.0 && usual > 0.0) return now - last() <= std::min({limit, std::max(0.04, (eager + 0.2) * usual + 0.008), 1.4 / r + 0.01});
+        }
         double gap = r > 0.0 ? std::clamp(1.5 / r, 0.05, limit) : limit;
         return now - std::max(last(), lastRelease) <= gap;
-    }
-
-    // How much of each of your clicks you hold the button down: 0.5 is even spam, more than that
-    // sends the wave up, less than that sends it down. It is your own shape, averaged out so the
-    // assist stays steady.
-    double holdFraction() const {
-        if (avgGap <= 0.0) return .5;
-        return std::clamp(avgHold / avgGap, .05, .95);
-    }
-
-    // How long you have been holding the button down, in seconds. Zero when you are not holding.
-    double holdingFor(double now) const {
-        if (lastPress < -1e8 || lastRelease > lastPress) return 0.0;
-        return now - lastPress;
     }
 
     void reset() {
         count = 0;
         lastRelease = -1e9;
-        lastPress = -1e9;
-        avgHold = 0.0;
-        avgGap = 0.0;
+        std::fill(holds, holds + 4, 0.0);
+        holdN = 0;
+    }
+
+private:
+    // the longest gap between two of your last few presses (0 until there are two)
+    double longestInterval() const {
+        double m = 0.0;
+        for (int i = 4 - count + 1; i < 4; ++i) m = std::max(m, times[i] - times[i - 1]);
+        return m;
     }
 };
 
@@ -160,13 +158,8 @@ struct Leveler {
     // Ship, wave: hold while heading below the target. `up` is +1 when pressing moves the
     // player up on screen (normal gravity), -1 when flipped. `minTicks` = shortest press/release.
     int stepHold(double y, double up, double lookahead, int minTicks) {
-        return stepHoldTo(y, up, target, lookahead, minTicks);
-    }
-
-    // The same, but holding a height you pick instead of the target.
-    int stepHoldTo(double y, double up, double targetY, double lookahead, int minTicks) {
         double vy = observe(y);
-        bool want = (targetY - (y + vy * lookahead)) * up > 0.0;
+        bool want = (target - (y + vy * lookahead)) * up > 0.0;
         if (want != held && sinceSwitch >= minTicks) return change(want);
         return 0;
     }
@@ -188,134 +181,59 @@ struct Leveler {
     }
 };
 
-// The wave rig. A level wave's trail is a zigzag whose two sides are its climb and its fall, so the net
-// of a click's hold and release is the trail it leaves. That net is the only thing steered here: it is
-// solved from the wave's own measured k rather than from an angle that assumed one, so the trail is the
-// angle the setting says on a normal wave and on a mini one alike.
-constexpr double kHoldLow = .06;   // a click is never all press or all release: the trail would freeze
-constexpr double kHoldHigh = .94;
-constexpr double kMaxAngle = 55.0; // the steepest trail a setting can ask for, in degrees
+// Ascending / descending wave spam. The clicks stay as steady as ever, but each one is held longer
+// than it is released (or shorter), so the wave's trail tilts up or down at the angle you pick.
+struct Tilt {
+    double k = 1.0; // vertical speed per unit of horizontal speed: 1 for a normal wave, more for a mini one
+    double x0 = 0.0, y0 = 0.0;
+    int ticks = 0, heldTicks = 0;
+    double sumRise = 3800.0, sumHold = 3800.0; // least-squares sums for k, starting out as "about 1"
 
-// One wave spam. Your spam rate sets the click rate; the rig decides how much of each click is held.
-//
-// A path is measured from the height the assist took over at, and it is bounded: level holds that height,
-// and Up and Down lean the trail by the angle you set until the wave has used up the room it is given,
-// and then they level off. Because the room is a distance and not a timer, a climb ends on a plateau
-// however long you keep tapping, and a level path never accumulates height between takeovers. There is
-// nothing to reset and nothing to remember.
-struct WaveRig {
-    // what the path asks for
-    double angle = 0.0; // the trail of a climb, in degrees (+ climbs, - falls)
-    double room = 60.0; // how far a path may travel from the takeover, in world units
-
-    // the click
-    double holdFraction = .5; // how much of each click is held down
-    unsigned releaseAt = 0;   // the tick the hold ends
-    double nextPress = 0.0;   // the tick the next click starts
-    bool held = false;
-    double carry = 0.0;       // hold time left by rounding, paid back on the next clicks
-
-    // what the wave is flying at
-    double k = 1.0;    // vertical speed per unit of run: 1 for a normal wave, more for a mini one
-    double lastX = 0.0, lastY = 0.0;
-    double home = 0.0; // the height the assist took over at: level means this, and up is measured from it
-    int tilt = 0;      // +1 up, -1 down, 0 level
-
-    void start(double x, double y, double angleNow, double roomNow) {
-        angle = angleNow;
-        room = std::max(1.0, roomNow);
-        holdFraction = .5;
-        releaseAt = 0;
-        nextPress = 0.0;
-        held = false;
-        carry = 0.0;
-        k = 1.0;
-        lastX = x;
-        lastY = y;
-        home = y;
-        tilt = 0;
+    void start(double x, double y) {
+        x0 = x;
+        y0 = y;
+        ticks = heldTicks = 0;
     }
 
-    // Learns k from how the wave actually moves. Sliding along a block or through a portal says nothing
-    // about it, and pressing on purpose says nothing either: the trail is the wave itself.
-    void observe(double x, double y) {
-        double dx = x - lastX, dy = y - lastY;
-        lastX = x;
-        lastY = y;
-        if (dx <= .01 || dx > 60.0) return; // a pause or a teleport
-        double ady = std::abs(dy);
-        if (ady > .3 * dx && ady < 4.0 * dx) k = std::clamp(k + (ady / dx - k) * .1, .35, 4.0);
-    }
-
-    // How much of the room `rise` uses, 0..1, eased so the levelling off is smooth rather than a corner:
-    // at the end of the room it is 1, and the lean has faded to nothing there.
-    double used(double rise) const {
-        if (room <= 0.0) return 1.0;
-        double t = std::clamp(rise / room, 0.0, 1.0);
-        return t * t * (3.0 - 2.0 * t);
-    }
-
-    // How far along its path the wave is, 0 at the height it took over at and 1 at the end of the room.
-    double progress(double up) const { return used(std::abs((lastY - home) * up)); }
-
-    // how much of a click to hold for a trail of slope `s` per unit of run (+ climbs, - falls)
-    double holdFor(double s) const { return std::clamp(.5 + .5 * s / std::max(.2, k), kHoldLow, kHoldHigh); }
-
-    // How steep the path is this tick, per unit of run, positive when it lifts the wave. The lean thins
-    // out as the wave uses up its room, so a path turns level there instead of running off the screen, and
-    // a level path asks for nothing at all. Measured along the path's own direction, so Up and Down end
-    // the same way, on either gravity.
-    double ask(double up) const {
-        if (tilt == 0) return 0.0;
-        double leaned = std::tan(std::clamp(std::abs(angle), 2.0, kMaxAngle) * 3.14159265358979323846 / 180.0);
-        double along = std::max(0.0, (lastY - home) * tilt); // how far the path has actually taken it
-        return (tilt > 0 ? 1.0 : -1.0) * up * leaned * (1.0 - used(along));
-    }
-
-    // What the path does this tick: `tilt` +1 climbing, -1 falling, 0 level; `up` +1 when holding lifts
-    // the wave on screen, so a gravity-flipped run needs no special case; `reach` is how far from home the
-    // path may travel. It also picks the hold for the coming click, eased in so the trail never jerks.
-    void steer(int tiltNow, double up, double reach) {
-        tilt = tiltNow;
-        room = std::max(1.0, reach);
-        double want = holdFor(ask(up));
-        holdFraction = std::clamp(holdFraction + (want - holdFraction) * .3, kHoldLow, kHoldHigh);
-    }
-
-    // One tick of the click: +1 press, -1 release, 0 nothing. Every click runs press to release and is
-    // finished before the next one starts, so a trail that changes shape never cuts a click in half.
-    int step(unsigned tick, double period) {
-        if (held && static_cast<long long>(tick) >= static_cast<long long>(releaseAt)) {
-            held = false;
-            return -1;
+    // Learns k from how far the wave got over a short stretch, given how long the button was held in it. Counting held
+    // ticks (not single steps) keeps this right even if the game only moves the player on screen once a frame, and
+    // pooling the stretches (weighted by how lopsided each one was) keeps a very slight tilt from being guessed from noise.
+    void observe(double x, double y, bool held, double up) {
+        ++ticks;
+        heldTicks += held ? 1 : 0;
+        if (ticks < 96) return;
+        double bias = 2.0 * heldTicks / ticks - 1.0; // positive when held more than released
+        double run = x - x0, rise = (y - y0) * up;   // rise: how far it went in the direction holding pulls
+        double lopsided = bias * run;
+        if (run > 1.0 && std::abs(bias) > 0.02) {
+            double sample = rise / lopsided;
+            if (std::abs(bias) < 0.15 || (sample > 0.8 && sample < 2.6)) { // a clear stretch outside that band was blocked, not flying
+                sumRise = sumRise * 0.92 + rise * lopsided;
+                sumHold = sumHold * 0.92 + lopsided * lopsided;
+                k = std::clamp(sumRise / sumHold, 0.8, 2.6);
+            }
         }
-        if (!held && static_cast<double>(tick) >= nextPress) {
-            int whole = std::max(2, static_cast<int>(period));
-            double want = period * holdFraction + carry;
-            int downFor = std::clamp(static_cast<int>(std::lround(want)), 1, whole - 1);
-            carry = std::clamp(want - downFor, -1.0, 1.0);
-            held = true;
-            releaseAt = tick + static_cast<unsigned>(downFor);
-            nextPress += period;
-            if (nextPress <= static_cast<double>(tick)) nextPress = static_cast<double>(tick) + period;
-            return 1;
-        }
-        return 0;
+        x0 = x;
+        y0 = y;
+        ticks = heldTicks = 0;
+    }
+
+    // How much of each click to hold so the trail rises `slope` per unit of run (negative: it falls).
+    // `up` is +1 when holding moves the wave up on screen, -1 when gravity is flipped.
+    double holdFraction(double slope, double up) const {
+        return std::clamp(0.5 + 0.5 * slope * up / k, 0.12, 0.88);
     }
 };
 
-// One tick of the wave: +1 press, -1 release, 0 nothing. `down` is what the assist last told the game (so a
-// controller switch never doubles a press), `tilt` is +1 climbing, -1 falling, 0 level, `up` is +1 when
-// holding lifts the wave on screen, and `reach` is how far up from the takeover height a path may get.
-inline int waveStep(WaveRig& rig, bool down, unsigned tick, double period, int tilt, double up, double x, double y,
-                    double reach) {
-    if (rig.held != down) { // the last click came from another controller
-        rig.held = down;
-        rig.releaseAt = tick;
+// One tick of tilted wave spam: +1 press, -1 release, 0 nothing. `down` is what the assist last told the game.
+inline int tiltStep(Tilt& tilt, Rhythm& rhythm, bool down, unsigned tick, double x, double y, double up, double period, double slope) {
+    if (rhythm.held != down) { // the last click came from the leveler
+        rhythm.held = down;
+        rhythm.releaseAt = tick;
     }
-    rig.observe(x, y);
-    rig.steer(tilt, up, reach);
-    return rig.step(tick, period);
+    int action = rhythm.step(tick, period, tilt.holdFraction(slope, up), true);
+    tilt.observe(x, y, action > 0 ? true : action < 0 ? false : down, up);
+    return action;
 }
 
 // Controllable wave: the wave spam follows how YOU click. Hold each click a bit longer than you release it and the
