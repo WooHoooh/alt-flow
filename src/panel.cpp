@@ -195,13 +195,12 @@ CCRect pathTileRect(int i) {
     return {PAD + i * (w + 8), TOP - 6 - 22 - 8 - h, w, h};
 }
 CCRect angleRowRect() { return {PAD, TOP - 6 - 22 - 8 - 54 - 8 - 22, W - 2 * PAD, 22}; }
-CCRect roomRowRect() { return {PAD, BOTTOM, W - 2 * PAD, 22}; }
 CCRect settingsRect() { return {W - PAD - 82, 5, 82, 20}; }
 CCRect resetRect() { return {W - PAD - 82 - 8 - 112, 5, 112, 20}; }
 
 // the settings the recommended preset resets (their defaults are the recommended values)
 constexpr char const* kPresetKeys[] = {
-    "trigger-cps", "quick-start", "go-straight", "rhythm", "wave-distance", "hold-percent", "cps-ship", "cps-wave", "cps-ufo", "cps-swing",
+    "trigger-cps", "quick-start", "go-straight", "rhythm", "hold-percent", "cps-ship", "cps-wave", "cps-ufo", "cps-swing",
     "target-cps", "mode-ship", "mode-wave", "mode-ufo", "mode-swing", "mode-cube", "mode-ball", "mode-robot", "mode-spider",
 };
 
@@ -632,14 +631,10 @@ protected:
 
         static Stepper const angleStep = {"wave-angle", "Angle (degrees)", 5, 35, 5, ""};
         stepperRow(angleRowRect(), angleStep);
-        static Stepper const roomStep = {"wave-distance", "Distance (waves)", 1, 12, 1, ""};
-        stepperRow(roomRowRect(), roomStep);
-        if (!control && path == "straight") { // neither the angle nor the distance does anything while it is level
-            for (auto r : {angleRowRect(), roomRowRect()}) {
-                auto dim = drawNode();
-                roundRect(dim, r, 8, c4(cBg(), .5f));
-                m_root->addChild(dim, 12);
-            }
+        if (!control && path == "straight") { // the angle does nothing while the wave is level
+            auto dim = drawNode();
+            roundRect(dim, angleRowRect(), 8, c4(cBg(), .5f));
+            m_root->addChild(dim, 12);
         }
 
     }

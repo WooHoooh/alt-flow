@@ -27,7 +27,7 @@ The switch at the top turns the assist on and off (F7 does too on PC). The first
 - **Check for updates:** when the game starts, Alt Flow looks for a newer release on GitHub. If there is one, a popup offers to install it and restart the game.
 
 ## Platforms
-Geometry Dash 2.2091 on Geode v6: Windows, Android 64-bit (ARM64) and Android 32-bit (ARMv7).
+Geometry Dash 2.2091 (Geode v6) and 2.2081 (Geode v5), each for Windows, macOS (Apple Silicon and Intel), iOS (JIT and JIT-less), Android 64-bit (ARM64) and Android 32-bit (ARMv7).
 
 If you used an older version, delete `alternate.altflow.geode` from your mods folder: this one is `lumin.altflow.geode`, and two copies would click at once.
 

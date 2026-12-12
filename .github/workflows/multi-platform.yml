@@ -47,6 +47,7 @@ jobs:
           - name: Windows
             os: windows-latest
             id: win
+            target: Win64
 
           # Intel runners avoid the long macOS arm64 queue. Both the universal macOS build and
           # the iOS build work on Intel hosts.
@@ -59,11 +60,10 @@ jobs:
             os: macos-26-intel
             id: ios
             target: iOS
-            # pinned, but it has to be a commit whose bindings tree contains bindings/2.2091:
-            # the ios job builds codegen locally and it has nothing to generate for a gd version
-            # the pin predates
+            # pinned to a bindings commit that carries bindings/2.2091 (including the iOS
+            # offsets): the iOS job rebuilds the bindings locally, and an older pin would have
+            # nothing to generate for this gd version
             bindings-ref: d809df8ec8dd138e07fee335c2eba6df8c08acb8
-            configure-args: -DSKIP_BUILDING_CODEGEN=OFF
 
           - name: Android32
             os: ubuntu-latest
@@ -178,6 +178,7 @@ jobs:
           - name: Windows
             os: windows-latest
             id: win
+            target: Win64
 
           - name: macOS
             os: macos-26-intel
