@@ -137,6 +137,18 @@ jobs:
           name: windows-build-log-${{ github.job }}-${{ matrix.config.id }}
           path: build-log.txt
 
+      - name: Annotate the Windows build error
+        if: failure() && runner.os == 'Windows'
+        shell: bash
+        run: |
+          if [ -f build-log.txt ]; then
+            grep -iE "error|fatal|undefined|LNK[0-9]|CMake Error|FAILED|cannot find|not found" build-log.txt | tail -n 12 | while IFS= read -r line; do
+              line="${line//'%'/'%25'}"
+              line="${line//$'\r'/}"
+              echo "::error title=Windows build::$line"
+            done
+          fi
+
   package:
     name: Package builds (GD 2.2091)
     runs-on: ubuntu-latest
@@ -293,6 +305,18 @@ jobs:
         with:
           name: windows-build-log-${{ github.job }}-${{ matrix.config.id }}
           path: build-log.txt
+
+      - name: Annotate the Windows build error
+        if: failure() && runner.os == 'Windows'
+        shell: bash
+        run: |
+          if [ -f build-log.txt ]; then
+            grep -iE "error|fatal|undefined|LNK[0-9]|CMake Error|FAILED|cannot find|not found" build-log.txt | tail -n 12 | while IFS= read -r line; do
+              line="${line//'%'/'%25'}"
+              line="${line//$'\r'/}"
+              echo "::error title=Windows build::$line"
+            done
+          fi
 
       - name: Upload the GD 2.2081 build
         if: ${{ always() && steps.build.outcome == 'success' }}
