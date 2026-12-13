@@ -110,8 +110,7 @@ jobs:
           configure-args: ${{ matrix.config.configure-args }}
 
       # The runner's step log needs repository admin rights over the API, so a failed Windows
-      # build saves its own log as an artifact instead. Remove these two steps when Windows is
-      # green again.
+      # build saves its own log as an artifact and a check-run annotation instead.
       - name: Save the Windows build log
         if: failure() && runner.os == 'Windows'
         shell: bash
@@ -279,8 +278,7 @@ jobs:
           target: ${{ matrix.config.target }}
 
       # The runner's step log needs repository admin rights over the API, so a failed Windows
-      # build saves its own log as an artifact instead. Remove these two steps when Windows is
-      # green again.
+      # build saves its own log as an artifact and a check-run annotation instead.
       - name: Save the Windows build log
         if: failure() && runner.os == 'Windows'
         shell: bash
