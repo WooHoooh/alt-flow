@@ -12,6 +12,7 @@
 // coordinates, it moves with the node, and the node's own drawing stays on top. The backdrop
 // and the shader programs are shared by every panel in the mod.
 
+#include <Geode/cocos/base_nodes/CCNode.h>
 #include <Geode/cocos/draw_nodes/CCDrawNode.h>
 #include <Geode/cocos/include/ccTypes.h>
 
@@ -63,7 +64,7 @@ void setSurfaceColor(cocos2d::ccColor3B colour);
 
 } // namespace glass
 
-class LiquidGlassPanel : public cocos2d::CCDrawNode {
+class LiquidGlassPanel : public cocos2d::CCNode {
 public:
     // Returns the glass layer of `host`, creating and attaching it when needed. The layer
     // is a sibling placed directly under the host, so the host's own drawing (switch knobs,
@@ -79,8 +80,10 @@ public:
 
     void clearShapes() {
         m_shapes.clear();
-        CCDrawNode::clear();
-        m_flat = false;
+        if (m_flatNode) {
+            m_flatNode->setVisible(false);
+            m_flatNode->clear();
+        }
     }
     std::size_t shapeCount() const { return m_shapes.size(); }
 
@@ -90,9 +93,9 @@ public:
 private:
     bool init() override;
 
-    cocos2d::CCDrawNode* m_host = nullptr; // only compared, never dereferenced
+    cocos2d::CCDrawNode* m_host = nullptr;      // only compared, never dereferenced
+    cocos2d::CCDrawNode* m_flatNode = nullptr;  // hidden until the shaders are ready
     std::vector<LiquidGlassShape> m_shapes;
-    bool m_flat = false; // the base draw node holds the fallback polygons
 };
 
 } // namespace aa

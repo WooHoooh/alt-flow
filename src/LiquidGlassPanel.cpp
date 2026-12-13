@@ -207,20 +207,16 @@ char const* const kLensFragment =
 CCGLProgram* buildProgram(char const* vertex, char const* fragment, char const* label) {
     auto* program = new CCGLProgram();
     if (!program->initWithVertexShaderByteArray(vertex, fragment)) {
-        geode::log::error("Liquid Glass: {} shader failed: {} {}",
-                          label,
-                          program->vertexShaderLog() ? program->vertexShaderLog() : "",
-                          program->fragmentShaderLog() ? program->fragmentShaderLog() : "");
+        geode::log::error("Liquid Glass: {} shader failed: {}",
+                          label, program->fragmentShaderLog() ? program->fragmentShaderLog() : "");
         program->release();
         return nullptr;
     }
     program->addAttribute(kCCAttributeNamePosition, kCCVertexAttrib_Position);
     program->addAttribute(kCCAttributeNameTexCoord, kCCVertexAttrib_TexCoords);
     if (!program->link()) {
-        geode::log::error("Liquid Glass: {} program failed to link: {} {}",
-                          label,
-                          program->vertexShaderLog() ? program->vertexShaderLog() : "",
-                          program->fragmentShaderLog() ? program->fragmentShaderLog() : "");
+        geode::log::error("Liquid Glass: {} program failed to link: {}",
+                          label, program->fragmentShaderLog() ? program->fragmentShaderLog() : "");
         program->release();
         return nullptr;
     }
@@ -608,10 +604,17 @@ void LiquidGlassPanel::clear(CCDrawNode* host) {
 }
 
 bool LiquidGlassPanel::init() {
-    if (!CCDrawNode::init()) {
+    if (!CCNode::init()) {
         return false;
     }
-    setBlendFunc({GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA});
+    // A real CCDrawNode, created by the game and driven by Cocos, paints the flat fallback.
+    // The glass layer itself stays a plain CCNode so no platform has to link a draw-node vtable.
+    m_flatNode = CCDrawNode::create();
+    if (m_flatNode) {
+        m_flatNode->setBlendFunc({GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA});
+        m_flatNode->setVisible(false);
+        addChild(m_flatNode, 0);
+    }
     return true;
 }
 
@@ -647,15 +650,15 @@ void LiquidGlassPanel::add(CCRect const& rect, float radius, ccColor4F fill, ccC
 
 void LiquidGlassPanel::draw() {
     if (m_shapes.empty()) {
+        if (m_flatNode) m_flatNode->setVisible(false);
         return;
     }
     if (!glass::ready()) {
         // Flat fallback until the programs and the backdrop arrive. The card keeps enough
-        // body to stay readable; small controls only need a light wash. The polygons go into
-        // this node's own draw buffer, so CCDrawNode binds the flat shader and matrix for us
-        // on every platform instead of inheriting whatever the previous node left bound.
-        CCDrawNode::clear();
-        m_flat = true;
+        // body to stay readable; small controls only need a light wash. The child draw node
+        // paints these polygons with Cocos's own flat shader and matrix.
+        if (!m_flatNode) return;
+        m_flatNode->clear();
         for (auto const& shape : m_shapes) {
             ccColor4F fill = shape.fill;
             fill.a = std::max(fill.a, shape.floor < .4f ? .72f : .10f);
@@ -685,15 +688,15 @@ void LiquidGlassPanel::draw() {
                 arc(x + r, y + h - r, 1.5707963f);
                 arc(x + r, y + r, 3.14159265f);
             }
-            drawPolygon(points, static_cast<unsigned int>(count), fill, 0.f, fill);
+            m_flatNode->drawPolygon(points, static_cast<unsigned int>(count), fill, 0.f, fill);
         }
-        CCDrawNode::draw();
+        m_flatNode->setVisible(true);
         return;
     }
 
-    if (m_flat) {
-        CCDrawNode::clear();
-        m_flat = false;
+    if (m_flatNode && m_flatNode->isVisible()) {
+        m_flatNode->setVisible(false);
+        m_flatNode->clear();
     }
 
     g_lensProgram->use();
