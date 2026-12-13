@@ -920,7 +920,7 @@ protected:
             float step = std::min(std::max(dt, 0.f), .05f);
 #ifdef GEODE_IS_DESKTOP
             if (m_root) {
-                CCPoint local = m_root->convertToNodeSpace(geode::getMousePos());
+                CCPoint local = m_root->convertToNodeSpace(geode::cocos::getMousePos());
                 m_hoverTarget = local.x >= 0.f && local.x <= W && local.y >= 0.f && local.y <= H ? 1.012f : 1.f;
             }
 #endif
