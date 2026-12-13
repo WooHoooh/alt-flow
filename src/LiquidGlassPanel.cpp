@@ -23,12 +23,6 @@
 #include <Geode/cocos/shaders/ccGLStateCache.h>
 #include <Geode/cocos/sprite_nodes/CCSprite.h>
 #include <Geode/cocos/textures/CCTexture2D.h>
-#if __has_include(<Geode/cocos/platform/CCEGLView.h>)
-#include <Geode/cocos/platform/CCEGLView.h>
-#define AA_GLASS_HAS_EGL_VIEW 1
-#else
-#define AA_GLASS_HAS_EGL_VIEW 0
-#endif
 
 #include <algorithm>
 #include <chrono>
@@ -726,12 +720,9 @@ void LiquidGlassPanel::draw() {
 
     auto transform = nodeToWorldTransform();
     float worldScale = std::sqrt(transform.a * transform.a + transform.b * transform.b);
-    float pixel = worldScale;
-#if AA_GLASS_HAS_EGL_VIEW
-    if (auto* view = CCDirector::get()->getOpenGLView()) {
-        pixel *= view->getScaleX();
-    }
-#endif
+    // The content scale is the retired-safe way to get pixels per point on every platform;
+    // the Windows game does not export the per-view scale accessor.
+    float pixel = worldScale * std::max(1.f, CCDirector::get()->getContentScaleFactor());
     glUniform1f(g_lens.pixel, std::max(pixel, 0.1f));
 
     CCSize win = CCDirector::get()->getWinSize();
@@ -798,8 +789,9 @@ void LiquidGlassPanel::draw() {
         glVertexAttribPointer(kCCVertexAttrib_Position, 2, GL_FLOAT, GL_FALSE, 0, quad);
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     }
-#if !defined(GEODE_IS_MACOS) && !defined(GEODE_IS_IOS)
-    // Apple's loader does not export the counter, and it is only a statistic.
+#if defined(GEODE_IS_ANDROID)
+    // Only the Android loader exports g_uNumberOfDraws. The counter is a statistic, so the
+    // desktop and Apple builds skip it instead of failing to link.
     CC_INCREMENT_GL_DRAWS(1);
 #endif
 }
