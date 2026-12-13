@@ -20,7 +20,6 @@
 #include <Geode/cocos/misc_nodes/CCRenderTexture.h>
 #include <Geode/cocos/platform/CCGL.h>
 #include <Geode/cocos/shaders/CCGLProgram.h>
-#include <Geode/cocos/shaders/CCShaderCache.h>
 #include <Geode/cocos/shaders/ccGLStateCache.h>
 #include <Geode/cocos/sprite_nodes/CCSprite.h>
 #include <Geode/cocos/textures/CCTexture2D.h>
@@ -626,7 +625,11 @@ void LiquidGlassPanel::clear(CCDrawNode* host) {
 }
 
 bool LiquidGlassPanel::init() {
-    return CCNode::init();
+    if (!CCDrawNode::init()) {
+        return false;
+    }
+    setBlendFunc({GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA});
+    return true;
 }
 
 void LiquidGlassPanel::add(LiquidGlassShape const& shape) {
@@ -665,13 +668,11 @@ void LiquidGlassPanel::draw() {
     }
     if (!glass::ready()) {
         // Flat fallback until the programs and the backdrop arrive. The card keeps enough
-        // body to stay readable; small controls only need a light wash. The built-in flat
-        // shader is bound explicitly because this layer draws before its host, not after it.
-        if (auto* flat = CCShaderCache::sharedShaderCache()->programForKey(kCCShader_PositionColor)) {
-            flat->use();
-            flat->setUniformsForBuiltins();
-        }
-        ccGLBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        // body to stay readable; small controls only need a light wash. The polygons go into
+        // this node's own draw buffer, so CCDrawNode binds the flat shader and matrix for us
+        // on every platform instead of inheriting whatever the previous node left bound.
+        CCDrawNode::clear();
+        m_flat = true;
         for (auto const& shape : m_shapes) {
             ccColor4F fill = shape.fill;
             fill.a = std::max(fill.a, shape.floor < .4f ? .72f : .10f);
@@ -701,9 +702,15 @@ void LiquidGlassPanel::draw() {
                 arc(x + r, y + h - r, 1.5707963f);
                 arc(x + r, y + r, 3.14159265f);
             }
-            ccDrawSolidPoly(points, static_cast<unsigned int>(count), fill);
+            drawPolygon(points, static_cast<unsigned int>(count), fill, 0.f, fill);
         }
+        CCDrawNode::draw();
         return;
+    }
+
+    if (m_flat) {
+        CCDrawNode::clear();
+        m_flat = false;
     }
 
     GLuint const program = g_lensProgram;
