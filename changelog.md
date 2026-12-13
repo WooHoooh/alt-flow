@@ -1,6 +1,6 @@
 # v2.1.0
-- New Theme setting under Panel: **glass** (default) is a see-through card in the liquid glass style, with a lit top edge, a soft glare and thin white rows. **classic** is the flat dark card from before.
-- The theme changes right away, even with the panel open.
+- New Theme setting under Panel: **glass** (default) blurs the game behind the panel, so the card is real see-through glass with a lit top edge, soft reflections and thin white rows. The picture fades in when the panel opens. **classic** is the flat dark card from before.
+- The theme changes right away, even with the panel open, and is remembered after a restart.
 - Fixed the updater on GD 2.2081 downloading the 2.2091 package. It now picks the package that matches your game version.
 
 # v2.0.1

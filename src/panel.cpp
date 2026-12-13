@@ -8,6 +8,8 @@
 #include <Geode/Geode.hpp>
 #include <Geode/ui/GeodeUI.hpp>
 #include <Geode/ui/Notification.hpp>
+#include <Geode/cocos/misc_nodes/CCClippingNode.h>
+#include <Geode/cocos/misc_nodes/CCRenderTexture.h>
 #include <Geode/ui/Popup.hpp>
 
 #include <array>
@@ -73,10 +75,9 @@ bool loadTheme() {
 }
 
 // On glass the rows are thin white washes, so the paused game shows through them.
-ccColor4F surfaceCard() { return g_glass ? hairline(.075f) : c4(cCard()); }
-ccColor4F surfaceInset() { return g_glass ? hairline(.11f) : c4(cInset()); }
-ccColor4F edgeLine() { return g_glass ? hairline(.18f) : hairline(.07f); }
-ccColor4F cardFill() { return g_glass ? ccc4f(.22f, .20f, .28f, .68f) : c4(cBg(), .985f); }
+ccColor4F surfaceCard() { return g_glass ? hairline(.09f) : c4(cCard()); }
+ccColor4F surfaceInset() { return g_glass ? hairline(.13f) : c4(cInset()); }
+ccColor4F edgeLine() { return g_glass ? hairline(.22f) : hairline(.07f); }
 
 // ---- settings ----
 Mod* mod() {
@@ -149,6 +150,23 @@ void roundRect(CCDrawNode* d, CCRect r, std::array<float, 4> rad, ccColor4F fill
 
 void roundRect(CCDrawNode* d, CCRect r, float rad, ccColor4F fill, float border = 0.f, ccColor4F edge = {0, 0, 0, 0}) {
     roundRect(d, r, {rad, rad, rad, rad}, fill, border, edge);
+}
+
+// a bright rim along the top edge of a rounded card, kept inside it
+void topRim(CCDrawNode* d, float w, float h, float corner, float alpha) {
+    constexpr float lineW = 1.2f;
+    float rad = corner - lineW / 2, cy = h - corner;
+    CCPoint pts[18];
+    int n = 0;
+    for (int i = 0; i <= 8; ++i) { // right corner, from the side up to the top
+        float a = (i / 8.f) * 1.5707963f;
+        pts[n++] = CCPoint{w - corner + std::cos(a) * rad, cy + std::sin(a) * rad};
+    }
+    for (int i = 0; i <= 8; ++i) { // top edge, then the left corner back down
+        float a = 1.5707963f + (i / 8.f) * 1.5707963f;
+        pts[n++] = CCPoint{corner + std::cos(a) * rad, cy + std::sin(a) * rad};
+    }
+    for (int i = 1; i < n; ++i) d->drawSegment(pts[i - 1], pts[i], lineW, hairline(alpha));
 }
 
 // an on/off switch: a pill with a knob
@@ -277,13 +295,18 @@ public:
 
     ~AAPanel() override {
         if (s_open == this) s_open = nullptr;
+        CC_SAFE_RELEASE(m_blur);
     }
 
 protected:
     CCNode* m_anim = nullptr; // only for the opening motion
     CCNode* m_root = nullptr;
     CCNode* m_logo = nullptr; // the mod's own icon, from the packaged logo.png
-    CCDrawNode* m_draw = nullptr;
+    CCDrawNode* m_back = nullptr;  // shadows and the card base, under the glass
+    CCDrawNode* m_veil = nullptr;  // glass tint, light and rim, over the blurred screen
+    CCDrawNode* m_draw = nullptr;  // everything on the card
+    CCSprite* m_blur = nullptr;    // a blurred picture of the screen, made once when the panel opens
+    bool m_blurShown = false;
     CCMenu* m_menu = nullptr;
     int m_tab = 0;
     float m_pillFrom = -1.f;
@@ -304,6 +327,7 @@ protected:
     bool init() {
         if (!Popup::init(W, H)) return false;
         s_open = this;
+        makeBackdrop(); // before show(): the panel is not in the scene yet, so it cannot catch itself
         m_bgSprite->setVisible(false);
         m_closeBtn->setVisible(false);
         m_anim = CCNode::create();
@@ -377,6 +401,10 @@ protected:
         int v = num(s.key);
         CCRect cap{r.getMaxX() - 94, r.getMinY() + 3, 88, r.size.height - 6};
         roundRect(m_draw, cap, cap.size.height / 2, surfaceInset());
+        if (g_glass) { // a quiet bar that shows where the value sits, like a slider
+            float fill = std::clamp((v - s.min) / static_cast<float>(std::max(1, s.max - s.min)), 0.f, 1.f);
+            if (fill > 0.f) roundRect(m_draw, {cap.getMinX(), cap.getMinY(), cap.size.width * fill, cap.size.height}, cap.size.height / 2, c4(cAccent(), .38f));
+        }
         label(fmt::format("{}{}", v, s.unit), FontKind::Display, 12.f, cText(), {cap.getMidX(), cap.getMidY()}, {.5f, .5f}, nullptr, 34.f);
         for (int dir : {-1, 1}) {
             CCRect b{dir < 0 ? cap.getMinX() : cap.getMaxX() - 30, r.getMinY(), 30, r.size.height}; // the whole row height, easier to hit
@@ -408,6 +436,91 @@ protected:
         switchRow(r, name, on, [key, on] { mod()->setSettingValue<bool>(key, !on); });
     }
 
+    // ---- glass ----
+
+    // A blurred picture of what is behind the panel (the paused game). It is what makes the glass
+    // read as glass. It is grabbed once, before the popup is on screen, so it never shows the panel
+    // itself, and it is halved three times: each pass averages 2x2 pixels.
+    void makeBackdrop() {
+        auto scene = CCDirector::get()->getRunningScene();
+        auto win = CCDirector::get()->getWinSize();
+        if (!scene || win.width < 16 || win.height < 16) return;
+        auto full = CCRenderTexture::create(static_cast<int>(win.width), static_cast<int>(win.height));
+        if (!full) return;
+        full->begin();
+        scene->visit();
+        full->end();
+
+        CCRenderTexture* last = full;
+        for (int i = 0; i < 3; ++i) {
+            auto size = last->getSprite()->getContentSize();
+            float w = std::max(16.f, size.width / 2), h = std::max(16.f, size.height / 2);
+            auto half = CCRenderTexture::create(static_cast<int>(w), static_cast<int>(h));
+            if (!half) break;
+            auto s = last->getSprite();
+            s->setAnchorPoint({0.f, 0.f});
+            s->setPosition({0.f, 0.f});
+            s->setScaleX(w / size.width);
+            s->setScaleY(h / size.height);
+            half->begin();
+            s->visit();
+            half->end();
+            last = half;
+        }
+        m_blur = last->getSprite();
+        m_blur->retain();
+        m_blur->stopAllActions();
+        m_blur->setOpacity(255);
+    }
+
+    // the blurred screen, clipped to the card and scaled to cover it
+    void backdrop(float cardR) {
+        if (!m_blur) return;
+        auto size = m_blur->getContentSize();
+        float s = m_root->getScale();
+        auto win = CCDirector::get()->getWinSize();
+        if (size.width < 2 || size.height < 2 || s <= 0.f) return;
+
+        auto stencil = drawNode();
+        roundRect(stencil, {0, 0, W, H}, cardR, ccc4f(1.f, 1.f, 1.f, 1.f));
+        auto clip = CCClippingNode::create(stencil);
+        clip->setAlphaThreshold(.05f);
+        m_root->addChild(clip, 1);
+
+        m_blur->stopAllActions();
+        m_blur->setAnchorPoint({.5f, .5f});
+        m_blur->setPosition({W / 2, H / 2});
+        m_blur->setScale(std::max((win.width / s) / size.width, (win.height / s) / size.height) * 1.02f);
+        m_blur->setOpacity(m_blurShown ? 255 : 0);
+        if (!m_blurShown) {
+            m_blur->runAction(CCFadeIn::create(.2f));
+            m_blurShown = true;
+        }
+        clip->addChild(m_blur);
+    }
+
+    // the liquid glass card: a blurred picture, a tint that keeps words readable, and a lit rim
+    void glassCard(float cardR) {
+        roundRect(m_back, {0, 0, W, H}, cardR, ccc4f(.05f, .045f, .07f, .6f)); // a floor, if the picture fails
+        backdrop(cardR);
+
+        roundRect(m_veil, {0, 0, W, H}, cardR, ccc4f(.03f, .028f, .045f, .52f));
+        for (int i = 0; i < 6; ++i) { // light from above, in soft steps so no band edge shows
+            float h = H * .54f * (1.f - i / 6.f);
+            roundRect(m_veil, {1, H - 1 - h, W - 2, h}, {cardR - 1, cardR - 1, 0, 0}, hairline(.010f));
+        }
+        for (int i = 0; i < 6; ++i) { // and a little weight at the bottom
+            float h = H * .30f * (1.f - i / 6.f);
+            roundRect(m_veil, {1, 1, W - 2, h}, {0, 0, cardR - 1, cardR - 1}, ccc4f(0, 0, 0, .03f));
+        }
+        roundRect(m_veil, {0, 0, W, H}, cardR, {0, 0, 0, 0}, 1, hairline(.30f));
+        topRim(m_veil, W, H, cardR, .45f);
+        CCPoint streak[4] = {{30, 0}, {162, H}, {210, H}, {78, 0}};
+        m_veil->drawPolygon(streak, 4, hairline(.035f), 0, hairline(.035f));
+        CCPoint thin[4] = {{120, 0}, {252, H}, {268, H}, {136, 0}};
+        m_veil->drawPolygon(thin, 4, hairline(.018f), 0, hairline(.018f));
+    }
+
     // ---- the panel ----
 
     void build() {
@@ -418,54 +531,33 @@ protected:
         auto win = CCDirector::get()->getWinSize();
         m_root->setScale(std::min({num("ui-panel-size") / 100.f, (win.width - 8) / W, (win.height - 8) / H}));
 
+        m_back = drawNode();
+        m_root->addChild(m_back, 0);
+        m_veil = drawNode();
+        m_root->addChild(m_veil, 2);
         m_draw = drawNode();
-        m_root->addChild(m_draw);
+        m_root->addChild(m_draw, 3);
         m_logo = geode::createModLogo(Mod::get()); // the icon, made fresh so the rebuild cannot leave it dangling
         if (m_logo) m_root->addChild(m_logo, 4);
         m_menu = CCMenu::create();
         m_menu->setPosition({0, 0});
         m_root->addChild(m_menu, 10);
 
-        // soft shadow, then the card: solid for classic, see-through with a lit rim for glass
+        // soft shadow, then the card: solid for classic, glass over a blurred picture for glass
         float cardR = g_glass ? 22.f : 14.f;
         if (g_glass) {
             for (int i = 4; i >= 1; --i) {
                 float g = i * 5.f;
-                roundRect(m_draw, {-g + 2, -g - 6, W + 2 * g - 4, H + 2 * g}, cardR + g, ccc4f(0, 0, 0, .03f + (4 - i) * .012f));
+                roundRect(m_back, {-g + 2, -g - 6, W + 2 * g - 4, H + 2 * g}, cardR + g, ccc4f(0, 0, 0, .03f + (4 - i) * .012f));
             }
+            glassCard(cardR);
         }
         else {
             for (int i = 4; i >= 1; --i) {
                 float g = i * 3.5f;
-                roundRect(m_draw, {-g, -g - 3, W + 2 * g, H + 2 * g}, 14 + g, ccc4f(0, 0, 0, .05f + (4 - i) * .018f));
+                roundRect(m_back, {-g, -g - 3, W + 2 * g, H + 2 * g}, 14 + g, ccc4f(0, 0, 0, .05f + (4 - i) * .018f));
             }
-        }
-        roundRect(m_draw, {0, 0, W, H}, cardR, cardFill(), 1, g_glass ? hairline(.26f) : hairline(.09f));
-        if (g_glass) {
-            for (int i = 0; i < 6; ++i) { // light from above, in soft steps so no band edge shows
-                float h = H * .54f * (1.f - i / 6.f);
-                roundRect(m_draw, {1, H - 1 - h, W - 2, h}, {cardR - 1, cardR - 1, 0, 0}, hairline(.009f));
-            }
-            for (int i = 0; i < 6; ++i) { // and a little weight at the bottom
-                float h = H * .30f * (1.f - i / 6.f);
-                roundRect(m_draw, {1, 1, W - 2, h}, {0, 0, cardR - 1, cardR - 1}, ccc4f(0, 0, 0, .03f));
-            }
-            // a bright rim along the top edge, kept inside the card
-            constexpr float lineW = 1.2f;
-            float rad = cardR - lineW / 2, cy = H - cardR;
-            CCPoint rim[18];
-            int n = 0;
-            for (int i = 0; i <= 8; ++i) { // right corner, from the side up to the top
-                float a = (i / 8.f) * 1.5707963f;
-                rim[n++] = CCPoint{W - cardR + std::cos(a) * rad, cy + std::sin(a) * rad};
-            }
-            for (int i = 0; i <= 8; ++i) { // top edge, then the left corner back down
-                float a = 1.5707963f + (i / 8.f) * 1.5707963f;
-                rim[n++] = CCPoint{cardR + std::cos(a) * rad, cy + std::sin(a) * rad};
-            }
-            for (int i = 1; i < n; ++i) m_draw->drawSegment(rim[i - 1], rim[i], lineW, hairline(.32f));
-            CCPoint streak[4] = {{30, 0}, {162, H}, {210, H}, {78, 0}}; // a soft light streak across the glass
-            m_draw->drawPolygon(streak, 4, hairline(.028f), 0, hairline(.028f));
+            roundRect(m_back, {0, 0, W, H}, 14, c4(cBg(), .985f), 1, hairline(.09f));
         }
 
         header();
@@ -783,8 +875,9 @@ protected:
 
         auto d = drawNode();
         card->addChild(d);
-        roundRect(d, grow({0, 0, cs.width, cs.height}, 3), 14, c4(cAccent(), .14f));
-        roundRect(d, {0, 0, cs.width, cs.height}, 11, surfaceCard(), 1.25f, c4(cAccent(), .9f));
+        roundRect(d, grow({0, 0, cs.width, cs.height}, 3), 14, c4(cAccent(), g_glass ? .22f : .14f));
+        roundRect(d, {0, 0, cs.width, cs.height}, 11, g_glass ? ccc4f(.03f, .028f, .045f, .82f) : c4(cCard()), 1.25f, c4(cAccent(), .9f));
+        if (g_glass) roundRect(d, {1, cs.height - 14, cs.width - 2, 13}, {10, 10, 0, 0}, hairline(.055f)); // the same lit edge, in miniature
         label(step.title, FontKind::Display, 13.f, cText(), {14, cs.height - 16}, {0.f, .5f}, card, cs.width - 28);
         label(isMobile() && step.mobileText ? step.mobileText : step.text, FontKind::Body, 10.5f, cSub(), {14, cs.height - 28}, {0.f, 1.f}, card,
               cs.width - 28);
@@ -842,8 +935,11 @@ protected:
 
     void update(float dt) override {
         if (m_themeCheck <= 0.f) { // a theme picked in the settings window shows up right away
-            m_themeCheck = .25f;
-            if (loadTheme()) m_dirty = true;
+            m_themeCheck = .1f;
+            if (loadTheme()) { // fade the picture in once, then keep it clear on later redraws
+                m_blurShown = false;
+                m_dirty = true;
+            }
         }
         m_themeCheck -= dt;
         if (m_tut >= 0) tutorialFrame(dt);
