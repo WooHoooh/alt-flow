@@ -632,17 +632,18 @@ void LiquidGlassPanel::add(CCRect const& rect, float radius, ccColor4F fill, ccC
     float maxSide = std::max(rect.size.width, rect.size.height);
     // Small, roughly square controls (switches, round buttons) become pills. Long strips such
     // as rows and the tabs bar keep their own, tighter radius instead of turning into a pill.
-    bool small = minSide <= 40.f;
-    bool pill = small && maxSide <= minSide * 6.f;
+    // Do not call this `small`: the Windows headers define that name as a type.
+    bool compact = minSide <= 40.f;
+    bool pill = compact && maxSide <= minSide * 6.f;
     LiquidGlassShape shape;
     shape.rect = rect;
     shape.radius = std::clamp(pill ? minSide * 0.5f : std::max(radius, 8.f), 1.f, minSide * 0.5f);
     shape.fill = fill;
-    shape.fill.a = std::clamp(fill.a * (small ? 1.35f : 1.10f), 0.03f, 0.94f);
+    shape.fill.a = std::clamp(fill.a * (compact ? 1.35f : 1.10f), 0.03f, 0.94f);
     shape.border = border;
     // Small controls frost to the panel colour so their labels stay readable; larger surfaces
     // show the blurred game through the glass.
-    shape.floor = floor >= 0.f ? std::clamp(floor, 0.f, 1.f) : (small ? 0.88f : 0.f);
+    shape.floor = floor >= 0.f ? std::clamp(floor, 0.f, 1.f) : (compact ? 0.88f : 0.f);
     m_shapes.push_back(shape);
 }
 
