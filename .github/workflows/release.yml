@@ -11,6 +11,9 @@ name: Release Alt Flow
 #
 # The regular build workflow also publishes a release by itself when a push to main carries a
 # version that has no release yet, so you do not have to push a tag at all.
+#
+# A manual run (Actions tab) makes a draft by default: only people with write access can see it.
+# Check the packages, then press Publish on the release page when you are ready.
 
 on:
   push:
@@ -20,9 +23,13 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Version to publish, without the v (creates the tag and the release)'
+        description: 'Version to publish, with the v (creates the tag and the release)'
         required: true
-        default: '1.10.0'
+        default: 'v2.1.0'
+      draft:
+        description: 'Keep the release as a draft (only you can see it)'
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -248,7 +255,9 @@ jobs:
         run: |
           set -euo pipefail
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            python3 tools/publish_release.py --tag "${{ inputs.tag }}" packages/*.geode
+            args=(--tag "${{ inputs.tag }}")
+            if [ "${{ inputs.draft }}" = "true" ]; then args+=(--draft); fi
+            python3 tools/publish_release.py "${args[@]}" packages/*.geode
           else
             python3 tools/publish_release.py packages/*.geode
           fi

@@ -10,7 +10,7 @@ The asset names matter: the in-game update downloads
     releases/latest/download/lumin.altflow-2.2081.geode  (gd 2.2081)
 so each game version gets its own file inside the same release.
 
-usage: publish_release.py [--tag TAG] [--title TITLE] [--notes-file FILE] ASSET...
+usage: publish_release.py [--tag TAG] [--title TITLE] [--notes-file FILE] [--draft] ASSET...
 """
 import argparse
 import json
@@ -86,6 +86,7 @@ def main(argv):
     ap.add_argument("--tag", help="tag to release (defaults to the version in mod.json)")
     ap.add_argument("--title", help="release title (defaults to 'Alt Flow v<version>')")
     ap.add_argument("--notes-file", default="notes.md", help="where to write the release notes")
+    ap.add_argument("--draft", action="store_true", help="keep the release as a draft (only you can see it)")
     ap.add_argument("--dry-run", action="store_true", help="write the notes and stop")
     args = ap.parse_args(argv[1:])
 
@@ -140,9 +141,21 @@ def main(argv):
     ).returncode == 0
     if published:
         run(["gh", "release", "upload", tag, "--clobber", *assets], env=env)
-        run(["gh", "release", "edit", tag, "--title", title, "--notes-file", str(notes), "--latest"], env=env)
+        # a draft cannot be set as latest, so leave that flag off for one
+        view = subprocess.run(
+            ["gh", "release", "view", tag, "--json", "isDraft"],
+            env=env, capture_output=True, text=True,
+        )
+        is_draft = '"isDraft":true' in view.stdout.replace(" ", "")
+        edit = ["gh", "release", "edit", tag, "--title", title, "--notes-file", str(notes)]
+        if not is_draft:
+            edit.append("--latest")
+        run(edit, env=env)
     else:
-        run(["gh", "release", "create", tag, "--title", title, "--notes-file", str(notes), *assets], env=env)
+        create = ["gh", "release", "create", tag, "--title", title, "--notes-file", str(notes), *assets]
+        if args.draft:
+            create.append("--draft")
+        run(create, env=env)
 
     run(["gh", "release", "view", tag], env=env)
     return 0
