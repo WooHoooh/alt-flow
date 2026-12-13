@@ -1,6 +1,7 @@
-// Alt Flow control panel: a flat dark card in the violet of the logo, drawn with plain cocos nodes
-// inside a Geode popup, so it works the same with a mouse or a finger. Opened from the pause menu
-// (or F5 on PC). One fixed look, GD's own fonts, nothing borrowed from another mod.
+// Alt Flow control panel: a card in the violet of the logo, drawn with plain cocos nodes inside a
+// Geode popup, so it works the same with a mouse or a finger. Opened from the pause menu (or F5 on
+// PC). Two themes: classic (flat and solid) and glass (see-through, liquid glass style). GD's own
+// fonts, nothing borrowed from another mod.
 
 #include "shared.hpp"
 
@@ -59,6 +60,23 @@ ccColor3B cGood() { return hex(0x34D399); }       // the assist has the button
 ccColor4F hairline(float a) {
     return ccc4f(1.f, 1.f, 1.f, a);
 }
+
+// ---- themes: classic keeps the solid card; glass lets the paused game show through ----
+bool g_glass = false;
+
+// true when the theme setting changed, so an open panel can redraw itself
+bool loadTheme() {
+    bool on = Mod::get()->getSettingValue<std::string>("theme") == "glass";
+    bool changed = on != g_glass;
+    g_glass = on;
+    return changed;
+}
+
+// On glass the rows are thin white washes, so the paused game shows through them.
+ccColor4F surfaceCard() { return g_glass ? hairline(.075f) : c4(cCard()); }
+ccColor4F surfaceInset() { return g_glass ? hairline(.11f) : c4(cInset()); }
+ccColor4F edgeLine() { return g_glass ? hairline(.18f) : hairline(.07f); }
+ccColor4F cardFill() { return g_glass ? ccc4f(.22f, .20f, .28f, .68f) : c4(cBg(), .985f); }
 
 // ---- settings ----
 Mod* mod() {
@@ -136,7 +154,7 @@ void roundRect(CCDrawNode* d, CCRect r, float rad, ccColor4F fill, float border 
 // an on/off switch: a pill with a knob
 void drawSwitch(CCDrawNode* d, CCRect track, bool on) {
     float h = track.size.height;
-    roundRect(d, track, h / 2, on ? c4(cAccent()) : c4(cInset()));
+    roundRect(d, track, h / 2, on ? c4(cAccent()) : surfaceInset());
     CCPoint knob{on ? track.getMaxX() - h / 2 : track.getMinX() + h / 2, track.getMidY()};
     d->drawCircle(knob, h / 2 - 2.5f, on ? ccc4f(1.f, 1.f, 1.f, 1.f) : c4(cMute()), 0, {0, 0, 0, 0}, 16);
 }
@@ -271,6 +289,7 @@ protected:
     float m_pillFrom = -1.f;
     bool m_dirty = false;
     float m_clock = 0.f;
+    float m_themeCheck = 0.f;
     CCLabelBMFont* m_cpsLabel = nullptr;
     unsigned m_seenLog = 0;
     bool m_seenActive = false;
@@ -346,18 +365,18 @@ protected:
     void ghostButton(CCRect r, char const* name, std::function<void()> action) {
         button(r, [this, name](CCDrawNode* d, CCNode* face) {
             auto sz = face->getContentSize();
-            roundRect(d, {0, 0, sz.width, sz.height}, sz.height / 2, c4(cCard()));
+            roundRect(d, {0, 0, sz.width, sz.height}, sz.height / 2, surfaceCard());
             label(name, FontKind::Body, 10.5f, cAccentSoft(), sz / 2, {.5f, .5f}, face, sz.width - 14);
         }, action);
     }
 
     // name on the left, a - value + capsule on the right
     void stepperRow(CCRect r, Stepper const& s) {
-        roundRect(m_draw, r, 8, c4(cCard()));
+        roundRect(m_draw, r, 8, surfaceCard());
         label(s.name, FontKind::Body, 11.f, cSub(), {r.getMinX() + 10, r.getMidY()}, {0.f, .5f}, nullptr, r.size.width - 112);
         int v = num(s.key);
         CCRect cap{r.getMaxX() - 94, r.getMinY() + 3, 88, r.size.height - 6};
-        roundRect(m_draw, cap, cap.size.height / 2, c4(cInset()));
+        roundRect(m_draw, cap, cap.size.height / 2, surfaceInset());
         label(fmt::format("{}{}", v, s.unit), FontKind::Display, 12.f, cText(), {cap.getMidX(), cap.getMidY()}, {.5f, .5f}, nullptr, 34.f);
         for (int dir : {-1, 1}) {
             CCRect b{dir < 0 ? cap.getMinX() : cap.getMaxX() - 30, r.getMinY(), 30, r.size.height}; // the whole row height, easier to hit
@@ -378,7 +397,7 @@ protected:
     void switchRow(CCRect r, char const* name, bool on, std::function<void()> flip) {
         button(r, [this, name, on](CCDrawNode* d, CCNode* face) {
             auto sz = face->getContentSize();
-            roundRect(d, {0, 0, sz.width, sz.height}, 8, c4(cCard()));
+            roundRect(d, {0, 0, sz.width, sz.height}, 8, surfaceCard());
             label(name, FontKind::Body, 11.f, cSub(), {10, sz.height / 2}, {0.f, .5f}, face, sz.width - 62);
             drawSwitch(d, {sz.width - 42, sz.height / 2 - 8, 32, 16}, on);
         }, flip, 1.02f);
@@ -392,6 +411,7 @@ protected:
     // ---- the panel ----
 
     void build() {
+        loadTheme();
         m_root->removeAllChildren();
         m_tutShade = nullptr;
         m_cpsLabel = nullptr;
@@ -406,12 +426,47 @@ protected:
         m_menu->setPosition({0, 0});
         m_root->addChild(m_menu, 10);
 
-        // soft shadow, then the card
-        for (int i = 4; i >= 1; --i) {
-            float g = i * 3.5f;
-            roundRect(m_draw, {-g, -g - 3, W + 2 * g, H + 2 * g}, 14 + g, ccc4f(0, 0, 0, .05f + (4 - i) * .018f));
+        // soft shadow, then the card: solid for classic, see-through with a lit rim for glass
+        float cardR = g_glass ? 22.f : 14.f;
+        if (g_glass) {
+            for (int i = 4; i >= 1; --i) {
+                float g = i * 5.f;
+                roundRect(m_draw, {-g + 2, -g - 6, W + 2 * g - 4, H + 2 * g}, cardR + g, ccc4f(0, 0, 0, .03f + (4 - i) * .012f));
+            }
         }
-        roundRect(m_draw, {0, 0, W, H}, 14, c4(cBg(), .985f), 1, hairline(.09f));
+        else {
+            for (int i = 4; i >= 1; --i) {
+                float g = i * 3.5f;
+                roundRect(m_draw, {-g, -g - 3, W + 2 * g, H + 2 * g}, 14 + g, ccc4f(0, 0, 0, .05f + (4 - i) * .018f));
+            }
+        }
+        roundRect(m_draw, {0, 0, W, H}, cardR, cardFill(), 1, g_glass ? hairline(.26f) : hairline(.09f));
+        if (g_glass) {
+            for (int i = 0; i < 6; ++i) { // light from above, in soft steps so no band edge shows
+                float h = H * .54f * (1.f - i / 6.f);
+                roundRect(m_draw, {1, H - 1 - h, W - 2, h}, {cardR - 1, cardR - 1, 0, 0}, hairline(.009f));
+            }
+            for (int i = 0; i < 6; ++i) { // and a little weight at the bottom
+                float h = H * .30f * (1.f - i / 6.f);
+                roundRect(m_draw, {1, 1, W - 2, h}, {0, 0, cardR - 1, cardR - 1}, ccc4f(0, 0, 0, .03f));
+            }
+            // a bright rim along the top edge, kept inside the card
+            constexpr float lineW = 1.2f;
+            float rad = cardR - lineW / 2, cy = H - cardR;
+            CCPoint rim[18];
+            int n = 0;
+            for (int i = 0; i <= 8; ++i) { // right corner, from the side up to the top
+                float a = (i / 8.f) * 1.5707963f;
+                rim[n++] = CCPoint{W - cardR + std::cos(a) * rad, cy + std::sin(a) * rad};
+            }
+            for (int i = 0; i <= 8; ++i) { // top edge, then the left corner back down
+                float a = 1.5707963f + (i / 8.f) * 1.5707963f;
+                rim[n++] = CCPoint{cardR + std::cos(a) * rad, cy + std::sin(a) * rad};
+            }
+            for (int i = 1; i < n; ++i) m_draw->drawSegment(rim[i - 1], rim[i], lineW, hairline(.32f));
+            CCPoint streak[4] = {{30, 0}, {162, H}, {210, H}, {78, 0}}; // a soft light streak across the glass
+            m_draw->drawPolygon(streak, 4, hairline(.028f), 0, hairline(.028f));
+        }
 
         header();
         tabs();
@@ -443,7 +498,7 @@ protected:
         bool on = flag("enabled");
         button(masterRect(), [this, on](CCDrawNode* d, CCNode* face) {
             auto sz = face->getContentSize();
-            roundRect(d, {0, 0, sz.width, sz.height}, sz.height / 2, on ? c4(cAccent()) : c4(cInset()));
+            roundRect(d, {0, 0, sz.width, sz.height}, sz.height / 2, on ? c4(cAccent()) : surfaceInset());
             d->drawCircle({on ? sz.width - 13 : 13, sz.height / 2}, 8.5f, on ? ccc4f(1.f, 1.f, 1.f, 1.f) : c4(cMute()), 0, {0, 0, 0, 0}, 18);
             label(on ? "ON" : "OFF", FontKind::Display, 10.f, on ? ccc3(255, 255, 255) : cSub(),
                   {on ? 18.f : sz.width - 19, sz.height / 2}, {.5f, .5f}, face);
@@ -451,13 +506,13 @@ protected:
 
         button(helpRect(), [this](CCDrawNode* d, CCNode* face) {
             auto sz = face->getContentSize();
-            d->drawCircle({sz.width / 2, sz.height / 2}, sz.width / 2, c4(cInset()), 0, {0, 0, 0, 0}, 24);
+            d->drawCircle({sz.width / 2, sz.height / 2}, sz.width / 2, surfaceInset(), 0, {0, 0, 0, 0}, 24);
             label("?", FontKind::Display, 12.f, cSub(), sz / 2, {.5f, .5f}, face);
         }, [this] { startTutorial(); });
 
         button(closeRect(), [](CCDrawNode* d, CCNode* face) {
             auto sz = face->getContentSize();
-            d->drawCircle({sz.width / 2, sz.height / 2}, sz.width / 2, c4(cInset()), 0, {0, 0, 0, 0}, 24);
+            d->drawCircle({sz.width / 2, sz.height / 2}, sz.width / 2, surfaceInset(), 0, {0, 0, 0, 0}, 24);
             float cx = sz.width / 2, cy = sz.height / 2;
             d->drawSegment({cx - 3.6f, cy - 3.6f}, {cx + 3.6f, cy + 3.6f}, .9f, c4(cSub()));
             d->drawSegment({cx - 3.6f, cy + 3.6f}, {cx + 3.6f, cy - 3.6f}, .9f, c4(cSub()));
@@ -467,7 +522,7 @@ protected:
     // a segmented control: the violet pill slides to the page you pick
     void tabs() {
         CCRect r = tabsRect();
-        roundRect(m_draw, r, 9, c4(cCard()));
+        roundRect(m_draw, r, 9, surfaceCard());
         float slot = tabSlot();
         float pillH = r.size.height - 6;
 
@@ -495,7 +550,7 @@ protected:
 
         // status
         CCRect card = statusCardRect();
-        roundRect(m_draw, card, 10, c4(cCard()));
+        roundRect(m_draw, card, 10, surfaceCard());
         ccColor3B tone = !live.enabled ? cMute() : live.active ? cGood() : cAccentSoft();
         CCPoint dot{card.getMinX() + 16, card.getMaxY() - 16};
         if (live.active) m_draw->drawCircle(dot, 7.5f, c4(cGood(), .18f), 0, {0, 0, 0, 0}, 20);
@@ -522,7 +577,7 @@ protected:
 
         // activity
         CCRect feed = activityRect();
-        roundRect(m_draw, feed, 10, c4(cCard()));
+        roundRect(m_draw, feed, 10, surfaceCard());
         label("Activity", FontKind::Display, 12.f, cText(), {feed.getMinX() + 14, feed.getMaxY() - 17});
         ghostButton({feed.getMaxX() - 56, feed.getMaxY() - 27, 46, 20}, "Clear", [] { aa::clearLog(); });
         m_draw->drawSegment({feed.getMinX() + 12, feed.getMaxY() - 34}, {feed.getMaxX() - 12, feed.getMaxY() - 34}, .5f, hairline(.08f));
@@ -592,8 +647,8 @@ protected:
             bool on = flag(key.c_str());
             button(tileRect(i), [this, i, on, c1, c2, gm](CCDrawNode* d, CCNode* face) {
                 auto sz = face->getContentSize();
-                roundRect(d, {0, 0, sz.width, sz.height}, 9, on ? c4(cAccent(), .16f) : c4(cCard()), 1.f,
-                          on ? c4(cAccent(), .9f) : hairline(.07f));
+                roundRect(d, {0, 0, sz.width, sz.height}, 9, on ? c4(cAccent(), g_glass ? .26f : .16f) : surfaceCard(), 1.f,
+                          on ? c4(cAccent(), .9f) : edgeLine());
                 auto type = static_cast<IconType>(i);
                 auto icon = SimplePlayer::create(1);
                 icon->updatePlayerFrame(gm->activeIconForType(type), type);
@@ -620,7 +675,7 @@ protected:
             bool on = !control && path == keys[i];
             button(pathTileRect(i), [this, i, on, angle](CCDrawNode* d, CCNode* face) {
                 auto sz = face->getContentSize();
-                roundRect(d, {0, 0, sz.width, sz.height}, 9, on ? c4(cAccent(), .16f) : c4(cCard()), 1.f, on ? c4(cAccent(), .9f) : hairline(.07f));
+                roundRect(d, {0, 0, sz.width, sz.height}, 9, on ? c4(cAccent(), g_glass ? .26f : .16f) : surfaceCard(), 1.f, on ? c4(cAccent(), .9f) : edgeLine());
                 drawTrail(d, {sz.width / 2, 35}, 60.f, i == 1 ? 1 : i == 2 ? -1 : 0, static_cast<float>(angle), on ? c4(cAccentSoft()) : c4(cSub()), 24.f);
                 label(names[i], FontKind::Body, 10.5f, on ? cText() : cSub(), {sz.width / 2, 9}, {.5f, .5f}, face);
             }, [i] {
@@ -729,7 +784,7 @@ protected:
         auto d = drawNode();
         card->addChild(d);
         roundRect(d, grow({0, 0, cs.width, cs.height}, 3), 14, c4(cAccent(), .14f));
-        roundRect(d, {0, 0, cs.width, cs.height}, 11, c4(cCard()), 1.25f, c4(cAccent(), .9f));
+        roundRect(d, {0, 0, cs.width, cs.height}, 11, surfaceCard(), 1.25f, c4(cAccent(), .9f));
         label(step.title, FontKind::Display, 13.f, cText(), {14, cs.height - 16}, {0.f, .5f}, card, cs.width - 28);
         label(isMobile() && step.mobileText ? step.mobileText : step.text, FontKind::Body, 10.5f, cSub(), {14, cs.height - 28}, {0.f, 1.f}, card,
               cs.width - 28);
@@ -749,7 +804,7 @@ protected:
         if (!last) {
             button({cs.width - 14 - 46 - 6 - 38, 6, 38, 20}, [this](CCDrawNode* bd, CCNode* face) {
                 auto sz = face->getContentSize();
-                roundRect(bd, {0, 0, sz.width, sz.height}, sz.height / 2, c4(cInset()));
+                roundRect(bd, {0, 0, sz.width, sz.height}, sz.height / 2, surfaceInset());
                 label("Skip", FontKind::Body, 10.5f, cSub(), sz / 2, {.5f, .5f}, face);
             }, [this] { finishTutorial(); }, 1.08f, menu);
         }
@@ -786,6 +841,11 @@ protected:
     }
 
     void update(float dt) override {
+        if (m_themeCheck <= 0.f) { // a theme picked in the settings window shows up right away
+            m_themeCheck = .25f;
+            if (loadTheme()) m_dirty = true;
+        }
+        m_themeCheck -= dt;
         if (m_tut >= 0) tutorialFrame(dt);
         m_clock += dt;
         if (!m_dirty && m_tab == 0 && m_clock >= .1f) {

@@ -1,3 +1,8 @@
+# v2.1.0
+- New Theme setting under Panel: **glass** (default) is a see-through card in the liquid glass style, with a lit top edge, a soft glare and thin white rows. **classic** is the flat dark card from before.
+- The theme changes right away, even with the panel open.
+- Fixed the updater on GD 2.2081 downloading the 2.2091 package. It now picks the package that matches your game version.
+
 # v2.0.1
 - Faster hand-back: when you stop spamming, control now comes back about 40% sooner (for example about 62 ms instead of 104 ms at 15 CPS, and 50 ms instead of 79 ms at 20 CPS). It is judged from your own click rhythm: when your next click is overdue it lets go, and if you press and keep holding it lets go as soon as the hold runs longer than your usual clicks. This covers the straight wave and the ascending and descending wave alike.
 - New setting Hand-back speed: *quick* (default) or *original*. A very uneven spammer can now occasionally get let go of mid-spam (the assist takes over again on the next click); if that happens to you, choose *original*, which is exactly the previous timing.

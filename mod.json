@@ -8,7 +8,7 @@
     },
     "id": "lumin.altflow",
     "name": "Alt Flow",
-    "version": "v2.0.1",
+    "version": "v2.1.0",
     "developer": "Lumin",
     "description": "Spam fast enough and it takes over, clicking at a steady rate you choose. Comes with a clean control panel.",
     "tags": [
@@ -230,6 +230,16 @@
         "ui-title": {
             "type": "title",
             "name": "Panel"
+        },
+        "theme": {
+            "type": "string",
+            "name": "Theme",
+            "description": "classic: the flat dark card. glass: a see-through card in the liquid glass style. Changes show up right away.",
+            "default": "glass",
+            "one-of": [
+                "classic",
+                "glass"
+            ]
         },
         "ui-panel-size": {
             "type": "int",
