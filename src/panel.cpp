@@ -1,15 +1,14 @@
 // Alt Flow control panel: a card in the violet of the logo, drawn with plain cocos nodes inside a
 // Geode popup, so it works the same with a mouse or a finger. Opened from the pause menu (or F5 on
-// PC). Two themes: classic (flat and solid) and glass (see-through, liquid glass style). GD's own
-// fonts, nothing borrowed from another mod.
+// PC). Two themes: classic (flat and solid) and glass, a GPU liquid-glass card that bends and
+// blurs the paused game behind it. GD's own fonts, nothing borrowed from another mod.
 
 #include "shared.hpp"
+#include "glass_card.hpp"
 
 #include <Geode/Geode.hpp>
 #include <Geode/ui/GeodeUI.hpp>
 #include <Geode/ui/Notification.hpp>
-#include <Geode/cocos/misc_nodes/CCClippingNode.h>
-#include <Geode/cocos/misc_nodes/CCRenderTexture.h>
 #include <Geode/ui/Popup.hpp>
 
 #include <array>
@@ -63,12 +62,12 @@ ccColor4F hairline(float a) {
     return ccc4f(1.f, 1.f, 1.f, a);
 }
 
-// ---- themes: classic keeps the solid card; glass lets the paused game show through ----
+// ---- themes: classic keeps the solid card; glass runs the GPU liquid-glass pipeline ----
 bool g_glass = false;
 
-// true when the theme setting changed, so an open panel can redraw itself
+// true when the setting changed, so an open panel can redraw itself and take a fresh capture
 bool loadTheme() {
-    bool on = Mod::get()->getSettingValue<std::string>("theme") == "glass";
+    bool on = Mod::get()->getSettingValue<bool>("ui-glass");
     bool changed = on != g_glass;
     g_glass = on;
     return changed;
@@ -295,7 +294,7 @@ public:
 
     ~AAPanel() override {
         if (s_open == this) s_open = nullptr;
-        CC_SAFE_RELEASE(m_blur);
+        CC_SAFE_RELEASE(m_glass);
     }
 
 protected:
@@ -303,16 +302,20 @@ protected:
     CCNode* m_root = nullptr;
     CCNode* m_logo = nullptr; // the mod's own icon, from the packaged logo.png
     CCDrawNode* m_back = nullptr;  // shadows and the card base, under the glass
-    CCDrawNode* m_veil = nullptr;  // glass tint, light and rim, over the blurred screen
+    CCDrawNode* m_veil = nullptr;  // flat see-through fallback if the GPU glass cannot start
     CCDrawNode* m_draw = nullptr;  // everything on the card
-    CCSprite* m_blur = nullptr;    // a blurred picture of the screen, made once when the panel opens
-    bool m_blurShown = false;
+    aa::GlassCard* m_glass = nullptr; // the GPU glass surface, kept across rebuilds while it is on
+    bool m_glassTried = false;     // don't compile and capture again on every rebuild after a failure
     CCMenu* m_menu = nullptr;
     int m_tab = 0;
     float m_pillFrom = -1.f;
     bool m_dirty = false;
     float m_clock = 0.f;
     float m_themeCheck = 0.f;
+    float m_baseScale = 1.f;  // panel size setting, before the glass spring
+    float m_spring = 1.f;     // glass only: 1 = rest; a tap kicks it below 1 and it springs back
+    float m_springV = 0.f;
+    float m_hoverTarget = 1.f; // glass only: 1 at rest, a little more over the card
     CCLabelBMFont* m_cpsLabel = nullptr;
     unsigned m_seenLog = 0;
     bool m_seenActive = false;
@@ -327,7 +330,6 @@ protected:
     bool init() {
         if (!Popup::init(W, H)) return false;
         s_open = this;
-        makeBackdrop(); // before show(): the panel is not in the scene yet, so it cannot catch itself
         m_bgSprite->setVisible(false);
         m_closeBtn->setVisible(false);
         m_anim = CCNode::create();
@@ -376,6 +378,7 @@ protected:
         face->addChild(d);
         draw(d, face);
         auto item = CCMenuItemExt::createSpriteExtra(face, [this, action](auto) {
+            if (g_glass) m_springV -= .8f; // a gentle squash, sprung back in update()
             action();
             m_dirty = true; // redraw next frame, never from inside the tap
         });
@@ -438,87 +441,51 @@ protected:
 
     // ---- glass ----
 
-    // A blurred picture of what is behind the panel (the paused game). It is what makes the glass
-    // read as glass. It is grabbed once, before the popup is on screen, so it never shows the panel
-    // itself, and it is halved three times: each pass averages 2x2 pixels.
-    void makeBackdrop() {
-        auto scene = CCDirector::get()->getRunningScene();
-        auto win = CCDirector::get()->getWinSize();
-        if (!scene || win.width < 16 || win.height < 16) return;
-        auto full = CCRenderTexture::create(static_cast<int>(win.width), static_cast<int>(win.height));
-        if (!full) return;
-        full->begin();
-        scene->visit();
-        full->end();
-
-        CCRenderTexture* last = full;
-        for (int i = 0; i < 3; ++i) {
-            auto size = last->getSprite()->getContentSize();
-            float w = std::max(16.f, size.width / 2), h = std::max(16.f, size.height / 2);
-            auto half = CCRenderTexture::create(static_cast<int>(w), static_cast<int>(h));
-            if (!half) break;
-            auto s = last->getSprite();
-            s->setAnchorPoint({0.f, 0.f});
-            s->setPosition({0.f, 0.f});
-            s->setScaleX(w / size.width);
-            s->setScaleY(h / size.height);
-            half->begin();
-            s->visit();
-            half->end();
-            last = half;
-        }
-        m_blur = last->getSprite();
-        m_blur->retain();
-        m_blur->stopAllActions();
-        m_blur->setOpacity(255);
-    }
-
-    // the blurred screen, clipped to the card and scaled to cover it
-    void backdrop(float cardR) {
-        if (!m_blur) return;
-        auto size = m_blur->getContentSize();
-        float s = m_root->getScale();
-        auto win = CCDirector::get()->getWinSize();
-        if (size.width < 2 || size.height < 2 || s <= 0.f) return;
-
-        auto stencil = drawNode();
-        roundRect(stencil, {0, 0, W, H}, cardR, ccc4f(1.f, 1.f, 1.f, 1.f));
-        auto clip = CCClippingNode::create(stencil);
-        clip->setAlphaThreshold(.05f);
-        m_root->addChild(clip, 1);
-
-        m_blur->stopAllActions();
-        m_blur->setAnchorPoint({.5f, .5f});
-        m_blur->setPosition({W / 2, H / 2});
-        m_blur->setScale(std::max((win.width / s) / size.width, (win.height / s) / size.height) * 1.02f);
-        m_blur->setOpacity(m_blurShown ? 255 : 0);
-        if (!m_blurShown) {
-            m_blur->runAction(CCFadeIn::create(.2f));
-            m_blurShown = true;
-        }
-        clip->addChild(m_blur);
-    }
-
-    // the liquid glass card: a blurred picture, a tint that keeps words readable, and a lit rim
+    // The GPU surface is made once and reused across rebuilds, so changing a page or a setting
+    // does not grab the scene again. Turning the setting off releases it. Turning it on again
+    // makes a fresh capture.
     void glassCard(float cardR) {
-        roundRect(m_back, {0, 0, W, H}, cardR, ccc4f(.05f, .045f, .07f, .6f)); // a floor, if the picture fails
-        backdrop(cardR);
+        if (!m_glass && !m_glassTried) {
+            m_glassTried = true;
+            m_glass = aa::GlassCard::create(this, W, H, cardR);
+            if (m_glass) m_glass->retain();
+        }
+        if (m_glass && m_glass->ready()) {
+            m_glass->setPosition({W / 2, H / 2});
+            m_root->addChild(m_glass, 1);
+            return;
+        }
+        // The shader or the capture failed. Keep a translucent flat card in the same shape, so the
+        // panel stays readable instead of showing an invisible hole.
+        roundRect(m_veil, {0, 0, W, H}, cardR, ccc4f(.05f, .045f, .075f, .68f), 1.f, hairline(.30f));
+        topRim(m_veil, W, H, cardR, .38f);
+    }
 
-        roundRect(m_veil, {0, 0, W, H}, cardR, ccc4f(.03f, .028f, .045f, .52f));
-        for (int i = 0; i < 6; ++i) { // light from above, in soft steps so no band edge shows
-            float h = H * .54f * (1.f - i / 6.f);
-            roundRect(m_veil, {1, H - 1 - h, W - 2, h}, {cardR - 1, cardR - 1, 0, 0}, hairline(.010f));
+    void releaseGlass() {
+        if (!m_glass) return;
+        m_glass->removeFromParentAndCleanup(true);
+        m_glass->release();
+        m_glass = nullptr;
+        m_glassTried = false;
+    }
+
+    // One place for the spring result, so a rebuild never applies a different shape for a frame.
+    // Classic never springs: its card stays exactly where and how it always was.
+    void applyCardSpring() {
+        if (!m_root) return;
+        if (!g_glass) {
+            m_root->setScale(m_baseScale);
+            m_root->setPosition({W / 2, H / 2});
+            return;
         }
-        for (int i = 0; i < 6; ++i) { // and a little weight at the bottom
-            float h = H * .30f * (1.f - i / 6.f);
-            roundRect(m_veil, {1, 1, W - 2, h}, {0, 0, cardR - 1, cardR - 1}, ccc4f(0, 0, 0, .03f));
+        float sx = m_spring, sy = m_spring;
+        if (m_spring < 1.f) { // press: a little wider, a little shorter
+            float squash = 1.f - m_spring;
+            sx = 1.f + .45f * squash;
+            sy = 1.f - .75f * squash;
         }
-        roundRect(m_veil, {0, 0, W, H}, cardR, {0, 0, 0, 0}, 1, hairline(.30f));
-        topRim(m_veil, W, H, cardR, .45f);
-        CCPoint streak[4] = {{30, 0}, {162, H}, {210, H}, {78, 0}};
-        m_veil->drawPolygon(streak, 4, hairline(.035f), 0, hairline(.035f));
-        CCPoint thin[4] = {{120, 0}, {252, H}, {268, H}, {136, 0}};
-        m_veil->drawPolygon(thin, 4, hairline(.018f), 0, hairline(.018f));
+        m_root->setScale(m_baseScale * sx, m_baseScale * sy);
+        m_root->setPosition({W / 2, H / 2 + (m_spring - 1.f) * 40.f});
     }
 
     // ---- the panel ----
@@ -529,7 +496,8 @@ protected:
         m_tutShade = nullptr;
         m_cpsLabel = nullptr;
         auto win = CCDirector::get()->getWinSize();
-        m_root->setScale(std::min({num("ui-panel-size") / 100.f, (win.width - 8) / W, (win.height - 8) / H}));
+        m_baseScale = std::min({num("ui-panel-size") / 100.f, (win.width - 8) / W, (win.height - 8) / H});
+        applyCardSpring();
 
         m_back = drawNode();
         m_root->addChild(m_back, 0);
@@ -553,6 +521,7 @@ protected:
             glassCard(cardR);
         }
         else {
+            releaseGlass();
             for (int i = 4; i >= 1; --i) {
                 float g = i * 3.5f;
                 roundRect(m_back, {-g, -g - 3, W + 2 * g, H + 2 * g}, 14 + g, ccc4f(0, 0, 0, .05f + (4 - i) * .018f));
@@ -936,12 +905,29 @@ protected:
     void update(float dt) override {
         if (m_themeCheck <= 0.f) { // a theme picked in the settings window shows up right away
             m_themeCheck = .1f;
-            if (loadTheme()) { // fade the picture in once, then keep it clear on later redraws
-                m_blurShown = false;
-                m_dirty = true;
+            if (loadTheme()) {
+                m_glassTried = false;
+                if (g_glass) m_springV -= .5f;
+                m_dirty = true; // rebuild; build() takes a fresh capture when glass comes on
             }
         }
         m_themeCheck -= dt;
+
+        // Glass only: the cursor lifts the card a little, and a tap squashes it. This is real time
+        // integration, not a fixed action, so two fast taps add up. Hover exists on desktop only;
+        // on a phone the spring simply rests at 1.
+        if (g_glass) {
+            float step = std::min(std::max(dt, 0.f), .05f);
+#ifdef GEODE_IS_DESKTOP
+            if (m_root) {
+                CCPoint local = m_root->convertToNodeSpace(geode::getMousePos());
+                m_hoverTarget = local.x >= 0.f && local.x <= W && local.y >= 0.f && local.y <= H ? 1.012f : 1.f;
+            }
+#endif
+            m_springV += ((m_hoverTarget - m_spring) * 260.f - m_springV * 26.f) * step;
+            m_spring = std::clamp(m_spring + m_springV * step, .90f, 1.06f);
+            applyCardSpring();
+        }
         if (m_tut >= 0) tutorialFrame(dt);
         m_clock += dt;
         if (!m_dirty && m_tab == 0 && m_clock >= .1f) {

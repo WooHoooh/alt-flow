@@ -1,3 +1,9 @@
+# v2.2.0
+- New **Liquid Glass UI** setting under Panel, off by default. Turn it on to make the panel a real glass lens: the paused game behind it is captured once, blurred on the GPU and bent at the rounded edge, with a lit rim and a soft reflection. It changes right away, even with the panel open, and the setting is remembered.
+- The glass is drawn by a shader, so it follows the card at any screen size and aspect ratio. If a device cannot run the shader, the panel falls back to a flat see-through card instead of disappearing.
+- In glass mode, the card has spring physics: a button tap gives it a small squash, and on desktop the cursor lifts it slightly. Classic does not move.
+- The old Theme setting is replaced by Liquid Glass UI.
+
 # v2.1.0
 - New Theme setting under Panel: **glass** (default) blurs the game behind the panel, so the card is real see-through glass with a lit top edge, soft reflections and thin white rows. The picture fades in when the panel opens. **classic** is the flat dark card from before.
 - The theme changes right away, even with the panel open, and is remembered after a restart.
