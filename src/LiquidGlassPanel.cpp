@@ -39,8 +39,10 @@ namespace {
 constexpr float kBlurRadius = 8.f;
 constexpr int kBlurRounds = 2;
 
-GLuint g_lensProgram = 0;
-GLuint g_blurProgram = 0;
+CCGLProgram* g_lensProgram = nullptr;
+CCGLProgram* g_blurProgram = nullptr;
+GLint g_blurTexture = -1;
+GLint g_blurStep = -1;
 
 struct LensUniforms {
     GLint mvp = -1;
@@ -199,47 +201,30 @@ char const* const kLensFragment =
     "  gl_FragColor = vec4(col, alpha);\n"
     "}\n";
 
-GLuint compileShader(GLenum type, char const* source, char const* label) {
-    GLuint shader = glCreateShader(type);
-    glShaderSource(shader, 1, &source, nullptr);
-    glCompileShader(shader);
-    GLint ok = 0;
-    glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
-    if (!ok) {
-        char message[2048] = {};
-        glGetShaderInfoLog(shader, sizeof(message) - 1, nullptr, message);
-        geode::log::error("Liquid Glass: {} shader failed: {}", label, message);
-        glDeleteShader(shader);
-        return 0;
+// Cocos owns the shader compilation path. On Windows the raw GL 2.0 shader entry points are
+// not exported to mods, while CCGLProgram goes through the game's own loader. The shader source
+// is still exactly the Afterflow source; only the wrapper differs.
+CCGLProgram* buildProgram(char const* vertex, char const* fragment, char const* label) {
+    auto* program = new CCGLProgram();
+    if (!program->initWithVertexShaderByteArray(vertex, fragment)) {
+        geode::log::error("Liquid Glass: {} shader failed: {} {}",
+                          label,
+                          program->vertexShaderLog() ? program->vertexShaderLog() : "",
+                          program->fragmentShaderLog() ? program->fragmentShaderLog() : "");
+        program->release();
+        return nullptr;
     }
-    return shader;
-}
-
-GLuint buildProgram(char const* vertex, char const* fragment, char const* label) {
-    GLuint vs = compileShader(GL_VERTEX_SHADER, vertex, label);
-    GLuint fs = compileShader(GL_FRAGMENT_SHADER, fragment, label);
-    if (!vs || !fs) {
-        if (vs) glDeleteShader(vs);
-        if (fs) glDeleteShader(fs);
-        return 0;
+    program->addAttribute(kCCAttributeNamePosition, kCCVertexAttrib_Position);
+    program->addAttribute(kCCAttributeNameTexCoord, kCCVertexAttrib_TexCoords);
+    if (!program->link()) {
+        geode::log::error("Liquid Glass: {} program failed to link: {} {}",
+                          label,
+                          program->vertexShaderLog() ? program->vertexShaderLog() : "",
+                          program->fragmentShaderLog() ? program->fragmentShaderLog() : "");
+        program->release();
+        return nullptr;
     }
-    GLuint program = glCreateProgram();
-    glAttachShader(program, vs);
-    glAttachShader(program, fs);
-    glBindAttribLocation(program, kCCVertexAttrib_Position, "a_position");
-    glBindAttribLocation(program, kCCVertexAttrib_TexCoords, "a_texCoord");
-    glLinkProgram(program);
-    glDeleteShader(vs);
-    glDeleteShader(fs);
-    GLint ok = 0;
-    glGetProgramiv(program, GL_LINK_STATUS, &ok);
-    if (!ok) {
-        char message[2048] = {};
-        glGetProgramInfoLog(program, sizeof(message) - 1, nullptr, message);
-        geode::log::error("Liquid Glass: {} program failed to link: {}", label, message);
-        glDeleteProgram(program);
-        return 0;
-    }
+    program->updateUniforms();
     return program;
 }
 
@@ -251,42 +236,44 @@ bool ensurePrograms() {
         return false;
     }
     if (g_blurProgram) {
-        glDeleteProgram(g_blurProgram);
-        g_blurProgram = 0;
+        g_blurProgram->release();
+        g_blurProgram = nullptr;
     }
     if (g_lensProgram) {
-        glDeleteProgram(g_lensProgram);
-        g_lensProgram = 0;
+        g_lensProgram->release();
+        g_lensProgram = nullptr;
     }
     g_blurProgram = buildProgram(kBlurVertex, kBlurFragment, "blur");
     g_lensProgram = buildProgram(kLensVertex, kLensFragment, "lens");
     if (!g_blurProgram || !g_lensProgram) {
         if (g_blurProgram) {
-            glDeleteProgram(g_blurProgram);
-            g_blurProgram = 0;
+            g_blurProgram->release();
+            g_blurProgram = nullptr;
         }
         if (g_lensProgram) {
-            glDeleteProgram(g_lensProgram);
-            g_lensProgram = 0;
+            g_lensProgram->release();
+            g_lensProgram = nullptr;
         }
         g_programsFailed = true;
         g_lastProgramFailure = std::chrono::steady_clock::now();
         geode::log::warn("Liquid Glass: shaders failed to build, keeping the flat fallback");
         return false;
     }
-    g_lens.mvp = glGetUniformLocation(g_lensProgram, "u_mvp");
-    g_lens.texture = glGetUniformLocation(g_lensProgram, "u_texture");
-    g_lens.pixel = glGetUniformLocation(g_lensProgram, "u_pixel");
-    g_lens.uvPerLocal = glGetUniformLocation(g_lensProgram, "u_uvPerLocal");
-    g_lens.adapt = glGetUniformLocation(g_lensProgram, "u_adapt");
-    g_lens.light = glGetUniformLocation(g_lensProgram, "u_light");
-    g_lens.floorColor = glGetUniformLocation(g_lensProgram, "u_floorColor");
-    g_lens.origin = glGetUniformLocation(g_lensProgram, "u_origin");
-    g_lens.size = glGetUniformLocation(g_lensProgram, "u_size");
-    g_lens.radius = glGetUniformLocation(g_lensProgram, "u_radius");
-    g_lens.tint = glGetUniformLocation(g_lensProgram, "u_tint");
-    g_lens.look = glGetUniformLocation(g_lensProgram, "u_look");
-    g_lens.floor = glGetUniformLocation(g_lensProgram, "u_floor");
+    g_lens.mvp = g_lensProgram->getUniformLocationForName("u_mvp");
+    g_lens.texture = g_lensProgram->getUniformLocationForName("u_texture");
+    g_lens.pixel = g_lensProgram->getUniformLocationForName("u_pixel");
+    g_lens.uvPerLocal = g_lensProgram->getUniformLocationForName("u_uvPerLocal");
+    g_lens.adapt = g_lensProgram->getUniformLocationForName("u_adapt");
+    g_lens.light = g_lensProgram->getUniformLocationForName("u_light");
+    g_lens.floorColor = g_lensProgram->getUniformLocationForName("u_floorColor");
+    g_lens.origin = g_lensProgram->getUniformLocationForName("u_origin");
+    g_lens.size = g_lensProgram->getUniformLocationForName("u_size");
+    g_lens.radius = g_lensProgram->getUniformLocationForName("u_radius");
+    g_lens.tint = g_lensProgram->getUniformLocationForName("u_tint");
+    g_lens.look = g_lensProgram->getUniformLocationForName("u_look");
+    g_lens.floor = g_lensProgram->getUniformLocationForName("u_floor");
+    g_blurTexture = g_blurProgram->getUniformLocationForName("u_texture");
+    g_blurStep = g_blurProgram->getUniformLocationForName("u_blurStep");
     return true;
 }
 
@@ -340,9 +327,9 @@ CCRenderTexture* blurPass(CCTexture2D* source, float width, float height, float 
     float step = std::max(0.5f, (kBlurRadius / 6.f) * texelsPerPoint);
 
     target->begin();
-    ccGLUseProgram(g_blurProgram);
-    glUniform1i(glGetUniformLocation(g_blurProgram, "u_texture"), 0);
-    glUniform2f(glGetUniformLocation(g_blurProgram, "u_blurStep"),
+    g_blurProgram->use();
+    g_blurProgram->setUniformLocationWith1i(g_blurTexture, 0);
+    g_blurProgram->setUniformLocationWith2f(g_blurStep,
                 dirX * step / std::max(1.f, static_cast<float>(texture->getPixelsWide())),
                 dirY * step / std::max(1.f, static_cast<float>(texture->getPixelsHigh())));
     ccGLBindTexture2D(source->getName());
@@ -428,7 +415,7 @@ void buildAndCapture() {
 namespace glass {
 
 bool programsReady() {
-    return g_lensProgram != 0 && g_blurProgram != 0;
+    return g_lensProgram != nullptr && g_blurProgram != nullptr;
 }
 
 bool hasBackdrop() {
@@ -502,13 +489,15 @@ void endSession() {
 
 void invalidate() {
     if (g_lensProgram) {
-        glDeleteProgram(g_lensProgram);
-        g_lensProgram = 0;
+        g_lensProgram->release();
+        g_lensProgram = nullptr;
     }
     if (g_blurProgram) {
-        glDeleteProgram(g_blurProgram);
-        g_blurProgram = 0;
+        g_blurProgram->release();
+        g_blurProgram = nullptr;
     }
+    g_blurTexture = -1;
+    g_blurStep = -1;
     freeBackdrop();
     g_programsFailed = false;
     g_programsRequested = false;
@@ -707,31 +696,30 @@ void LiquidGlassPanel::draw() {
         m_flat = false;
     }
 
-    GLuint const program = g_lensProgram;
-    ccGLUseProgram(program);
+    g_lensProgram->use();
     kmMat4 projection;
     kmMat4 modelView;
     kmMat4 mvp;
     kmGLGetMatrix(KM_GL_PROJECTION, &projection);
     kmGLGetMatrix(KM_GL_MODELVIEW, &modelView);
     kmMat4Multiply(&mvp, &projection, &modelView);
-    glUniformMatrix4fv(g_lens.mvp, 1, GL_FALSE, mvp.mat);
-    glUniform1i(g_lens.texture, 0);
+    g_lensProgram->setUniformLocationWithMatrix4fv(g_lens.mvp, mvp.mat, 1);
+    g_lensProgram->setUniformLocationWith1i(g_lens.texture, 0);
 
     auto transform = nodeToWorldTransform();
     float worldScale = std::sqrt(transform.a * transform.a + transform.b * transform.b);
     // The content scale is the retired-safe way to get pixels per point on every platform;
     // the Windows game does not export the per-view scale accessor.
     float pixel = worldScale * std::max(1.f, CCDirector::get()->getContentScaleFactor());
-    glUniform1f(g_lens.pixel, std::max(pixel, 0.1f));
+    g_lensProgram->setUniformLocationWith1f(g_lens.pixel, std::max(pixel, 0.1f));
 
     CCSize win = CCDirector::get()->getWinSize();
-    glUniform2f(g_lens.uvPerLocal,
+    g_lensProgram->setUniformLocationWith2f(g_lens.uvPerLocal,
                 worldScale / std::max(1.f, win.width), worldScale / std::max(1.f, win.height));
     // A dark panel dims the bright parts of the backdrop so light text stays readable.
-    glUniform1f(g_lens.adapt, 1.f);
-    glUniform1f(g_lens.light, g_light);
-    glUniform3f(g_lens.floorColor,
+    g_lensProgram->setUniformLocationWith1f(g_lens.adapt, 1.f);
+    g_lensProgram->setUniformLocationWith1f(g_lens.light, g_light);
+    g_lensProgram->setUniformLocationWith3f(g_lens.floorColor,
                 g_surfaceColor.r / 255.f, g_surfaceColor.g / 255.f, g_surfaceColor.b / 255.f);
 
     ccGLBindTexture2D(g_backdropTexture->getName());
@@ -779,12 +767,12 @@ void LiquidGlassPanel::draw() {
             radius = std::min(radius, std::min(w, h) * .5f);
         }
 
-        glUniform2f(g_lens.origin, x, y);
-        glUniform2f(g_lens.size, w, h);
-        glUniform1f(g_lens.radius, radius);
-        glUniform4f(g_lens.tint, shape.fill.r, shape.fill.g, shape.fill.b, shape.fill.a);
-        glUniform1f(g_lens.floor, std::clamp(shape.floor, 0.f, 1.f));
-        glUniform2f(g_lens.look, rim, lift);
+        g_lensProgram->setUniformLocationWith2f(g_lens.origin, x, y);
+        g_lensProgram->setUniformLocationWith2f(g_lens.size, w, h);
+        g_lensProgram->setUniformLocationWith1f(g_lens.radius, radius);
+        g_lensProgram->setUniformLocationWith4f(g_lens.tint, shape.fill.r, shape.fill.g, shape.fill.b, shape.fill.a);
+        g_lensProgram->setUniformLocationWith1f(g_lens.floor, std::clamp(shape.floor, 0.f, 1.f));
+        g_lensProgram->setUniformLocationWith2f(g_lens.look, rim, lift);
         GLfloat const quad[8] = {x, y, x + w, y, x, y + h, x + w, y + h};
         glVertexAttribPointer(kCCVertexAttrib_Position, 2, GL_FLOAT, GL_FALSE, 0, quad);
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
