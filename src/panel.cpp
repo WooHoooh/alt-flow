@@ -1,10 +1,10 @@
 // Alt Flow control panel: a card in the violet of the logo, drawn with plain cocos nodes inside a
 // Geode popup, so it works the same with a mouse or a finger. Opened from the pause menu (or F5 on
-// PC). Two themes: classic (flat and solid) and glass, a GPU liquid-glass card that bends and
-// blurs the paused game behind it. GD's own fonts, nothing borrowed from another mod.
+// PC). Two themes: classic (flat and solid) and glass, where every surface is a GPU liquid-glass
+// lens over one blurred capture of the paused game. GD's own fonts, nothing borrowed from another mod.
 
 #include "shared.hpp"
-#include "glass_card.hpp"
+#include "LiquidGlassPanel.hpp"
 
 #include <Geode/Geode.hpp>
 #include <Geode/ui/GeodeUI.hpp>
@@ -67,7 +67,7 @@ bool g_glass = false;
 
 // true when the setting changed, so an open panel can redraw itself and take a fresh capture
 bool loadTheme() {
-    bool on = Mod::get()->getSettingValue<bool>("ui-glass");
+    bool on = Mod::get()->getSettingValue<std::string>("theme") == "glass";
     bool changed = on != g_glass;
     g_glass = on;
     return changed;
@@ -151,27 +151,29 @@ void roundRect(CCDrawNode* d, CCRect r, float rad, ccColor4F fill, float border 
     roundRect(d, r, {rad, rad, rad, rad}, fill, border, edge);
 }
 
-// a bright rim along the top edge of a rounded card, kept inside it
-void topRim(CCDrawNode* d, float w, float h, float corner, float alpha) {
-    constexpr float lineW = 1.2f;
-    float rad = corner - lineW / 2, cy = h - corner;
-    CCPoint pts[18];
-    int n = 0;
-    for (int i = 0; i <= 8; ++i) { // right corner, from the side up to the top
-        float a = (i / 8.f) * 1.5707963f;
-        pts[n++] = CCPoint{w - corner + std::cos(a) * rad, cy + std::sin(a) * rad};
+// One translucent surface. Glass sends it through the lens shader; classic draws the same
+// rounded polygon as before. Solid fills (an accent pill, a switch that is on) stay flat.
+void surface(CCDrawNode* d, CCRect r, float rad, ccColor4F fill, float border = 0.f,
+             ccColor4F edge = {0, 0, 0, 0}, float floor = -1.f) {
+    if (g_glass && fill.a > .001f && fill.a < .95f) {
+        if (auto* glass = aa::LiquidGlassPanel::attach(d)) {
+            // Every surface carries a little of the panel accent, so glass reads as one material.
+            auto accent = cAccentSoft();
+            ccColor4F tint = fill;
+            tint.r += (accent.r / 255.f - tint.r) * .18f;
+            tint.g += (accent.g / 255.f - tint.g) * .18f;
+            tint.b += (accent.b / 255.f - tint.b) * .18f;
+            glass->add(r, rad, tint, border > 0.f ? edge : ccColor4F{0, 0, 0, 0}, floor);
+            return;
+        }
     }
-    for (int i = 0; i <= 8; ++i) { // top edge, then the left corner back down
-        float a = 1.5707963f + (i / 8.f) * 1.5707963f;
-        pts[n++] = CCPoint{corner + std::cos(a) * rad, cy + std::sin(a) * rad};
-    }
-    for (int i = 1; i < n; ++i) d->drawSegment(pts[i - 1], pts[i], lineW, hairline(alpha));
+    roundRect(d, r, rad, fill, border, edge);
 }
 
 // an on/off switch: a pill with a knob
 void drawSwitch(CCDrawNode* d, CCRect track, bool on) {
     float h = track.size.height;
-    roundRect(d, track, h / 2, on ? c4(cAccent()) : surfaceInset());
+    surface(d, track, h / 2, on ? c4(cAccent()) : surfaceInset());
     CCPoint knob{on ? track.getMaxX() - h / 2 : track.getMinX() + h / 2, track.getMidY()};
     d->drawCircle(knob, h / 2 - 2.5f, on ? ccc4f(1.f, 1.f, 1.f, 1.f) : c4(cMute()), 0, {0, 0, 0, 0}, 16);
 }
@@ -294,18 +296,18 @@ public:
 
     ~AAPanel() override {
         if (s_open == this) s_open = nullptr;
-        CC_SAFE_RELEASE(m_glass);
+        if (m_glassSession) aa::glass::endSession();
     }
 
 protected:
     CCNode* m_anim = nullptr; // only for the opening motion
     CCNode* m_root = nullptr;
     CCNode* m_logo = nullptr; // the mod's own icon, from the packaged logo.png
-    CCDrawNode* m_back = nullptr;  // shadows and the card base, under the glass
-    CCDrawNode* m_veil = nullptr;  // flat see-through fallback if the GPU glass cannot start
+    CCDrawNode* m_back = nullptr;  // shadows and the card surface
     CCDrawNode* m_draw = nullptr;  // everything on the card
-    aa::GlassCard* m_glass = nullptr; // the GPU glass surface, kept across rebuilds while it is on
-    bool m_glassTried = false;     // don't compile and capture again on every rebuild after a failure
+    bool m_glassSession = false;   // the shared backdrop belongs to this open panel
+    float m_glassRetry = 0.f;      // asks for the capture again while it is missing
+    CCSize m_builtFor{0.f, 0.f};   // window size the panel was laid out for
     CCMenu* m_menu = nullptr;
     int m_tab = 0;
     float m_pillFrom = -1.f;
@@ -327,7 +329,7 @@ protected:
     CCRect m_spotGoal{W / 2, H / 2, 0, 0};
     CCDrawNode* m_tutShade = nullptr;
 
-    bool init() {
+    bool init() override {
         if (!Popup::init(W, H)) return false;
         s_open = this;
         m_bgSprite->setVisible(false);
@@ -345,6 +347,9 @@ protected:
         m_anim->setScale(.94f);
         m_anim->runAction(CCEaseExponentialOut::create(CCScaleTo::create(.22f, 1.f)));
         if (!mod()->getSavedValue<bool>("tutorial-done", false) || flag("replay-tutorial")) startTutorial();
+        // A new open may follow a lost GL context (the game was in the background), so drop the
+        // old program handles and the old capture. Shaders compile again on a main-thread tick.
+        aa::glass::invalidate();
         build();
         this->scheduleUpdate();
         return true;
@@ -377,8 +382,11 @@ protected:
         auto d = drawNode();
         face->addChild(d);
         draw(d, face);
-        auto item = CCMenuItemExt::createSpriteExtra(face, [this, action](auto) {
-            if (g_glass) m_springV -= .8f; // a gentle squash, sprung back in update()
+        auto item = CCMenuItemExt::createSpriteExtra(face, [this, action, r](auto) {
+            if (g_glass) {
+                m_springV -= .8f; // a gentle squash, sprung back in update()
+                aa::glass::pointer(m_root->convertToWorldSpace({r.getMidX(), r.getMidY()}), true);
+            }
             action();
             m_dirty = true; // redraw next frame, never from inside the tap
         });
@@ -392,18 +400,18 @@ protected:
     void ghostButton(CCRect r, char const* name, std::function<void()> action) {
         button(r, [this, name](CCDrawNode* d, CCNode* face) {
             auto sz = face->getContentSize();
-            roundRect(d, {0, 0, sz.width, sz.height}, sz.height / 2, surfaceCard());
+            surface(d, {0, 0, sz.width, sz.height}, sz.height / 2, surfaceCard());
             label(name, FontKind::Body, 10.5f, cAccentSoft(), sz / 2, {.5f, .5f}, face, sz.width - 14);
         }, action);
     }
 
     // name on the left, a - value + capsule on the right
     void stepperRow(CCRect r, Stepper const& s) {
-        roundRect(m_draw, r, 8, surfaceCard());
+        surface(m_draw, r, 8, surfaceCard());
         label(s.name, FontKind::Body, 11.f, cSub(), {r.getMinX() + 10, r.getMidY()}, {0.f, .5f}, nullptr, r.size.width - 112);
         int v = num(s.key);
         CCRect cap{r.getMaxX() - 94, r.getMinY() + 3, 88, r.size.height - 6};
-        roundRect(m_draw, cap, cap.size.height / 2, surfaceInset());
+        surface(m_draw, cap, cap.size.height / 2, surfaceInset());
         if (g_glass) { // a quiet bar that shows where the value sits, like a slider
             float fill = std::clamp((v - s.min) / static_cast<float>(std::max(1, s.max - s.min)), 0.f, 1.f);
             if (fill > 0.f) roundRect(m_draw, {cap.getMinX(), cap.getMinY(), cap.size.width * fill, cap.size.height}, cap.size.height / 2, c4(cAccent(), .38f));
@@ -428,7 +436,7 @@ protected:
     void switchRow(CCRect r, char const* name, bool on, std::function<void()> flip) {
         button(r, [this, name, on](CCDrawNode* d, CCNode* face) {
             auto sz = face->getContentSize();
-            roundRect(d, {0, 0, sz.width, sz.height}, 8, surfaceCard());
+            surface(d, {0, 0, sz.width, sz.height}, 8, surfaceCard());
             label(name, FontKind::Body, 11.f, cSub(), {10, sz.height / 2}, {0.f, .5f}, face, sz.width - 62);
             drawSwitch(d, {sz.width - 42, sz.height / 2 - 8, 32, 16}, on);
         }, flip, 1.02f);
@@ -437,36 +445,6 @@ protected:
     void switchRow(CCRect r, char const* name, char const* key) {
         bool on = flag(key);
         switchRow(r, name, on, [key, on] { mod()->setSettingValue<bool>(key, !on); });
-    }
-
-    // ---- glass ----
-
-    // The GPU surface is made once and reused across rebuilds, so changing a page or a setting
-    // does not grab the scene again. Turning the setting off releases it. Turning it on again
-    // makes a fresh capture.
-    void glassCard(float cardR) {
-        if (!m_glass && !m_glassTried) {
-            m_glassTried = true;
-            m_glass = aa::GlassCard::create(this, W, H, cardR);
-            if (m_glass) m_glass->retain();
-        }
-        if (m_glass && m_glass->ready()) {
-            m_glass->setPosition({W / 2, H / 2});
-            m_root->addChild(m_glass, 1);
-            return;
-        }
-        // The shader or the capture failed. Keep a translucent flat card in the same shape, so the
-        // panel stays readable instead of showing an invisible hole.
-        roundRect(m_veil, {0, 0, W, H}, cardR, ccc4f(.05f, .045f, .075f, .68f), 1.f, hairline(.30f));
-        topRim(m_veil, W, H, cardR, .38f);
-    }
-
-    void releaseGlass() {
-        if (!m_glass) return;
-        m_glass->removeFromParentAndCleanup(true);
-        m_glass->release();
-        m_glass = nullptr;
-        m_glassTried = false;
     }
 
     // One place for the spring result, so a rebuild never applies a different shape for a frame.
@@ -490,19 +468,37 @@ protected:
 
     // ---- the panel ----
 
+    // A capture must not freeze another popup (the settings window, for example) behind the
+    // glass. While one is open, keep the flat fallback and grab the backdrop once it closes.
+    bool anotherPopupOpen() const {
+        auto* scene = CCDirector::get()->getRunningScene();
+        if (!scene) return false;
+        std::function<bool(CCNode*)> find = [&](CCNode* node) -> bool {
+            auto* children = node->getChildren();
+            if (!children) return false;
+            for (unsigned i = 0; i < children->count(); ++i) {
+                auto* child = static_cast<CCNode*>(children->objectAtIndex(i));
+                if (!child || child == this || !child->isVisible()) continue;
+                if (typeinfo_cast<Popup*>(child)) return true;
+                if (find(child)) return true;
+            }
+            return false;
+        };
+        return find(scene);
+    }
+
     void build() {
         loadTheme();
         m_root->removeAllChildren();
         m_tutShade = nullptr;
         m_cpsLabel = nullptr;
         auto win = CCDirector::get()->getWinSize();
+        m_builtFor = win;
         m_baseScale = std::min({num("ui-panel-size") / 100.f, (win.width - 8) / W, (win.height - 8) / H});
         applyCardSpring();
 
         m_back = drawNode();
         m_root->addChild(m_back, 0);
-        m_veil = drawNode();
-        m_root->addChild(m_veil, 2);
         m_draw = drawNode();
         m_root->addChild(m_draw, 3);
         m_logo = geode::createModLogo(Mod::get()); // the icon, made fresh so the rebuild cannot leave it dangling
@@ -511,17 +507,29 @@ protected:
         m_menu->setPosition({0, 0});
         m_root->addChild(m_menu, 10);
 
-        // soft shadow, then the card: solid for classic, glass over a blurred picture for glass
+        // The card is the largest glass surface; classic keeps its solid card exactly as before.
+        // It goes on the content layer, above the shadows but below every dot and line, so the
+        // glass never paints over the panel's own foreground.
         float cardR = g_glass ? 22.f : 14.f;
         if (g_glass) {
             for (int i = 4; i >= 1; --i) {
                 float g = i * 5.f;
                 roundRect(m_back, {-g + 2, -g - 6, W + 2 * g - 4, H + 2 * g}, cardR + g, ccc4f(0, 0, 0, .03f + (4 - i) * .012f));
             }
-            glassCard(cardR);
+            aa::glass::setSurfaceColor(cCard());
+            surface(m_draw, {0, 0, W, H}, cardR, c4(cBg(), .80f), 1.f, c4(cAccent(), .30f), 0.f);
+            if (!m_glassSession) {
+                m_glassSession = true;
+                m_glassRetry = 0.f;
+                if (anotherPopupOpen()) aa::glass::endSession();
+                else aa::glass::beginSession(this);
+            }
         }
         else {
-            releaseGlass();
+            if (m_glassSession) {
+                m_glassSession = false;
+                aa::glass::endSession();
+            }
             for (int i = 4; i >= 1; --i) {
                 float g = i * 3.5f;
                 roundRect(m_back, {-g, -g - 3, W + 2 * g, H + 2 * g}, 14 + g, ccc4f(0, 0, 0, .05f + (4 - i) * .018f));
@@ -559,7 +567,7 @@ protected:
         bool on = flag("enabled");
         button(masterRect(), [this, on](CCDrawNode* d, CCNode* face) {
             auto sz = face->getContentSize();
-            roundRect(d, {0, 0, sz.width, sz.height}, sz.height / 2, on ? c4(cAccent()) : surfaceInset());
+            surface(d, {0, 0, sz.width, sz.height}, sz.height / 2, on ? c4(cAccent()) : surfaceInset());
             d->drawCircle({on ? sz.width - 13 : 13, sz.height / 2}, 8.5f, on ? ccc4f(1.f, 1.f, 1.f, 1.f) : c4(cMute()), 0, {0, 0, 0, 0}, 18);
             label(on ? "ON" : "OFF", FontKind::Display, 10.f, on ? ccc3(255, 255, 255) : cSub(),
                   {on ? 18.f : sz.width - 19, sz.height / 2}, {.5f, .5f}, face);
@@ -567,13 +575,15 @@ protected:
 
         button(helpRect(), [this](CCDrawNode* d, CCNode* face) {
             auto sz = face->getContentSize();
-            d->drawCircle({sz.width / 2, sz.height / 2}, sz.width / 2, surfaceInset(), 0, {0, 0, 0, 0}, 24);
+            if (g_glass) surface(d, {0, 0, sz.width, sz.height}, sz.width / 2, surfaceInset());
+            else d->drawCircle({sz.width / 2, sz.height / 2}, sz.width / 2, surfaceInset(), 0, {0, 0, 0, 0}, 24);
             label("?", FontKind::Display, 12.f, cSub(), sz / 2, {.5f, .5f}, face);
         }, [this] { startTutorial(); });
 
         button(closeRect(), [](CCDrawNode* d, CCNode* face) {
             auto sz = face->getContentSize();
-            d->drawCircle({sz.width / 2, sz.height / 2}, sz.width / 2, surfaceInset(), 0, {0, 0, 0, 0}, 24);
+            if (g_glass) surface(d, {0, 0, sz.width, sz.height}, sz.width / 2, surfaceInset());
+            else d->drawCircle({sz.width / 2, sz.height / 2}, sz.width / 2, surfaceInset(), 0, {0, 0, 0, 0}, 24);
             float cx = sz.width / 2, cy = sz.height / 2;
             d->drawSegment({cx - 3.6f, cy - 3.6f}, {cx + 3.6f, cy + 3.6f}, .9f, c4(cSub()));
             d->drawSegment({cx - 3.6f, cy + 3.6f}, {cx + 3.6f, cy - 3.6f}, .9f, c4(cSub()));
@@ -583,7 +593,7 @@ protected:
     // a segmented control: the violet pill slides to the page you pick
     void tabs() {
         CCRect r = tabsRect();
-        roundRect(m_draw, r, 9, surfaceCard());
+        surface(m_draw, r, 9, surfaceCard());
         float slot = tabSlot();
         float pillH = r.size.height - 6;
 
@@ -611,7 +621,7 @@ protected:
 
         // status
         CCRect card = statusCardRect();
-        roundRect(m_draw, card, 10, surfaceCard());
+        surface(m_draw, card, 10, surfaceCard());
         ccColor3B tone = !live.enabled ? cMute() : live.active ? cGood() : cAccentSoft();
         CCPoint dot{card.getMinX() + 16, card.getMaxY() - 16};
         if (live.active) m_draw->drawCircle(dot, 7.5f, c4(cGood(), .18f), 0, {0, 0, 0, 0}, 20);
@@ -638,7 +648,7 @@ protected:
 
         // activity
         CCRect feed = activityRect();
-        roundRect(m_draw, feed, 10, surfaceCard());
+        surface(m_draw, feed, 10, surfaceCard());
         label("Activity", FontKind::Display, 12.f, cText(), {feed.getMinX() + 14, feed.getMaxY() - 17});
         ghostButton({feed.getMaxX() - 56, feed.getMaxY() - 27, 46, 20}, "Clear", [] { aa::clearLog(); });
         m_draw->drawSegment({feed.getMinX() + 12, feed.getMaxY() - 34}, {feed.getMaxX() - 12, feed.getMaxY() - 34}, .5f, hairline(.08f));
@@ -708,8 +718,8 @@ protected:
             bool on = flag(key.c_str());
             button(tileRect(i), [this, i, on, c1, c2, gm](CCDrawNode* d, CCNode* face) {
                 auto sz = face->getContentSize();
-                roundRect(d, {0, 0, sz.width, sz.height}, 9, on ? c4(cAccent(), g_glass ? .26f : .16f) : surfaceCard(), 1.f,
-                          on ? c4(cAccent(), .9f) : edgeLine());
+                surface(d, {0, 0, sz.width, sz.height}, 9, on ? c4(cAccent(), g_glass ? .26f : .16f) : surfaceCard(), 1.f,
+                        on ? c4(cAccent(), .9f) : edgeLine());
                 auto type = static_cast<IconType>(i);
                 auto icon = SimplePlayer::create(1);
                 icon->updatePlayerFrame(gm->activeIconForType(type), type);
@@ -736,7 +746,7 @@ protected:
             bool on = !control && path == keys[i];
             button(pathTileRect(i), [this, i, on, angle](CCDrawNode* d, CCNode* face) {
                 auto sz = face->getContentSize();
-                roundRect(d, {0, 0, sz.width, sz.height}, 9, on ? c4(cAccent(), g_glass ? .26f : .16f) : surfaceCard(), 1.f, on ? c4(cAccent(), .9f) : edgeLine());
+                surface(d, {0, 0, sz.width, sz.height}, 9, on ? c4(cAccent(), g_glass ? .26f : .16f) : surfaceCard(), 1.f, on ? c4(cAccent(), .9f) : edgeLine());
                 drawTrail(d, {sz.width / 2, 35}, 60.f, i == 1 ? 1 : i == 2 ? -1 : 0, static_cast<float>(angle), on ? c4(cAccentSoft()) : c4(cSub()), 24.f);
                 label(names[i], FontKind::Body, 10.5f, on ? cText() : cSub(), {sz.width / 2, 9}, {.5f, .5f}, face);
             }, [i] {
@@ -842,11 +852,15 @@ protected:
         card->setPosition(origin + cs / 2);
         layer->addChild(card, 5);
 
+        auto glow = drawNode();
+        card->addChild(glow, -2);
+        roundRect(glow, grow({0, 0, cs.width, cs.height}, 3), 14, c4(cAccent(), g_glass ? .22f : .14f));
         auto d = drawNode();
-        card->addChild(d);
-        roundRect(d, grow({0, 0, cs.width, cs.height}, 3), 14, c4(cAccent(), g_glass ? .22f : .14f));
-        roundRect(d, {0, 0, cs.width, cs.height}, 11, g_glass ? ccc4f(.03f, .028f, .045f, .82f) : c4(cCard()), 1.25f, c4(cAccent(), .9f));
-        if (g_glass) roundRect(d, {1, cs.height - 14, cs.width - 2, 13}, {10, 10, 0, 0}, hairline(.055f)); // the same lit edge, in miniature
+        card->addChild(d, 0);
+        surface(d, {0, 0, cs.width, cs.height}, 11, g_glass ? ccc4f(.03f, .028f, .045f, .82f) : c4(cCard()), 1.25f, c4(cAccent(), .9f));
+        auto rim = drawNode();
+        card->addChild(rim, 1);
+        if (g_glass) roundRect(rim, {1, cs.height - 14, cs.width - 2, 13}, {10, 10, 0, 0}, hairline(.055f)); // the same lit edge, in miniature
         label(step.title, FontKind::Display, 13.f, cText(), {14, cs.height - 16}, {0.f, .5f}, card, cs.width - 28);
         label(isMobile() && step.mobileText ? step.mobileText : step.text, FontKind::Body, 10.5f, cSub(), {14, cs.height - 28}, {0.f, 1.f}, card,
               cs.width - 28);
@@ -866,7 +880,7 @@ protected:
         if (!last) {
             button({cs.width - 14 - 46 - 6 - 38, 6, 38, 20}, [this](CCDrawNode* bd, CCNode* face) {
                 auto sz = face->getContentSize();
-                roundRect(bd, {0, 0, sz.width, sz.height}, sz.height / 2, surfaceInset());
+                surface(bd, {0, 0, sz.width, sz.height}, sz.height / 2, surfaceInset());
                 label("Skip", FontKind::Body, 10.5f, cSub(), sz / 2, {.5f, .5f}, face);
             }, [this] { finishTutorial(); }, 1.08f, menu);
         }
@@ -906,10 +920,12 @@ protected:
         if (m_themeCheck <= 0.f) { // a theme picked in the settings window shows up right away
             m_themeCheck = .1f;
             if (loadTheme()) {
-                m_glassTried = false;
                 if (g_glass) m_springV -= .5f;
-                m_dirty = true; // rebuild; build() takes a fresh capture when glass comes on
+                m_dirty = true; // rebuild; build() starts or drops the glass session
             }
+            // A rotated phone or a resized desktop window gets the panel laid out again.
+            auto win = CCDirector::get()->getWinSize();
+            if (std::abs(win.width - m_builtFor.width) > 1.f || std::abs(win.height - m_builtFor.height) > 1.f) m_dirty = true;
         }
         m_themeCheck -= dt;
 
@@ -920,10 +936,26 @@ protected:
             float step = std::min(std::max(dt, 0.f), .05f);
 #ifdef GEODE_IS_DESKTOP
             if (m_root) {
-                CCPoint local = m_root->convertToNodeSpace(geode::cocos::getMousePos());
+                auto mouse = geode::cocos::getMousePos();
+                aa::glass::pointer(mouse);
+                CCPoint local = m_root->convertToNodeSpace(mouse);
                 m_hoverTarget = local.x >= 0.f && local.x <= W && local.y >= 0.f && local.y <= H ? 1.012f : 1.f;
             }
 #endif
+            aa::glass::step(dt);
+            m_glassRetry -= dt;
+            if (m_glassRetry <= 0.f) {
+                // The scene scan walks the pause layer, so do it twice a second, not every frame.
+                m_glassRetry = .5f;
+                if (!anotherPopupOpen()) {
+                    if (!m_glassSession) {
+                        m_glassSession = true;
+                        aa::glass::beginSession(this);
+                    }
+                    else if (aa::glass::stale()) aa::glass::beginSession(this);
+                    if (!aa::glass::ready()) aa::glass::request(this);
+                }
+            }
             m_springV += ((m_hoverTarget - m_spring) * 260.f - m_springV * 26.f) * step;
             m_spring = std::clamp(m_spring + m_springV * step, .90f, 1.06f);
             applyCardSpring();

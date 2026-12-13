@@ -215,6 +215,16 @@ void aa::toggleAssist() {
     Notification::create(on ? "Alt Flow on" : "Alt Flow off", NotificationIcon::Info, .8f)->show();
 }
 
+// v2.3.0 replaced the Liquid Glass UI switch with a Classic / Glass selector. Anyone who
+// had the old switch on keeps glass; everyone else starts on Classic.
+$on_mod(Loaded) {
+    auto* mod = Mod::get();
+    if (mod->getSavedValue<std::string>("theme", "").empty() &&
+        mod->getSavedValue<bool>("ui-glass", false)) {
+        mod->setSettingValue<std::string>("theme", "glass");
+    }
+}
+
 #ifdef GEODE_IS_DESKTOP
 // Desktop hotkeys. If a Geode release changes how keybind settings are listened to, the mod still builds
 // (just without the hotkeys) instead of failing; the panel still opens from the pause menu.

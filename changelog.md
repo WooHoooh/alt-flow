@@ -1,3 +1,10 @@
+# v2.3.0
+- New **Theme** selector under Panel: **Classic** keeps the original flat panel, **Glass** turns every surface into real GPU Liquid Glass. The old Liquid Glass UI switch becomes this selector; if it was on, Glass stays on.
+- Glass now follows Afterflow's pipeline: one capture of the paused game, two rounds of horizontal and vertical 13-tap Gaussian blur, then a superellipse lens shader on the card, rows, buttons, tiles, tabs and the tutorial card. Each surface refracts the backdrop at its rim, has the graded edge light and a lit inner rim, and small controls frost the panel instead of the level.
+- The pointer steers the edge light, and glass controls lift under the cursor. A tap gives the card its spring squash. Classic does not move.
+- Shader compilation and the capture stay on a main-thread tick. If either fails, every surface falls back to a flat translucent shape and the panel stays readable.
+- The panel still captures the paused scene with its own UI hidden, so it never shows itself. Nothing is written to disk.
+
 # v2.2.0
 - New **Liquid Glass UI** setting under Panel, off by default. Turn it on to make the panel a real glass lens: the paused game behind it is captured once, blurred on the GPU and bent at the rounded edge, with a lit rim and a soft reflection. It changes right away, even with the panel open, and the setting is remembered.
 - The glass is drawn by a shader, so it follows the card at any screen size and aspect ratio. If a device cannot run the shader, the panel falls back to a flat see-through card instead of disappearing.

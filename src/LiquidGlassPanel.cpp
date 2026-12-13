@@ -1,0 +1,802 @@
+// GPU Liquid Glass, modelled on Afterflow's glass::Batch (community fork 38z8, PR #35).
+//
+// Pipeline:
+//   1. capture the scene with the panel hidden into a render texture,
+//   2. blur it with two rounds of horizontal + vertical separable Gaussian passes,
+//   3. draw every surface with the superellipse lens shader, which refracts the backdrop
+//      at the rim, tints it, adds the edge light and the rim highlight.
+//
+// Everything stays in GPU memory. Nothing is read back and nothing is written to disk.
+// The shaders are raw GL so a compile or link failure ends up in the Geode log with the
+// driver's message. Programs compile on a main-thread tick, never in a constructor or a
+// draw, and a flat surface is drawn until the backdrop is ready.
+
+#include "LiquidGlassPanel.hpp"
+
+#include <Geode/Geode.hpp>
+#include <Geode/cocos/CCDirector.h>
+#include <Geode/cocos/draw_nodes/CCDrawingPrimitives.h>
+#include <Geode/cocos/kazmath/include/kazmath/kazmath.h>
+#include <Geode/cocos/misc_nodes/CCRenderTexture.h>
+#include <Geode/cocos/platform/CCGL.h>
+#include <Geode/cocos/shaders/CCGLProgram.h>
+#include <Geode/cocos/shaders/CCShaderCache.h>
+#include <Geode/cocos/shaders/ccGLStateCache.h>
+#include <Geode/cocos/sprite_nodes/CCSprite.h>
+#include <Geode/cocos/textures/CCTexture2D.h>
+#if __has_include(<Geode/cocos/platform/CCEGLView.h>)
+#include <Geode/cocos/platform/CCEGLView.h>
+#define AA_GLASS_HAS_EGL_VIEW 1
+#else
+#define AA_GLASS_HAS_EGL_VIEW 0
+#endif
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+
+using namespace cocos2d;
+using namespace geode::prelude;
+
+namespace aa {
+namespace {
+
+// A 13-tap kernel (six mirrored pairs and the centre) over 8 points, twice. The taps are in
+// points, not physical pixels, so the frost looks the same on a 1x desktop and a 3x phone.
+constexpr float kBlurRadius = 8.f;
+constexpr int kBlurRounds = 2;
+
+GLuint g_lensProgram = 0;
+GLuint g_blurProgram = 0;
+
+struct LensUniforms {
+    GLint mvp = -1;
+    GLint texture = -1;
+    GLint pixel = -1;
+    GLint uvPerLocal = -1;
+    GLint adapt = -1;
+    GLint light = -1;
+    GLint floorColor = -1;
+    GLint origin = -1;
+    GLint size = -1;
+    GLint radius = -1;
+    GLint tint = -1;
+    GLint look = -1;
+    GLint floor = -1;
+} g_lens;
+bool g_programsFailed = false;
+bool g_programsRequested = false;
+std::chrono::steady_clock::time_point g_lastProgramFailure{};
+
+bool g_wantsCapture = false;
+bool g_captureQueued = false;
+CCNode* g_captureHost = nullptr;
+
+CCRenderTexture* g_backdrop = nullptr; // retained, blurred capture
+CCTexture2D* g_backdropTexture = nullptr;
+CCNode* g_captureScene = nullptr;
+CCSize g_captureSize{0.f, 0.f};
+unsigned int g_generation = 0;
+
+ccColor3B g_surfaceColor{27, 24, 41};
+
+CCPoint g_pointer{-1e6f, -1e6f};
+float g_lightX = 0.f;
+float g_lightY = 1.f;
+float g_light = 0.5f;
+
+CCPoint g_pressPoint{-1e6f, -1e6f};
+float g_press = 0.f;
+float g_pressVelocity = 0.f;
+float g_pressTarget = 0.f;
+
+char const* const kBlurVertex =
+    "attribute vec4 a_position;\n"
+    "attribute vec2 a_texCoord;\n"
+    "varying vec2 v_uv;\n"
+    "void main() { gl_Position = vec4(a_position.xy, 0.0, 1.0); v_uv = a_texCoord; }\n";
+
+// 13-tap separable Gaussian, sigma 3, normalised. Six mirrored pairs plus the centre.
+// u_blurStep is one tap step in UV units; six steps cover the wanted blur radius.
+char const* const kBlurFragment =
+    "#ifdef GL_ES\n"
+    "#ifdef GL_FRAGMENT_PRECISION_HIGH\n"
+    "precision highp float;\n"
+    "#else\n"
+    "precision mediump float;\n"
+    "#endif\n"
+    "#endif\n"
+    "varying vec2 v_uv;\n"
+    "uniform sampler2D u_texture;\n"
+    "uniform vec2 u_blurStep;\n"
+    "void main() {\n"
+    "  vec2 s = u_blurStep;\n"
+    "  vec3 c = texture2D(u_texture, v_uv).rgb * 0.13702;\n"
+    "  c += (texture2D(u_texture, v_uv + s * 1.0).rgb + texture2D(u_texture, v_uv - s * 1.0).rgb) * 0.12965;\n"
+    "  c += (texture2D(u_texture, v_uv + s * 2.0).rgb + texture2D(u_texture, v_uv - s * 2.0).rgb) * 0.10972;\n"
+    "  c += (texture2D(u_texture, v_uv + s * 3.0).rgb + texture2D(u_texture, v_uv - s * 3.0).rgb) * 0.08311;\n"
+    "  c += (texture2D(u_texture, v_uv + s * 4.0).rgb + texture2D(u_texture, v_uv - s * 4.0).rgb) * 0.05633;\n"
+    "  c += (texture2D(u_texture, v_uv + s * 5.0).rgb + texture2D(u_texture, v_uv - s * 5.0).rgb) * 0.03418;\n"
+    "  c += (texture2D(u_texture, v_uv + s * 6.0).rgb + texture2D(u_texture, v_uv - s * 6.0).rgb) * 0.01854;\n"
+    "  gl_FragColor = vec4(c, 1.0);\n"
+    "}\n";
+
+char const* const kLensVertex =
+    "attribute vec4 a_position;\n"
+    "uniform mat4 u_mvp;\n"
+    "uniform vec2 u_origin;\n"
+    "uniform vec2 u_size;\n"
+    "varying vec2 v_local;\n"
+    "varying vec2 v_screen;\n"
+    "varying vec2 v_center;\n"
+    "void main() {\n"
+    "  vec4 pos = u_mvp * vec4(a_position.xy, 0.0, 1.0);\n"
+    "  gl_Position = pos;\n"
+    "  v_local = a_position.xy - u_origin;\n"
+    "  v_screen = pos.xy / pos.w * 0.5 + 0.5;\n"
+    "  vec4 c = u_mvp * vec4(u_origin + u_size * 0.5, 0.0, 1.0);\n"
+    "  v_center = c.xy / c.w * 0.5 + 0.5;\n"
+    "}\n";
+
+// The lens. A rounded superellipse (n = 3), a normal from the SDF, exponential
+// refraction toward the rim, the backdrop zoom, a graded light at the edge, the accent
+// tint and the crisp inner rim. This is the Afterflow shader with its constants.
+char const* const kLensFragment =
+    "#ifdef GL_ES\n"
+    "#ifdef GL_FRAGMENT_PRECISION_HIGH\n"
+    "precision highp float;\n"
+    "#else\n"
+    "precision mediump float;\n"
+    "#endif\n"
+    "#endif\n"
+    "varying vec2 v_local;\n"
+    "varying vec2 v_screen;\n"
+    "varying vec2 v_center;\n"
+    "uniform sampler2D u_texture;\n"
+    "uniform vec2 u_size;\n"
+    "uniform float u_radius;\n"
+    "uniform float u_pixel;\n"
+    "uniform vec4 u_tint;\n"
+    "uniform vec2 u_look;\n"
+    "uniform vec2 u_uvPerLocal;\n"
+    "uniform float u_adapt;\n"
+    "uniform float u_light;\n"
+    "uniform vec3 u_floorColor;\n"
+    "uniform float u_floor;\n"
+    "const float POWER = 3.0;\n"
+    "const float A = 0.7; const float B = 2.3; const float C = 5.2; const float D = 6.9; const float FPOW = 1.0;\n"
+    "const float GLOW_WEIGHT = 0.3; const float GLOW_BIAS = 0.0; const float GLOW_EDGE0 = 0.06; const float GLOW_EDGE1 = 0.0;\n"
+    "float sdSuperellipse(vec2 p, float n, float r) {\n"
+    "  vec2 a = abs(p);\n"
+    "  float num = pow(a.x, n) + pow(a.y, n) - pow(r, n);\n"
+    "  float den = n * sqrt(pow(a.x, 2.0 * n - 2.0) + pow(a.y, 2.0 * n - 2.0)) + 0.00001;\n"
+    "  return num / den;\n"
+    "}\n"
+    "float sdShape(vec2 p) {\n"
+    "  vec2 q = abs(p) - (u_size * 0.5 - vec2(u_radius));\n"
+    "  if (q.x > 0.0 && q.y > 0.0) return sdSuperellipse(q, POWER, u_radius);\n"
+    "  return max(q.x, q.y) - u_radius;\n"
+    "}\n"
+    "float f(float x) { return 1.0 - B * pow(C * 2.718281828459045, -D * x - A); }\n"
+    "void main() {\n"
+    "  vec2 p = v_local - u_size * 0.5;\n"
+    "  float sd = sdShape(p);\n"
+    "  float alpha = clamp(0.5 - sd * u_pixel, 0.0, 1.0);\n"
+    "  if (alpha <= 0.0) discard;\n"
+    "  float halfMin = 0.5 * min(u_size.x, u_size.y);\n"
+    "  float dist = max(-sd, 0.0) / halfMin;\n"
+    "  float bend = pow(clamp(f(dist), 0.0, 1.0), FPOW);\n"
+    "  vec2 g = vec2(sdShape(p + vec2(0.5, 0.0)) - sdShape(p - vec2(0.5, 0.0)),\n"
+    "                sdShape(p + vec2(0.0, 0.5)) - sdShape(p - vec2(0.0, 0.5)));\n"
+    "  vec2 n = g / (length(g) + 0.0001);\n"
+    "  float push = min((1.0 - bend) * halfMin * 0.9, 16.0);\n"
+    "  float zoom = mix(0.88, 1.0, clamp((0.5 * max(u_size.x, u_size.y) - 20.0) / 80.0, 0.0, 1.0));\n"
+    "  vec2 uv = v_screen + (v_screen - v_center) * (zoom - 1.0) - n * push * u_uvPerLocal;\n"
+    "  uv = clamp(uv, vec2(0.001), vec2(0.999));\n"
+    "  vec3 col = texture2D(u_texture, uv).rgb;\n"
+    "  float lum = dot(col, vec3(0.299, 0.587, 0.114));\n"
+    "  col = u_adapt > 0.0 ? col * (1.0 - 0.62 * smoothstep(0.28, 0.95, lum))\n"
+    "                      : mix(col, vec3(1.0), 0.55 * (1.0 - smoothstep(0.05, 0.6, lum)));\n"
+    "  col = mix(col, u_floorColor, u_floor);\n"
+    "  float angle = atan(p.y / u_size.y, p.x / u_size.x);\n"
+    "  col *= sin(angle - u_light) * GLOW_WEIGHT * smoothstep(GLOW_EDGE0, GLOW_EDGE1, dist) + 1.0 + GLOW_BIAS;\n"
+    "  col = mix(col, u_tint.rgb, u_tint.a) + u_look.y + (1.0 - bend) * 0.22;\n"
+    "  float rim = clamp(1.0 - (-sd * u_pixel) / 1.6, 0.0, 1.0);\n"
+    "  col += rim * u_look.x * (0.2 + 0.8 * abs(sin(angle - u_light)));\n"
+    "  gl_FragColor = vec4(col, alpha);\n"
+    "}\n";
+
+GLuint compileShader(GLenum type, char const* source, char const* label) {
+    GLuint shader = glCreateShader(type);
+    glShaderSource(shader, 1, &source, nullptr);
+    glCompileShader(shader);
+    GLint ok = 0;
+    glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
+    if (!ok) {
+        char message[2048] = {};
+        glGetShaderInfoLog(shader, sizeof(message) - 1, nullptr, message);
+        geode::log::error("Liquid Glass: {} shader failed: {}", label, message);
+        glDeleteShader(shader);
+        return 0;
+    }
+    return shader;
+}
+
+GLuint buildProgram(char const* vertex, char const* fragment, char const* label) {
+    GLuint vs = compileShader(GL_VERTEX_SHADER, vertex, label);
+    GLuint fs = compileShader(GL_FRAGMENT_SHADER, fragment, label);
+    if (!vs || !fs) {
+        if (vs) glDeleteShader(vs);
+        if (fs) glDeleteShader(fs);
+        return 0;
+    }
+    GLuint program = glCreateProgram();
+    glAttachShader(program, vs);
+    glAttachShader(program, fs);
+    glBindAttribLocation(program, kCCVertexAttrib_Position, "a_position");
+    glBindAttribLocation(program, kCCVertexAttrib_TexCoords, "a_texCoord");
+    glLinkProgram(program);
+    glDeleteShader(vs);
+    glDeleteShader(fs);
+    GLint ok = 0;
+    glGetProgramiv(program, GL_LINK_STATUS, &ok);
+    if (!ok) {
+        char message[2048] = {};
+        glGetProgramInfoLog(program, sizeof(message) - 1, nullptr, message);
+        geode::log::error("Liquid Glass: {} program failed to link: {}", label, message);
+        glDeleteProgram(program);
+        return 0;
+    }
+    return program;
+}
+
+bool ensurePrograms() {
+    if (g_lensProgram && g_blurProgram) {
+        return true;
+    }
+    if (g_programsFailed) {
+        return false;
+    }
+    if (g_blurProgram) {
+        glDeleteProgram(g_blurProgram);
+        g_blurProgram = 0;
+    }
+    if (g_lensProgram) {
+        glDeleteProgram(g_lensProgram);
+        g_lensProgram = 0;
+    }
+    g_blurProgram = buildProgram(kBlurVertex, kBlurFragment, "blur");
+    g_lensProgram = buildProgram(kLensVertex, kLensFragment, "lens");
+    if (!g_blurProgram || !g_lensProgram) {
+        if (g_blurProgram) {
+            glDeleteProgram(g_blurProgram);
+            g_blurProgram = 0;
+        }
+        if (g_lensProgram) {
+            glDeleteProgram(g_lensProgram);
+            g_lensProgram = 0;
+        }
+        g_programsFailed = true;
+        g_lastProgramFailure = std::chrono::steady_clock::now();
+        geode::log::warn("Liquid Glass: shaders failed to build, keeping the flat fallback");
+        return false;
+    }
+    g_lens.mvp = glGetUniformLocation(g_lensProgram, "u_mvp");
+    g_lens.texture = glGetUniformLocation(g_lensProgram, "u_texture");
+    g_lens.pixel = glGetUniformLocation(g_lensProgram, "u_pixel");
+    g_lens.uvPerLocal = glGetUniformLocation(g_lensProgram, "u_uvPerLocal");
+    g_lens.adapt = glGetUniformLocation(g_lensProgram, "u_adapt");
+    g_lens.light = glGetUniformLocation(g_lensProgram, "u_light");
+    g_lens.floorColor = glGetUniformLocation(g_lensProgram, "u_floorColor");
+    g_lens.origin = glGetUniformLocation(g_lensProgram, "u_origin");
+    g_lens.size = glGetUniformLocation(g_lensProgram, "u_size");
+    g_lens.radius = glGetUniformLocation(g_lensProgram, "u_radius");
+    g_lens.tint = glGetUniformLocation(g_lensProgram, "u_tint");
+    g_lens.look = glGetUniformLocation(g_lensProgram, "u_look");
+    g_lens.floor = glGetUniformLocation(g_lensProgram, "u_floor");
+    return true;
+}
+
+void keepBackdrop(CCRenderTexture* texture) {
+    if (texture != g_backdrop) {
+        ccGLBindTexture2D(0);
+        if (texture) {
+            texture->retain();
+        }
+        if (g_backdrop) {
+            g_backdrop->release();
+        }
+        g_backdrop = texture;
+        g_backdropTexture = texture ? texture->getSprite()->getTexture() : nullptr;
+    }
+    ++g_generation;
+}
+
+void freeBackdrop() {
+    ccGLBindTexture2D(0);
+    if (g_backdrop) {
+        g_backdrop->release();
+        g_backdrop = nullptr;
+    }
+    g_backdropTexture = nullptr;
+    g_captureScene = nullptr;
+    g_captureSize = CCSize{0.f, 0.f};
+    ++g_generation;
+}
+
+// One separable pass. `source` is sampled into a new texture of the given point size.
+CCRenderTexture* blurPass(CCTexture2D* source, float width, float height, float dirX, float dirY) {
+    if (!source || !g_blurProgram) {
+        return nullptr;
+    }
+    auto* target = CCRenderTexture::create(static_cast<int>(width), static_cast<int>(height));
+    if (!target) {
+        return nullptr;
+    }
+    auto* texture = target->getSprite()->getTexture();
+    if (!texture) {
+        return nullptr;
+    }
+    source->setAntiAliasTexParameters();
+    texture->setAntiAliasTexParameters();
+
+    float pixels = dirX != 0.f ? static_cast<float>(texture->getPixelsWide()) : static_cast<float>(texture->getPixelsHigh());
+    CCSize win = CCDirector::get()->getWinSize();
+    float points = dirX != 0.f ? win.width : win.height;
+    float texelsPerPoint = pixels / std::max(1.f, points);
+    float step = std::max(0.5f, (kBlurRadius / 6.f) * texelsPerPoint);
+
+    target->begin();
+    ccGLUseProgram(g_blurProgram);
+    glUniform1i(glGetUniformLocation(g_blurProgram, "u_texture"), 0);
+    glUniform2f(glGetUniformLocation(g_blurProgram, "u_blurStep"),
+                dirX * step / std::max(1.f, static_cast<float>(texture->getPixelsWide())),
+                dirY * step / std::max(1.f, static_cast<float>(texture->getPixelsHigh())));
+    ccGLBindTexture2D(source->getName());
+    ccGLBlendFunc(GL_ONE, GL_ZERO);
+    ccGLEnableVertexAttribs(kCCVertexAttribFlag_Position | kCCVertexAttribFlag_TexCoords);
+    GLfloat const quad[8] = {-1.f, -1.f, 1.f, -1.f, -1.f, 1.f, 1.f, 1.f};
+    GLfloat const uvs[8] = {0.f, 0.f, 1.f, 0.f, 0.f, 1.f, 1.f, 1.f};
+    glVertexAttribPointer(kCCVertexAttrib_Position, 2, GL_FLOAT, GL_FALSE, 0, quad);
+    glVertexAttribPointer(kCCVertexAttrib_TexCoords, 2, GL_FLOAT, GL_FALSE, 0, uvs);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    target->end();
+    texture->setAntiAliasTexParameters();
+    return target;
+}
+
+void captureBackdrop(CCNode* hidden) {
+    auto* scene = CCDirector::get()->getRunningScene();
+    if (!scene || !ensurePrograms()) {
+        return;
+    }
+    // The render texture covers the whole screen in points, so the scene is captured at its
+    // full size and only the blur targets are reduced. A smaller snapshot would crop the
+    // scene instead of scaling it, and the lens would sample the wrong part of the game.
+    auto win = CCDirector::get()->getWinSize();
+    int width = std::max(16, static_cast<int>(std::lround(win.width)));
+    int height = std::max(16, static_cast<int>(std::lround(win.height)));
+
+    bool wasVisible = hidden && hidden->isVisible();
+    if (hidden) {
+        hidden->setVisible(false);
+    }
+    auto* snapshot = CCRenderTexture::create(width, height);
+    if (snapshot) {
+        snapshot->beginWithClear(0.08f, 0.08f, 0.10f, 1.f);
+        scene->visit();
+        snapshot->end();
+    }
+    if (hidden) {
+        hidden->setVisible(wasVisible);
+    }
+    if (!snapshot) {
+        return;
+    }
+
+    // The blur textures are half the point size, as in Afterflow: the capture is only ever
+    // seen blurred, so half resolution is enough and uses a quarter of the memory.
+    float blurWidth = std::max(8.f, win.width * 0.5f);
+    float blurHeight = std::max(8.f, win.height * 0.5f);
+    CCRenderTexture* current = snapshot;
+    for (int round = 0; round < kBlurRounds && current; ++round) {
+        auto* horizontal = blurPass(current->getSprite()->getTexture(), blurWidth, blurHeight, 1.f, 0.f);
+        current = horizontal ? blurPass(horizontal->getSprite()->getTexture(), blurWidth, blurHeight, 0.f, 1.f) : nullptr;
+    }
+    if (current) {
+        auto* texture = current->getSprite()->getTexture();
+        if (texture) {
+            ccTexParams params{GL_LINEAR, GL_LINEAR, GL_CLAMP_TO_EDGE, GL_CLAMP_TO_EDGE};
+            texture->setTexParameters(&params);
+        }
+        keepBackdrop(current);
+        g_captureScene = scene;
+        g_captureSize = win;
+    } else {
+        // A capture that cannot finish must not leave an older picture on screen under new
+        // surfaces; the flat fallback is better than a stale one.
+        freeBackdrop();
+        geode::log::warn("Liquid Glass: the backdrop blur failed, keeping the flat fallback");
+    }
+}
+
+void buildAndCapture() {
+    if (!ensurePrograms()) {
+        return;
+    }
+    if (g_wantsCapture) {
+        g_wantsCapture = false;
+        captureBackdrop(g_captureHost);
+    }
+}
+
+} // namespace
+
+namespace glass {
+
+bool programsReady() {
+    return g_lensProgram != 0 && g_blurProgram != 0;
+}
+
+bool hasBackdrop() {
+    return g_backdrop != nullptr && g_backdropTexture != nullptr;
+}
+
+bool stale() {
+    if (!g_backdrop || !g_captureScene) {
+        return false;
+    }
+    if (CCDirector::get()->getRunningScene() != g_captureScene) {
+        return true;
+    }
+    CCSize win = CCDirector::get()->getWinSize();
+    return std::abs(win.width - g_captureSize.width) > .5f || std::abs(win.height - g_captureSize.height) > .5f;
+}
+
+bool ready() {
+    return programsReady() && hasBackdrop() && !stale();
+}
+
+unsigned int generation() {
+    return g_generation;
+}
+
+void request(CCNode* hideForCapture) {
+    g_captureHost = hideForCapture;
+    g_wantsCapture = true;
+
+    if (!programsReady()) {
+        if (g_programsRequested) {
+            return;
+        }
+        if (g_programsFailed && std::chrono::steady_clock::now() - g_lastProgramFailure < std::chrono::seconds(15)) {
+            return;
+        }
+        g_programsFailed = false;
+        g_programsRequested = true;
+        Loader::get()->queueInMainThread([] {
+            g_programsRequested = false;
+            buildAndCapture();
+        });
+        return;
+    }
+
+    if (g_captureQueued) {
+        return;
+    }
+    g_captureQueued = true;
+    Loader::get()->queueInMainThread([] {
+        g_captureQueued = false;
+        if (!g_wantsCapture) {
+            return;
+        }
+        g_wantsCapture = false;
+        captureBackdrop(g_captureHost);
+    });
+}
+
+void beginSession(CCNode* hideForCapture) {
+    g_captureHost = hideForCapture;
+    freeBackdrop();
+    request(hideForCapture);
+}
+
+void endSession() {
+    freeBackdrop();
+    g_captureHost = nullptr;
+    g_wantsCapture = false;
+}
+
+void invalidate() {
+    if (g_lensProgram) {
+        glDeleteProgram(g_lensProgram);
+        g_lensProgram = 0;
+    }
+    if (g_blurProgram) {
+        glDeleteProgram(g_blurProgram);
+        g_blurProgram = 0;
+    }
+    freeBackdrop();
+    g_programsFailed = false;
+    g_programsRequested = false;
+    g_wantsCapture = false;
+    g_captureQueued = false;
+}
+
+void setSurfaceColor(ccColor3B colour) {
+    g_surfaceColor = colour;
+}
+
+void pointer(CCPoint screenPoint, bool down) {
+    if (down) {
+        // A press only moves the spring; it must not leave a permanent hover behind on a phone.
+        g_pressPoint = screenPoint;
+        g_pressTarget = 1.f;
+    }
+    else g_pointer = screenPoint;
+}
+
+void step(float dt) {
+    float span = std::min(std::max(dt, 0.f), .05f);
+    if (g_pointer.x > -1e5f) {
+        CCDirector* director = CCDirector::get();
+        CCSize win = director->getWinSize();
+        float dx = g_pointer.x - win.width * 0.5f;
+        float dy = g_pointer.y - win.height * 0.5f;
+        float length = std::sqrt(dx * dx + dy * dy);
+        if (length > 1.f) {
+            float ease = 1.f - std::exp(-6.f * span);
+            g_lightX += (dx / length - g_lightX) * ease;
+            g_lightY += (dy / length - g_lightY) * ease;
+            g_light = std::atan2(g_lightY, g_lightX) - 1.5707963f;
+        }
+    }
+    // The press releases itself after a tap. Under-damped so it settles with one soft wobble.
+    g_pressVelocity += ((g_pressTarget - g_press) * 420.f - g_pressVelocity * 18.f) * span;
+    g_press = std::clamp(g_press + g_pressVelocity * span, 0.f, 1.2f);
+    if (g_pressTarget > 0.f) {
+        g_pressTarget = 0.f;
+    }
+    if (g_press < .001f && std::abs(g_pressVelocity) < .01f) {
+        g_press = 0.f;
+        g_pressVelocity = 0.f;
+    }
+}
+
+} // namespace glass
+
+LiquidGlassPanel* LiquidGlassPanel::attach(CCDrawNode* host) {
+    if (!host) {
+        return nullptr;
+    }
+    auto* parent = host->getParent();
+    if (!parent) {
+        return nullptr;
+    }
+    if (auto* existing = find(host)) {
+        return existing;
+    }
+    auto* panel = new LiquidGlassPanel();
+    if (!panel->init()) {
+        delete panel;
+        return nullptr;
+    }
+    panel->autorelease();
+    panel->m_host = host;
+    // The sibling shares the host's parent, so copying its transform makes the two local
+    // spaces coincide. Our hosts do not move after they are built; the parents that do
+    // (the panel spring, a menu item's tap scale, the tutorial card's entrance) move both.
+    panel->setPosition(host->getPosition());
+    panel->setScaleX(host->getScaleX());
+    panel->setScaleY(host->getScaleY());
+    panel->setRotation(host->getRotation());
+    panel->setSkewX(host->getSkewX());
+    panel->setSkewY(host->getSkewY());
+    panel->setAnchorPoint(host->getAnchorPoint());
+    panel->setContentSize(host->getContentSize());
+    parent->addChild(panel, host->getZOrder() - 1);
+    return panel;
+}
+
+LiquidGlassPanel* LiquidGlassPanel::find(CCDrawNode* host) {
+    if (!host) {
+        return nullptr;
+    }
+    auto* parent = host->getParent();
+    if (!parent) {
+        return nullptr;
+    }
+    auto* children = parent->getChildren();
+    if (!children) {
+        return nullptr;
+    }
+    for (unsigned int index = 0; index < children->count(); ++index) {
+        auto* child = static_cast<CCNode*>(children->objectAtIndex(index));
+        if (auto* panel = typeinfo_cast<LiquidGlassPanel*>(child); panel && panel->m_host == host) {
+            return panel;
+        }
+    }
+    return nullptr;
+}
+
+void LiquidGlassPanel::clear(CCDrawNode* host) {
+    if (auto* panel = find(host)) {
+        panel->clearShapes();
+    }
+}
+
+bool LiquidGlassPanel::init() {
+    return CCNode::init();
+}
+
+void LiquidGlassPanel::add(LiquidGlassShape const& shape) {
+    if (shape.rect.size.width <= 0.f || shape.rect.size.height <= 0.f) {
+        return;
+    }
+    m_shapes.push_back(shape);
+}
+
+void LiquidGlassPanel::add(CCRect const& rect, float radius, ccColor4F fill, ccColor4F border,
+                           float floor) {
+    if (rect.size.width <= 0.f || rect.size.height <= 0.f) {
+        return;
+    }
+    float minSide = std::min(rect.size.width, rect.size.height);
+    float maxSide = std::max(rect.size.width, rect.size.height);
+    // Small, roughly square controls (switches, round buttons) become pills. Long strips such
+    // as rows and the tabs bar keep their own, tighter radius instead of turning into a pill.
+    bool small = minSide <= 40.f;
+    bool pill = small && maxSide <= minSide * 6.f;
+    LiquidGlassShape shape;
+    shape.rect = rect;
+    shape.radius = std::clamp(pill ? minSide * 0.5f : std::max(radius, 8.f), 1.f, minSide * 0.5f);
+    shape.fill = fill;
+    shape.fill.a = std::clamp(fill.a * (small ? 1.35f : 1.10f), 0.03f, 0.94f);
+    shape.border = border;
+    // Small controls frost to the panel colour so their labels stay readable; larger surfaces
+    // show the blurred game through the glass.
+    shape.floor = floor >= 0.f ? std::clamp(floor, 0.f, 1.f) : (small ? 0.88f : 0.f);
+    m_shapes.push_back(shape);
+}
+
+void LiquidGlassPanel::draw() {
+    if (m_shapes.empty()) {
+        return;
+    }
+    if (!glass::ready()) {
+        // Flat fallback until the programs and the backdrop arrive. The card keeps enough
+        // body to stay readable; small controls only need a light wash. The built-in flat
+        // shader is bound explicitly because this layer draws before its host, not after it.
+        if (auto* flat = CCShaderCache::sharedShaderCache()->programForKey(kCCShader_PositionColor)) {
+            flat->use();
+            flat->setUniformsForBuiltins();
+        }
+        ccGLBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        for (auto const& shape : m_shapes) {
+            ccColor4F fill = shape.fill;
+            fill.a = std::max(fill.a, shape.floor < .4f ? .72f : .10f);
+            float x = shape.rect.getMinX();
+            float y = shape.rect.getMinY();
+            float w = shape.rect.size.width;
+            float h = shape.rect.size.height;
+            float r = std::clamp(shape.radius, 0.f, std::min(w, h) * .5f);
+            constexpr int kSeg = 5;
+            CCPoint points[4 * (kSeg + 1)];
+            int count = 0;
+            auto arc = [&](float cx, float cy, float from) {
+                for (int i = 0; i <= kSeg; ++i) {
+                    float a = from + (i / static_cast<float>(kSeg)) * 1.5707963f;
+                    points[count++] = CCPoint(cx + std::cos(a) * r, cy + std::sin(a) * r);
+                }
+            };
+            if (r <= .01f) {
+                points[0] = CCPoint(x, y);
+                points[1] = CCPoint(x + w, y);
+                points[2] = CCPoint(x + w, y + h);
+                points[3] = CCPoint(x, y + h);
+                count = 4;
+            } else {
+                arc(x + w - r, y + r, -1.5707963f);
+                arc(x + w - r, y + h - r, 0.f);
+                arc(x + r, y + h - r, 1.5707963f);
+                arc(x + r, y + r, 3.14159265f);
+            }
+            ccDrawSolidPoly(points, static_cast<unsigned int>(count), fill);
+        }
+        return;
+    }
+
+    GLuint const program = g_lensProgram;
+    ccGLUseProgram(program);
+    kmMat4 projection;
+    kmMat4 modelView;
+    kmMat4 mvp;
+    kmGLGetMatrix(KM_GL_PROJECTION, &projection);
+    kmGLGetMatrix(KM_GL_MODELVIEW, &modelView);
+    kmMat4Multiply(&mvp, &projection, &modelView);
+    glUniformMatrix4fv(g_lens.mvp, 1, GL_FALSE, mvp.mat);
+    glUniform1i(g_lens.texture, 0);
+
+    auto transform = nodeToWorldTransform();
+    float worldScale = std::sqrt(transform.a * transform.a + transform.b * transform.b);
+    float pixel = worldScale;
+#if AA_GLASS_HAS_EGL_VIEW
+    if (auto* view = CCDirector::get()->getOpenGLView()) {
+        pixel *= view->getScaleX();
+    }
+#endif
+    glUniform1f(g_lens.pixel, std::max(pixel, 0.1f));
+
+    CCSize win = CCDirector::get()->getWinSize();
+    glUniform2f(g_lens.uvPerLocal,
+                worldScale / std::max(1.f, win.width), worldScale / std::max(1.f, win.height));
+    // A dark panel dims the bright parts of the backdrop so light text stays readable.
+    glUniform1f(g_lens.adapt, 1.f);
+    glUniform1f(g_lens.light, g_light);
+    glUniform3f(g_lens.floorColor,
+                g_surfaceColor.r / 255.f, g_surfaceColor.g / 255.f, g_surfaceColor.b / 255.f);
+
+    ccGLBindTexture2D(g_backdropTexture->getName());
+    ccGLBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    ccGLEnableVertexAttribs(kCCVertexAttribFlag_Position);
+
+    CCPoint localPointer = g_pointer.x > -1e5f ? convertToNodeSpace(g_pointer) : CCPoint{-1e6f, -1e6f};
+    CCPoint localPress = g_pressPoint.x > -1e5f ? convertToNodeSpace(g_pressPoint) : CCPoint{-1e6f, -1e6f};
+
+    // Only the smallest control under the finger squashes; a row must not move with its switch.
+    LiquidGlassShape const* pressed = nullptr;
+    float pressedArea = 1e30f;
+    for (auto const& shape : m_shapes) {
+        float minSide = std::min(shape.rect.size.width, shape.rect.size.height);
+        if (minSide > 40.f || !shape.rect.containsPoint(localPress)) continue;
+        float area = shape.rect.size.width * shape.rect.size.height;
+        if (area < pressedArea) {
+            pressedArea = area;
+            pressed = &shape;
+        }
+    }
+
+    for (auto const& shape : m_shapes) {
+        float x = shape.rect.getMinX();
+        float y = shape.rect.getMinY();
+        float w = shape.rect.size.width;
+        float h = shape.rect.size.height;
+        float radius = std::clamp(shape.radius, 1.f, std::min(w, h) * .5f);
+        bool control = std::min(w, h) <= 40.f;
+        float lift = control ? .03f : 0.f;
+        float rim = std::clamp(shape.border.a * .9f + (control ? .08f : 0.f), .05f, .4f);
+
+        if (control && shape.rect.containsPoint(localPointer)) {
+            lift += .045f;
+            rim = std::min(rim + .12f, .5f);
+        }
+        if (&shape == pressed && g_press > .002f) {
+            float grow = w * .10f * g_press;
+            float squash = h * .08f * g_press;
+            x -= grow * .5f;
+            w += grow;
+            y += squash * .5f;
+            h -= squash;
+            lift += .07f * g_press;
+            radius = std::min(radius, std::min(w, h) * .5f);
+        }
+
+        glUniform2f(g_lens.origin, x, y);
+        glUniform2f(g_lens.size, w, h);
+        glUniform1f(g_lens.radius, radius);
+        glUniform4f(g_lens.tint, shape.fill.r, shape.fill.g, shape.fill.b, shape.fill.a);
+        glUniform1f(g_lens.floor, std::clamp(shape.floor, 0.f, 1.f));
+        glUniform2f(g_lens.look, rim, lift);
+        GLfloat const quad[8] = {x, y, x + w, y, x, y + h, x + w, y + h};
+        glVertexAttribPointer(kCCVertexAttrib_Position, 2, GL_FLOAT, GL_FALSE, 0, quad);
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    }
+#if !defined(GEODE_IS_MACOS) && !defined(GEODE_IS_IOS)
+    // Apple's loader does not export the counter, and it is only a statistic.
+    CC_INCREMENT_GL_DRAWS(1);
+#endif
+}
+
+LiquidGlassPanel::~LiquidGlassPanel() = default;
+
+} // namespace aa
