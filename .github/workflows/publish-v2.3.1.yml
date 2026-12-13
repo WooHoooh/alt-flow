@@ -1,0 +1,63 @@
+name: Publish v2.3.1 from build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download the GD 2.2091 package
+        uses: actions/download-artifact@v4
+        with:
+          name: Alt Flow
+          path: pkg2091
+          run-id: 49167364516
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Download the GD 2.2081 package
+        uses: actions/download-artifact@v4
+        with:
+          name: Alt Flow GD 2.2081
+          path: pkg2081
+          run-id: 49167364516
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Check the packages
+        run: |
+          set -euo pipefail
+          ls -l pkg2091 pkg2081
+          test -s pkg2091/lumin.altflow.geode
+          test -s pkg2081/lumin.altflow-2.2081.geode
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          cat > notes.md <<'NOTES'
+          **Alt Flow v2.3.1**
+
+          - Glass now covers the whole panel. Rows, the tab bar, the status card, the value capsules and the footer buttons are clear glass over the blurred game; only small, roughly square controls (switches, the round help and close buttons, the small pills) frost to the panel colour so their labels stay readable. Before, every 22-point row counted as a small control and came out almost solid.
+          - A shader that fails to compile or link now falls back to the flat card and logs the vertex, fragment and link messages. Before, Cocos reported success in a release build, so the panel drew nothing instead of falling back.
+          - A failed capture now waits longer before it tries again (up to about 11 seconds) instead of grabbing the whole screen and blurring it four times every half second, and it says why it failed.
+          - A tap or drag on a phone now steers the glass edge light like the cursor does. The tutorial card's buttons press their own glass control, not a point in the main panel.
+          - Pressing a row no longer lifts or squashes the whole row; only the small control under the pointer moves.
+
+          **packages**
+          - `lumin.altflow.geode` - Geometry Dash 2.2091 (Geode 6.x)
+          - `lumin.altflow-2.2081.geode` - Geometry Dash 2.2081 (Geode 5.x)
+
+          **install**
+          - Android: copy the .geode to `/storage/emulated/0/Android/media/com.geode.launcher/game/geode/mods/`
+          - Windows and macOS: the `geode/mods` folder of your Geometry Dash folder
+          - iOS: the `geode/mods` folder of the Geode launcher (JIT-less installs re-sign it with ZSign)
+          NOTES
+          if gh release view v2.3.1 >/dev/null 2>&1; then
+            gh release upload v2.3.1 pkg2091/lumin.altflow.geode pkg2081/lumin.altflow-2.2081.geode --clobber
+            gh release edit v2.3.1 --title "Alt Flow v2.3.1" --notes-file notes.md --draft=false
+            gh release edit v2.3.1 --latest
+          else
+            gh release create v2.3.1 pkg2091/lumin.altflow.geode pkg2081/lumin.altflow-2.2081.geode --title "Alt Flow v2.3.1" --notes-file notes.md --latest
+          fi
