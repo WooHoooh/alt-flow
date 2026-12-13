@@ -360,6 +360,27 @@ protected:
         Popup::onClose(sender);
     }
 
+    // The cursor steers the edge light on desktop; these keep the popup's own touch handling
+    // and only read the finger's point, so a drag over the card steers the light on a phone.
+    void followTouch(CCTouch* touch) {
+        if (g_glass && touch) aa::glass::pointer(touch->getLocation());
+    }
+
+    bool ccTouchBegan(CCTouch* touch, CCEvent* event) override {
+        followTouch(touch);
+        return Popup::ccTouchBegan(touch, event);
+    }
+
+    void ccTouchMoved(CCTouch* touch, CCEvent* event) override {
+        followTouch(touch);
+        Popup::ccTouchMoved(touch, event);
+    }
+
+    void ccTouchEnded(CCTouch* touch, CCEvent* event) override {
+        followTouch(touch);
+        Popup::ccTouchEnded(touch, event);
+    }
+
     // ---- building blocks ----
 
     CCLabelBMFont* label(std::string const& text, FontKind kind, float size, ccColor3B color, CCPoint pos,
@@ -382,17 +403,20 @@ protected:
         auto d = drawNode();
         face->addChild(d);
         draw(d, face);
-        auto item = CCMenuItemExt::createSpriteExtra(face, [this, action, r](auto) {
+        CCMenu* host = menu ? menu : m_menu;
+        auto item = CCMenuItemExt::createSpriteExtra(face, [this, action, r, host](auto) {
             if (g_glass) {
                 m_springV -= .8f; // a gentle squash, sprung back in update()
-                aa::glass::pointer(m_root->convertToWorldSpace({r.getMidX(), r.getMidY()}), true);
+                // r is in the host menu's space (the panel root, or the tutorial card), not
+                // always in the root's, so convert from the menu this item really lives in.
+                aa::glass::pointer(host->convertToWorldSpace({r.getMidX(), r.getMidY()}), true);
             }
             action();
             m_dirty = true; // redraw next frame, never from inside the tap
         });
         item->m_scaleMultiplier = bounce;
         item->setPosition(r.origin + r.size / 2);
-        (menu ? menu : m_menu)->addChild(item);
+        host->addChild(item);
         return face;
     }
 

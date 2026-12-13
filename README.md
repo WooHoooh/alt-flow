@@ -34,6 +34,9 @@ The names matter: the in-game update downloads `releases/latest/download/lumin.a
 
 Open the panel from the Alt Flow logo in the pause menu (drag it wherever you like) or F5 on PC. F7 turns the assist on or off on PC.
 
+## Panel theme
+In the mod's settings under **Panel**, set **Theme** to **Classic** or **Glass**. Classic is the original flat dark card. Glass blurs and bends the paused game behind the card, rows and tabs with a GPU shader; small switches and round buttons frost to the panel colour so their labels stay readable. The theme changes right away, even with the panel open, and is remembered after a restart.
+
 ## Releases and the updater
 The in-game updater reads your latest GitHub release. For it to offer an update, publish a release whose tag is newer than the installed version (for example `v2.0.1`) and attach the files `lumin.altflow.geode` and `lumin.altflow-2.2081.geode` to it. `src/updater.cpp` stands alone: delete that file and the mod builds without the updater.
 

@@ -1,3 +1,10 @@
+# v2.3.1
+- Glass now covers the whole panel. Rows, the tab bar, the status card, the value capsules and the footer buttons are clear glass over the blurred game; only small, roughly square controls (switches, the round help and close buttons, the small pills) frost to the panel colour so their labels stay readable. Before, every 22-point row counted as a small control and came out almost solid.
+- A shader that fails to compile or link now falls back to the flat card and logs the vertex, fragment and link messages. Before, Cocos reported success in a release build, so the panel drew nothing instead of falling back.
+- A failed capture now waits longer before it tries again (up to about 11 seconds) instead of grabbing the whole screen and blurring it four times every half second, and it says why it failed.
+- A tap or drag on a phone now steers the glass edge light like the cursor does. The tutorial card's buttons press their own glass control, not a point in the main panel.
+- Pressing a row no longer lifts or squashes the whole row; only the small control under the pointer moves.
+
 # v2.3.0
 - New **Theme** selector under Panel: **Classic** keeps the original flat panel, **Glass** turns every surface into real GPU Liquid Glass. The old Liquid Glass UI switch becomes this selector; if it was on, Glass stays on.
 - Glass now follows Afterflow's pipeline: one capture of the paused game, two rounds of horizontal and vertical 13-tap Gaussian blur, then a superellipse lens shader on the card, rows, buttons, tiles, tabs and the tutorial card. Each surface refracts the backdrop at its rim, has the graded edge light and a lit inner rim, and small controls frost the panel instead of the level.

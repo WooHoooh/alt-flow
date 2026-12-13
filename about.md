@@ -10,6 +10,8 @@ Open it with the **Alt Flow logo** in the pause menu (any device, including phon
 - **Modes:** tap the gamemodes it should help in (ship, wave, UFO and swing by default).
 - **Wave:** ascending and descending wave spam, automatic or steered by you (see below).
 
+**Theme** in the mod's settings (Panel) picks **Classic**, the original flat card, or **Glass**, which blurs and bends the paused game behind the card, rows and tabs with a GPU shader (small controls frost to the panel colour so their labels stay readable). The change is immediate and remembered.
+
 The switch at the top turns the assist on and off (F7 does too on PC). The first time you open the panel a short tour walks through the controls. Replay it any time with the **?** button or the **Replay tutorial** setting. **Recommended** on the Speed page puts every speed and mode back to the recommended setup. **Panel size** is in the mod's settings.
 
 ## Wave: automatic or controllable

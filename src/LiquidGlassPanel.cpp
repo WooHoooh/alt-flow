@@ -27,6 +27,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <string>
 
 using namespace cocos2d;
 using namespace geode::prelude;
@@ -38,6 +39,16 @@ namespace {
 // points, not physical pixels, so the frost looks the same on a 1x desktop and a 3x phone.
 constexpr float kBlurRadius = 8.f;
 constexpr int kBlurRounds = 2;
+
+// A small, roughly square control (a switch, a round icon button, a pill) frosts to the panel
+// colour so its label stays readable. A row, a tab bar, a capsule or the card is a wide strip
+// and stays clear glass, showing the blurred game. Tinting, press squash and hover all use this
+// one rule, so they cannot drift apart.
+bool compactSurface(CCRect const& rect) {
+    float minSide = std::min(rect.size.width, rect.size.height);
+    float maxSide = std::max(rect.size.width, rect.size.height);
+    return minSide <= 40.f && maxSide <= 56.f;
+}
 
 CCGLProgram* g_lensProgram = nullptr;
 CCGLProgram* g_blurProgram = nullptr;
@@ -61,6 +72,19 @@ struct LensUniforms {
 bool g_programsFailed = false;
 bool g_programsRequested = false;
 std::chrono::steady_clock::time_point g_lastProgramFailure{};
+
+// A capture is a full-screen read plus four blur passes, so a device that ran out of memory
+// must not be asked for another one twice a second. The wait doubles up to about 11 seconds.
+int g_captureFailures = 0;
+std::chrono::steady_clock::time_point g_lastCaptureFailure{};
+
+bool captureBackoff() {
+    if (g_captureFailures <= 0) {
+        return false;
+    }
+    auto delay = std::chrono::milliseconds(700) * (1 << std::min(g_captureFailures - 1, 4));
+    return std::chrono::steady_clock::now() - g_lastCaptureFailure < delay;
+}
 
 bool g_wantsCapture = false;
 bool g_captureQueued = false;
@@ -208,16 +232,31 @@ char const* const kLensFragment =
 CCGLProgram* buildProgram(char const* vertex, char const* fragment, char const* label) {
     auto* program = new CCGLProgram();
     if (!program->initWithVertexShaderByteArray(vertex, fragment)) {
-        geode::log::error("Liquid Glass: {} shader failed: {}",
-                          label, program->fragmentShaderLog() ? program->fragmentShaderLog() : "");
+        geode::log::error("Liquid Glass: {} program could not be created", label);
         program->release();
         return nullptr;
     }
+    // Cocos 2.x logs a compile error but its init and link calls still report success in a
+    // release build, so read the shader logs and GL's link status here. Without this a broken
+    // shader looks ready, draws nothing, and the flat fallback never shows.
+    char const* vertexLog = program->vertexShaderLog();
+    char const* fragmentLog = program->fragmentShaderLog();
+    std::string vertexMessage = vertexLog ? vertexLog : "";
+    std::string fragmentMessage = fragmentLog ? fragmentLog : "";
     program->addAttribute(kCCAttributeNamePosition, kCCVertexAttrib_Position);
     program->addAttribute(kCCAttributeNameTexCoord, kCCVertexAttrib_TexCoords);
-    if (!program->link()) {
-        geode::log::error("Liquid Glass: {} program failed to link: {}",
-                          label, program->fragmentShaderLog() ? program->fragmentShaderLog() : "");
+    bool linked = program->link();
+    GLint linkStatus = GL_FALSE;
+    if (program->getProgram()) {
+        glGetProgramiv(program->getProgram(), GL_LINK_STATUS, &linkStatus);
+    }
+    if (!linked || linkStatus != GL_TRUE) {
+        char const* programLog = program->programLog();
+        geode::log::error("Liquid Glass: {} shader failed\nvertex: {}\nfragment: {}\nlink: {}",
+                          label,
+                          vertexMessage.empty() ? "ok" : vertexMessage,
+                          fragmentMessage.empty() ? "ok" : fragmentMessage,
+                          programLog && *programLog ? programLog : "failed without a log");
         program->release();
         return nullptr;
     }
@@ -332,10 +371,14 @@ CCRenderTexture* blurPass(CCTexture2D* source, float width, float height, float 
     ccGLEnableVertexAttribs(kCCVertexAttribFlag_Position | kCCVertexAttribFlag_TexCoords);
     GLfloat const quad[8] = {-1.f, -1.f, 1.f, -1.f, -1.f, 1.f, 1.f, 1.f};
     GLfloat const uvs[8] = {0.f, 0.f, 1.f, 0.f, 0.f, 1.f, 1.f, 1.f};
+    // A buffer object left bound by another node would turn these CPU pointers into offsets
+    // into that buffer. Unbind it so the quad is read from memory.
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
     glVertexAttribPointer(kCCVertexAttrib_Position, 2, GL_FLOAT, GL_FALSE, 0, quad);
     glVertexAttribPointer(kCCVertexAttrib_TexCoords, 2, GL_FLOAT, GL_FALSE, 0, uvs);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     target->end();
+    ccGLBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     texture->setAntiAliasTexParameters();
     return target;
 }
@@ -345,12 +388,24 @@ void captureBackdrop(CCNode* hidden) {
     if (!scene || !ensurePrograms()) {
         return;
     }
-    // The render texture covers the whole screen in points, so the scene is captured at its
-    // full size and only the blur targets are reduced. A smaller snapshot would crop the
-    // scene instead of scaling it, and the lens would sample the wrong part of the game.
+    auto fail = [](char const* why) {
+        // A capture that cannot finish must not leave an older picture on screen under new
+        // surfaces; the flat fallback is better than a stale one.
+        freeBackdrop();
+        ++g_captureFailures;
+        g_lastCaptureFailure = std::chrono::steady_clock::now();
+        geode::log::warn("Liquid Glass: {}", why);
+    };
+
+    // The render texture covers the whole screen. CCRenderTexture multiplies its size by the
+    // content scale, so cap the point size to keep the texture under 2048 pixels on the long
+    // side. Its projection still fits the whole scene into that texture, so nothing is cropped.
     auto win = CCDirector::get()->getWinSize();
-    int width = std::max(16, static_cast<int>(std::lround(win.width)));
-    int height = std::max(16, static_cast<int>(std::lround(win.height)));
+    float contentScale = std::max(1.f, CCDirector::get()->getContentScaleFactor());
+    float capPoints = 2048.f / contentScale;
+    float fit = std::min(1.f, capPoints / std::max(1.f, std::max(win.width, win.height)));
+    int width = std::max(16, static_cast<int>(std::lround(win.width * fit)));
+    int height = std::max(16, static_cast<int>(std::lround(win.height * fit)));
 
     bool wasVisible = hidden && hidden->isVisible();
     if (hidden) {
@@ -366,17 +421,26 @@ void captureBackdrop(CCNode* hidden) {
         hidden->setVisible(wasVisible);
     }
     if (!snapshot) {
+        fail("the scene capture could not allocate a render texture");
         return;
     }
 
-    // The blur textures are half the point size, as in Afterflow: the capture is only ever
+    // The blur textures are half the captured size, as in Afterflow: the capture is only ever
     // seen blurred, so half resolution is enough and uses a quarter of the memory.
-    float blurWidth = std::max(8.f, win.width * 0.5f);
-    float blurHeight = std::max(8.f, win.height * 0.5f);
+    float blurWidth = std::max(8.f, width * 0.5f);
+    float blurHeight = std::max(8.f, height * 0.5f);
     CCRenderTexture* current = snapshot;
-    for (int round = 0; round < kBlurRounds && current; ++round) {
-        auto* horizontal = blurPass(current->getSprite()->getTexture(), blurWidth, blurHeight, 1.f, 0.f);
-        current = horizontal ? blurPass(horizontal->getSprite()->getTexture(), blurWidth, blurHeight, 0.f, 1.f) : nullptr;
+    for (int round = 0; round < kBlurRounds; ++round) {
+        auto* horizontal = current
+            ? blurPass(current->getSprite()->getTexture(), blurWidth, blurHeight, 1.f, 0.f)
+            : nullptr;
+        auto* vertical = horizontal
+            ? blurPass(horizontal->getSprite()->getTexture(), blurWidth, blurHeight, 0.f, 1.f)
+            : nullptr;
+        current = vertical;
+        if (!current) {
+            break;
+        }
     }
     if (current) {
         auto* texture = current->getSprite()->getTexture();
@@ -387,11 +451,9 @@ void captureBackdrop(CCNode* hidden) {
         keepBackdrop(current);
         g_captureScene = scene;
         g_captureSize = win;
+        g_captureFailures = 0;
     } else {
-        // A capture that cannot finish must not leave an older picture on screen under new
-        // surfaces; the flat fallback is better than a stale one.
-        freeBackdrop();
-        geode::log::warn("Liquid Glass: the backdrop blur failed, keeping the flat fallback");
+        fail("the backdrop blur could not allocate a render texture");
     }
 }
 
@@ -456,7 +518,7 @@ void request(CCNode* hideForCapture) {
         return;
     }
 
-    if (g_captureQueued) {
+    if (g_captureQueued || captureBackoff()) {
         return;
     }
     g_captureQueued = true;
@@ -497,6 +559,7 @@ void invalidate() {
     g_programsRequested = false;
     g_wantsCapture = false;
     g_captureQueued = false;
+    g_captureFailures = 0;
 }
 
 void setSurfaceColor(ccColor3B colour) {
@@ -505,7 +568,8 @@ void setSurfaceColor(ccColor3B colour) {
 
 void pointer(CCPoint screenPoint, bool down) {
     if (down) {
-        // A press only moves the spring; it must not leave a permanent hover behind on a phone.
+        // A press also points the light, so a tap moves it on a phone where there is no hover.
+        g_pointer = screenPoint;
         g_pressPoint = screenPoint;
         g_pressTarget = 1.f;
     }
@@ -629,20 +693,19 @@ void LiquidGlassPanel::add(CCRect const& rect, float radius, ccColor4F fill, ccC
         return;
     }
     float minSide = std::min(rect.size.width, rect.size.height);
-    float maxSide = std::max(rect.size.width, rect.size.height);
-    // Small, roughly square controls (switches, round buttons) become pills. Long strips such
-    // as rows and the tabs bar keep their own, tighter radius instead of turning into a pill.
+    // Small, roughly square controls become pills. Long strips such as rows and the tabs bar
+    // keep their own, tighter radius instead of turning into a pill.
     // Do not call this `small`: the Windows headers define that name as a type.
-    bool compact = minSide <= 40.f;
-    bool pill = compact && maxSide <= minSide * 6.f;
+    bool compact = compactSurface(rect);
+    bool pill = compact;
     LiquidGlassShape shape;
     shape.rect = rect;
     shape.radius = std::clamp(pill ? minSide * 0.5f : std::max(radius, 8.f), 1.f, minSide * 0.5f);
     shape.fill = fill;
-    shape.fill.a = std::clamp(fill.a * (compact ? 1.35f : 1.10f), 0.03f, 0.94f);
+    shape.fill.a = std::clamp(fill.a * (compact ? 1.35f : 1.08f), 0.03f, 0.94f);
     shape.border = border;
-    // Small controls frost to the panel colour so their labels stay readable; larger surfaces
-    // show the blurred game through the glass.
+    // Small controls frost to the panel colour so their labels stay readable; rows, the tab bar
+    // and the card show the blurred game through the glass.
     shape.floor = floor >= 0.f ? std::clamp(floor, 0.f, 1.f) : (compact ? 0.88f : 0.f);
     m_shapes.push_back(shape);
 }
@@ -731,8 +794,7 @@ void LiquidGlassPanel::draw() {
     LiquidGlassShape const* pressed = nullptr;
     float pressedArea = 1e30f;
     for (auto const& shape : m_shapes) {
-        float minSide = std::min(shape.rect.size.width, shape.rect.size.height);
-        if (minSide > 40.f || !shape.rect.containsPoint(localPress)) continue;
+        if (!compactSurface(shape.rect) || !shape.rect.containsPoint(localPress)) continue;
         float area = shape.rect.size.width * shape.rect.size.height;
         if (area < pressedArea) {
             pressedArea = area;
@@ -746,7 +808,7 @@ void LiquidGlassPanel::draw() {
         float w = shape.rect.size.width;
         float h = shape.rect.size.height;
         float radius = std::clamp(shape.radius, 1.f, std::min(w, h) * .5f);
-        bool control = std::min(w, h) <= 40.f;
+        bool control = compactSurface(shape.rect);
         float lift = control ? .03f : 0.f;
         float rim = std::clamp(shape.border.a * .9f + (control ? .08f : 0.f), .05f, .4f);
 
@@ -773,6 +835,8 @@ void LiquidGlassPanel::draw() {
         g_lensProgram->setUniformLocationWith1f(g_lens.floor, std::clamp(shape.floor, 0.f, 1.f));
         g_lensProgram->setUniformLocationWith2f(g_lens.look, rim, lift);
         GLfloat const quad[8] = {x, y, x + w, y, x, y + h, x + w, y + h};
+        // The pointers below are CPU memory, so no buffer object may be bound.
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
         glVertexAttribPointer(kCCVertexAttrib_Position, 2, GL_FLOAT, GL_FALSE, 0, quad);
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     }

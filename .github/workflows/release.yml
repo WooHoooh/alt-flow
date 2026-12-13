@@ -25,7 +25,7 @@ on:
       tag:
         description: 'Version to publish, with the v (creates the tag and the release)'
         required: true
-        default: 'v2.1.0'
+        default: 'v2.3.1'
       draft:
         description: 'Keep the release as a draft (only you can see it)'
         type: boolean
