@@ -109,6 +109,34 @@ jobs:
           bindings-ref: ${{ matrix.config.bindings-ref }}
           configure-args: ${{ matrix.config.configure-args }}
 
+      # The runner's step log needs repository admin rights over the API, so a failed Windows
+      # build saves its own log as an artifact instead. Remove these two steps when Windows is
+      # green again.
+      - name: Save the Windows build log
+        if: failure() && runner.os == 'Windows'
+        shell: bash
+        run: |
+          set +e
+          if [ ! -f build/build.ninja ]; then
+            echo "Re-running configure because build/build.ninja is missing" > build-log.txt
+            cmake -B build -DCMAKE_BUILD_TYPE=Release \
+              -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+              -DCMAKE_CXX_SCAN_FOR_MODULES=OFF \
+              -DGEODE_CODEGEN_CMAKE_ARGS="-DCMAKE_C_COMPILER=clang;-DCMAKE_CXX_COMPILER=clang++;-G Ninja" \
+              -G Ninja -DGEODE_DONT_INSTALL_MODS=ON -DGEODE_TARGET_PLATFORM=Win64 >> build-log.txt 2>&1
+          else
+            : > build-log.txt
+          fi
+          cmake --build build --config Release --parallel >> build-log.txt 2>&1
+          tail -n 150 build-log.txt
+
+      - name: Upload the Windows build log
+        if: failure() && runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-build-log-${{ github.job }}-${{ matrix.config.id }}
+          path: build-log.txt
+
   package:
     name: Package builds (GD 2.2091)
     runs-on: ubuntu-latest
@@ -237,6 +265,34 @@ jobs:
           # exactly those. This job uploads its own packages under the geode-2081-* names instead.
           combine: false
           target: ${{ matrix.config.target }}
+
+      # The runner's step log needs repository admin rights over the API, so a failed Windows
+      # build saves its own log as an artifact instead. Remove these two steps when Windows is
+      # green again.
+      - name: Save the Windows build log
+        if: failure() && runner.os == 'Windows'
+        shell: bash
+        run: |
+          set +e
+          if [ ! -f build/build.ninja ]; then
+            echo "Re-running configure because build/build.ninja is missing" > build-log.txt
+            cmake -B build -DCMAKE_BUILD_TYPE=Release \
+              -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+              -DCMAKE_CXX_SCAN_FOR_MODULES=OFF \
+              -DGEODE_CODEGEN_CMAKE_ARGS="-DCMAKE_C_COMPILER=clang;-DCMAKE_CXX_COMPILER=clang++;-G Ninja" \
+              -G Ninja -DGEODE_DONT_INSTALL_MODS=ON -DGEODE_TARGET_PLATFORM=Win64 >> build-log.txt 2>&1
+          else
+            : > build-log.txt
+          fi
+          cmake --build build --config Release --parallel >> build-log.txt 2>&1
+          tail -n 150 build-log.txt
+
+      - name: Upload the Windows build log
+        if: failure() && runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-build-log-${{ github.job }}-${{ matrix.config.id }}
+          path: build-log.txt
 
       - name: Upload the GD 2.2081 build
         if: ${{ always() && steps.build.outcome == 'success' }}
