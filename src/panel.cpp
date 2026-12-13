@@ -292,7 +292,9 @@ public:
         return nullptr;
     }
 
-    void close() { onClose(nullptr); }
+    void close() {
+        if (!m_closing) onClose(nullptr);
+    }
 
     ~AAPanel() override {
         if (s_open == this) s_open = nullptr;
@@ -306,6 +308,7 @@ protected:
     CCDrawNode* m_back = nullptr;  // shadows and the card surface
     CCDrawNode* m_draw = nullptr;  // everything on the card
     bool m_glassSession = false;   // the shared backdrop belongs to this open panel
+    bool m_closing = false;        // F5 or a double tap must not close the popup twice
     float m_glassRetry = 0.f;      // asks for the capture again while it is missing
     CCSize m_builtFor{0.f, 0.f};   // window size the panel was laid out for
     CCMenu* m_menu = nullptr;
@@ -356,6 +359,8 @@ protected:
     }
 
     void onClose(CCObject* sender) override {
+        if (m_closing) return;
+        m_closing = true;
         if (m_tut >= 0) finishTutorial();
         Popup::onClose(sender);
     }
