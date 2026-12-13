@@ -41,21 +41,20 @@ constexpr int kBlurRounds = 2;
 
 CCGLProgram* g_lensProgram = nullptr;
 CCGLProgram* g_blurProgram = nullptr;
-GLint g_blurTexture = -1;
 GLint g_blurStep = -1;
 
 struct LensUniforms {
-    GLint mvp = -1;
-    GLint texture = -1;
     GLint pixel = -1;
     GLint uvPerLocal = -1;
     GLint adapt = -1;
     GLint light = -1;
-    GLint floorColor = -1;
+    GLint floorRG = -1;
+    GLint floorB = -1;
     GLint origin = -1;
     GLint size = -1;
     GLint radius = -1;
-    GLint tint = -1;
+    GLint tintRG = -1;
+    GLint tintBA = -1;
     GLint look = -1;
     GLint floor = -1;
 } g_lens;
@@ -118,18 +117,17 @@ char const* const kBlurFragment =
 
 char const* const kLensVertex =
     "attribute vec4 a_position;\n"
-    "uniform mat4 u_mvp;\n"
     "uniform vec2 u_origin;\n"
     "uniform vec2 u_size;\n"
     "varying vec2 v_local;\n"
     "varying vec2 v_screen;\n"
     "varying vec2 v_center;\n"
     "void main() {\n"
-    "  vec4 pos = u_mvp * vec4(a_position.xy, 0.0, 1.0);\n"
+    "  vec4 pos = CC_MVPMatrix * vec4(a_position.xy, 0.0, 1.0);\n"
     "  gl_Position = pos;\n"
     "  v_local = a_position.xy - u_origin;\n"
     "  v_screen = pos.xy / pos.w * 0.5 + 0.5;\n"
-    "  vec4 c = u_mvp * vec4(u_origin + u_size * 0.5, 0.0, 1.0);\n"
+    "  vec4 c = CC_MVPMatrix * vec4(u_origin + u_size * 0.5, 0.0, 1.0);\n"
     "  v_center = c.xy / c.w * 0.5 + 0.5;\n"
     "}\n";
 
@@ -151,12 +149,14 @@ char const* const kLensFragment =
     "uniform vec2 u_size;\n"
     "uniform float u_radius;\n"
     "uniform float u_pixel;\n"
-    "uniform vec4 u_tint;\n"
+    "uniform vec2 u_tintRG;\n"
+    "uniform vec2 u_tintBA;\n"
     "uniform vec2 u_look;\n"
     "uniform vec2 u_uvPerLocal;\n"
     "uniform float u_adapt;\n"
     "uniform float u_light;\n"
-    "uniform vec3 u_floorColor;\n"
+    "uniform vec2 u_floorRG;\n"
+    "uniform float u_floorB;\n"
     "uniform float u_floor;\n"
     "const float POWER = 3.0;\n"
     "const float A = 0.7; const float B = 2.3; const float C = 5.2; const float D = 6.9; const float FPOW = 1.0;\n"
@@ -192,10 +192,11 @@ char const* const kLensFragment =
     "  float lum = dot(col, vec3(0.299, 0.587, 0.114));\n"
     "  col = u_adapt > 0.0 ? col * (1.0 - 0.62 * smoothstep(0.28, 0.95, lum))\n"
     "                      : mix(col, vec3(1.0), 0.55 * (1.0 - smoothstep(0.05, 0.6, lum)));\n"
-    "  col = mix(col, u_floorColor, u_floor);\n"
+    "  col = mix(col, vec3(u_floorRG, u_floorB), u_floor);\n"
     "  float angle = atan(p.y / u_size.y, p.x / u_size.x);\n"
     "  col *= sin(angle - u_light) * GLOW_WEIGHT * smoothstep(GLOW_EDGE0, GLOW_EDGE1, dist) + 1.0 + GLOW_BIAS;\n"
-    "  col = mix(col, u_tint.rgb, u_tint.a) + u_look.y + (1.0 - bend) * 0.22;\n"
+    "  vec4 tint = vec4(u_tintRG, u_tintBA);\n"
+    "  col = mix(col, tint.rgb, tint.a) + u_look.y + (1.0 - bend) * 0.22;\n"
     "  float rim = clamp(1.0 - (-sd * u_pixel) / 1.6, 0.0, 1.0);\n"
     "  col += rim * u_look.x * (0.2 + 0.8 * abs(sin(angle - u_light)));\n"
     "  gl_FragColor = vec4(col, alpha);\n"
@@ -255,20 +256,19 @@ bool ensurePrograms() {
         geode::log::warn("Liquid Glass: shaders failed to build, keeping the flat fallback");
         return false;
     }
-    g_lens.mvp = g_lensProgram->getUniformLocationForName("u_mvp");
-    g_lens.texture = g_lensProgram->getUniformLocationForName("u_texture");
     g_lens.pixel = g_lensProgram->getUniformLocationForName("u_pixel");
     g_lens.uvPerLocal = g_lensProgram->getUniformLocationForName("u_uvPerLocal");
     g_lens.adapt = g_lensProgram->getUniformLocationForName("u_adapt");
     g_lens.light = g_lensProgram->getUniformLocationForName("u_light");
-    g_lens.floorColor = g_lensProgram->getUniformLocationForName("u_floorColor");
+    g_lens.floorRG = g_lensProgram->getUniformLocationForName("u_floorRG");
+    g_lens.floorB = g_lensProgram->getUniformLocationForName("u_floorB");
     g_lens.origin = g_lensProgram->getUniformLocationForName("u_origin");
     g_lens.size = g_lensProgram->getUniformLocationForName("u_size");
     g_lens.radius = g_lensProgram->getUniformLocationForName("u_radius");
-    g_lens.tint = g_lensProgram->getUniformLocationForName("u_tint");
+    g_lens.tintRG = g_lensProgram->getUniformLocationForName("u_tintRG");
+    g_lens.tintBA = g_lensProgram->getUniformLocationForName("u_tintBA");
     g_lens.look = g_lensProgram->getUniformLocationForName("u_look");
     g_lens.floor = g_lensProgram->getUniformLocationForName("u_floor");
-    g_blurTexture = g_blurProgram->getUniformLocationForName("u_texture");
     g_blurStep = g_blurProgram->getUniformLocationForName("u_blurStep");
     return true;
 }
@@ -324,7 +324,6 @@ CCRenderTexture* blurPass(CCTexture2D* source, float width, float height, float 
 
     target->begin();
     g_blurProgram->use();
-    g_blurProgram->setUniformLocationWith1i(g_blurTexture, 0);
     g_blurProgram->setUniformLocationWith2f(g_blurStep,
                 dirX * step / std::max(1.f, static_cast<float>(texture->getPixelsWide())),
                 dirY * step / std::max(1.f, static_cast<float>(texture->getPixelsHigh())));
@@ -492,7 +491,6 @@ void invalidate() {
         g_blurProgram->release();
         g_blurProgram = nullptr;
     }
-    g_blurTexture = -1;
     g_blurStep = -1;
     freeBackdrop();
     g_programsFailed = false;
@@ -700,14 +698,9 @@ void LiquidGlassPanel::draw() {
     }
 
     g_lensProgram->use();
-    kmMat4 projection;
-    kmMat4 modelView;
-    kmMat4 mvp;
-    kmGLGetMatrix(KM_GL_PROJECTION, &projection);
-    kmGLGetMatrix(KM_GL_MODELVIEW, &modelView);
-    kmMat4Multiply(&mvp, &projection, &modelView);
-    g_lensProgram->setUniformLocationWithMatrix4fv(g_lens.mvp, mvp.mat, 1);
-    g_lensProgram->setUniformLocationWith1i(g_lens.texture, 0);
+    // Cocos fills CC_MVPMatrix from the matrices it has already applied for this node. This is the
+    // same built-in path the Windows-linked glass card used, so no matrix entry point is needed.
+    g_lensProgram->setUniformsForBuiltins();
 
     auto transform = nodeToWorldTransform();
     float worldScale = std::sqrt(transform.a * transform.a + transform.b * transform.b);
@@ -722,8 +715,9 @@ void LiquidGlassPanel::draw() {
     // A dark panel dims the bright parts of the backdrop so light text stays readable.
     g_lensProgram->setUniformLocationWith1f(g_lens.adapt, 1.f);
     g_lensProgram->setUniformLocationWith1f(g_lens.light, g_light);
-    g_lensProgram->setUniformLocationWith3f(g_lens.floorColor,
-                g_surfaceColor.r / 255.f, g_surfaceColor.g / 255.f, g_surfaceColor.b / 255.f);
+    g_lensProgram->setUniformLocationWith2f(g_lens.floorRG,
+                g_surfaceColor.r / 255.f, g_surfaceColor.g / 255.f);
+    g_lensProgram->setUniformLocationWith1f(g_lens.floorB, g_surfaceColor.b / 255.f);
 
     ccGLBindTexture2D(g_backdropTexture->getName());
     ccGLBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -773,7 +767,8 @@ void LiquidGlassPanel::draw() {
         g_lensProgram->setUniformLocationWith2f(g_lens.origin, x, y);
         g_lensProgram->setUniformLocationWith2f(g_lens.size, w, h);
         g_lensProgram->setUniformLocationWith1f(g_lens.radius, radius);
-        g_lensProgram->setUniformLocationWith4f(g_lens.tint, shape.fill.r, shape.fill.g, shape.fill.b, shape.fill.a);
+        g_lensProgram->setUniformLocationWith2f(g_lens.tintRG, shape.fill.r, shape.fill.g);
+        g_lensProgram->setUniformLocationWith2f(g_lens.tintBA, shape.fill.b, shape.fill.a);
         g_lensProgram->setUniformLocationWith1f(g_lens.floor, std::clamp(shape.floor, 0.f, 1.f));
         g_lensProgram->setUniformLocationWith2f(g_lens.look, rim, lift);
         GLfloat const quad[8] = {x, y, x + w, y, x, y + h, x + w, y + h};
