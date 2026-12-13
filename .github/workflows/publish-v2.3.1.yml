@@ -11,6 +11,8 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
       - name: Download the GD 2.2091 package
         uses: actions/download-artifact@v4
         with:
