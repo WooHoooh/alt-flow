@@ -36,6 +36,12 @@ jobs:
           g++ -std=c++20 -Wall -Wextra -Werror tests/assist_test.cpp -o assist_test
           ./assist_test
 
+      - name: Check the updater
+        shell: bash
+        run: |
+          g++ -std=c++20 -Wall -Wextra -Werror tests/update_test.cpp -o update_test
+          ./update_test
+
   # ------------------------------------------------------------------ 2.2091
   # The current target: Geode 6.x / GD 2.2091. Every platform is built from the same checkout and
   # the platform packages are merged into one package by the `package` job below.

@@ -19,7 +19,6 @@ using namespace geode::prelude;
 namespace {
 
 constexpr char const* kLatestRelease = "https://api.github.com/repos/WooHoooh/alt-flow/releases/latest";
-constexpr char const* kAssetName = "lumin.altflow.geode";
 
 // the version this copy of the mod is, as text; empty if it can't be read (then it never nags)
 std::string installedVersion() {
@@ -212,7 +211,9 @@ public:
             auto body = res.string();
             if (!body) return;
             std::string tag = aa::update::field(body.unwrap(), "tag_name");
-            std::string url = aa::update::assetUrl(body.unwrap(), kAssetName);
+            // a 2.2081 install needs its own package; the 2.2091 one would not load there
+            auto asset = aa::update::assetName(Loader::get()->getGameVersion());
+            std::string url = aa::update::assetUrl(body.unwrap(), asset);
             std::string mine = installedVersion();
             if (url.empty() || !aa::update::newer(tag, mine)) return;
             m_url = url;

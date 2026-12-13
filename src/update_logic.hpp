@@ -69,6 +69,13 @@ inline std::string field(std::string_view json, std::string_view key, size_t fro
     return "";
 }
 
+// The release file for this game version. GD 2.2081 runs the Geode 5 build of the mod, which is a
+// different package: its binary is for 2.2081 and will not load on 2.2091, or the other way round.
+inline std::string assetName(std::string_view gameVersion) {
+    if (gameVersion.starts_with("2.2081")) return "lumin.altflow-2.2081.geode";
+    return "lumin.altflow.geode";
+}
+
 // The download link of the release file called `fileName`; empty if the release doesn't have it.
 inline std::string assetUrl(std::string_view json, std::string_view fileName) {
     size_t from = 0;
