@@ -1,4 +1,4 @@
-# Unreleased
+# v2.4.0
 - The panel can be picked up and moved with a finger or the mouse. Grab it anywhere except on a button, a stepper, a switch or a tile; the drag dots in the header show the handle, and the tour now points at them. The whole card, with its glass, buttons and text, moves together and stays fully on screen at any size. A second finger never takes the card from the one moving it.
 - The card remembers where you left it, as a share of the screen, so it comes back there after a restart or a rotation. The round target button next to the switch puts it back in the middle.
 - The Liquid Glass moves with the card: the blur, the refraction at the rim and the edge light stay on the glass at its new place, over the real paused game behind it. The glass is not captured again while you drag, so there is no frozen picture, stretch or ghost at the old place. Classic moves the same way without the glass.
