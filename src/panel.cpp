@@ -11,6 +11,7 @@
 #include <Geode/ui/Notification.hpp>
 #include <Geode/ui/Popup.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cctype>
 #include <cmath>
@@ -24,6 +25,7 @@ namespace {
 // ---- layout, in panel units (the card is scaled to fit the screen) ----
 constexpr float W = 396.f, H = 276.f, PAD = 18.f;
 constexpr float HEAD = 48.f, FOOT = 30.f;
+constexpr float kGripX = 194.f; // the drag dots in the header
 constexpr float TOP = 186.f, BOTTOM = 36.f; // content area between the tabs and the footer
 constexpr float GAP = 12.f;
 constexpr float kColW = (W - 2 * PAD - GAP) / 2;
@@ -215,6 +217,8 @@ CCRect join(CCRect a, CCRect b) {
 CCRect masterRect() { return {W - PAD - 24 - 8 - 24 - 12 - 56, H - HEAD / 2 - 12, 56, 24}; }
 CCRect helpRect() { return {W - PAD - 24 - 8 - 24, H - HEAD / 2 - 12, 24, 24}; }
 CCRect closeRect() { return {W - PAD - 24, H - HEAD / 2 - 12, 24, 24}; }
+CCRect resetPosRect() { return {masterRect().getMinX() - 8 - 22, H - HEAD / 2 - 11, 22, 22}; }
+CCRect gripRect() { return {kGripX - 6, H - HEAD / 2 - 8, 18, 16}; }
 CCRect tabsRect() { return {PAD, H - HEAD - 8 - 26, W - 2 * PAD, 26}; }
 float tabSlot() { return (tabsRect().size.width - 6) / 4; }
 float tabCenterX(int tab) { return tabsRect().getMinX() + 3 + tabSlot() * (tab + .5f); }
@@ -254,6 +258,8 @@ std::vector<TutorialStep> const& tutorialSteps() {
         {0, {}, "Quick tour", "Spam fast enough and the\nassist takes over at a steady\nspeed. Here's how it works.", nullptr},
         {0, masterRect(), "On / off", "Turns the assist on or off.\nF7 does it too.", "Turns the assist on or off."},
         {0, helpRect(), "Replay", "Tap ? any time to watch\nthis tour again.", nullptr},
+        {0, gripRect(), "Move the panel",
+         "After the tour, grab the dots\nor any empty part of the card\nto move the panel.", nullptr},
         {0, tabsRect(), "Four pages", "Live, Speed, Modes and Wave.\nTap one to switch pages.", nullptr},
         {0, statusCardRect(), "Live", "Your CPS while you play. It\nturns green and shows the\nassist's speed when it's on.", nullptr},
         {0, {activityRect().getMinX(), TOP - 62, activityRect().size.width, 62}, "Activity",
@@ -303,12 +309,27 @@ public:
 
 protected:
     CCNode* m_anim = nullptr; // only for the opening motion
+    CCNode* m_pan = nullptr;  // the drag offset; the whole card, its glass and its buttons are below it
     CCNode* m_root = nullptr;
     CCNode* m_logo = nullptr; // the mod's own icon, from the packaged logo.png
     CCDrawNode* m_back = nullptr;  // shadows and the card surface
     CCDrawNode* m_draw = nullptr;  // everything on the card
     bool m_glassSession = false;   // the shared backdrop belongs to this open panel
     bool m_closing = false;        // F5 or a double tap must not close the popup twice
+    float m_centerX = .5f;         // where the card sits, as a share of the screen (saved)
+    float m_centerY = .5f;
+    CCPoint m_panOffset{0.f, 0.f}; // ...and in points from the middle of the screen
+    bool m_dragging = false;
+    bool m_dragMoved = false;      // a press that has passed the wobble of a tap
+    CCTouch* m_panTouch = nullptr; // the touch that owns the drag, so a second finger cannot end it
+    CCPoint m_dragTouchStart{0.f, 0.f};
+    CCPoint m_dragOffsetStart{0.f, 0.f};
+    CCPoint m_dragPrev{0.f, 0.f};
+    CCPoint m_dragVelocity{0.f, 0.f};
+    bool m_settling = false;       // a short spring after the release, or the glide back to the middle
+    CCPoint m_settleTarget{0.f, 0.f};
+    CCPoint m_settleVelocity{0.f, 0.f};
+    std::vector<CCRect> m_noDrag;  // rows with their own value controls: a press there never moves the card
     float m_glassRetry = 0.f;      // asks for the capture again while it is missing
     CCSize m_builtFor{0.f, 0.f};   // window size the panel was laid out for
     CCMenu* m_menu = nullptr;
@@ -337,16 +358,26 @@ protected:
         s_open = this;
         m_bgSprite->setVisible(false);
         m_closeBtn->setVisible(false);
+        // Where the card was left last time, as a share of the screen, so a new screen size keeps it.
+        double savedX = mod()->getSavedValue<double>("panel-pos-x", .5);
+        double savedY = mod()->getSavedValue<double>("panel-pos-y", .5);
+        m_centerX = std::isfinite(savedX) ? std::clamp(static_cast<float>(savedX), 0.f, 1.f) : .5f;
+        m_centerY = std::isfinite(savedY) ? std::clamp(static_cast<float>(savedY), 0.f, 1.f) : .5f;
         m_anim = CCNode::create();
         m_anim->setContentSize({W, H});
         m_anim->setAnchorPoint({.5f, .5f});
         m_anim->setPosition({W / 2, H / 2});
         m_mainLayer->addChild(m_anim);
+        m_pan = CCNode::create();
+        m_pan->setContentSize({W, H});
+        m_pan->setAnchorPoint({.5f, .5f});
+        m_pan->setPosition({W / 2, H / 2});
+        m_anim->addChild(m_pan);
         m_root = CCNode::create();
         m_root->setContentSize({W, H});
         m_root->setAnchorPoint({.5f, .5f});
         m_root->setPosition({W / 2, H / 2});
-        m_anim->addChild(m_root);
+        m_pan->addChild(m_root);
         m_anim->setScale(.94f);
         m_anim->runAction(CCEaseExponentialOut::create(CCScaleTo::create(.22f, 1.f)));
         if (!mod()->getSavedValue<bool>("tutorial-done", false) || flag("replay-tutorial")) startTutorial();
@@ -361,6 +392,11 @@ protected:
     void onClose(CCObject* sender) override {
         if (m_closing) return;
         m_closing = true;
+        if (m_dragging) { // a close in the middle of a drag still remembers where the card is
+            m_dragging = false;
+            m_panTouch = nullptr;
+            savePan();
+        }
         if (m_tut >= 0) finishTutorial();
         Popup::onClose(sender);
     }
@@ -371,19 +407,178 @@ protected:
         if (g_glass && touch) aa::glass::pointer(touch->getLocation());
     }
 
+    // The popup is a full-screen layer and takes every touch before its menus, so this one path
+    // reaches the whole card, even the part that has moved past the popup's middle. A press on a
+    // control is left to the menus; a second finger never takes the card from the first.
     bool ccTouchBegan(CCTouch* touch, CCEvent* event) override {
         followTouch(touch);
+        if (!m_dragging && dragBegin(touch->getLocation())) {
+            m_panTouch = touch;
+            return true;
+        }
         return Popup::ccTouchBegan(touch, event);
     }
 
     void ccTouchMoved(CCTouch* touch, CCEvent* event) override {
         followTouch(touch);
+        if (m_dragging && touch == m_panTouch) return dragMove(touch->getLocation());
         Popup::ccTouchMoved(touch, event);
     }
 
     void ccTouchEnded(CCTouch* touch, CCEvent* event) override {
         followTouch(touch);
+        if (m_dragging && touch == m_panTouch) return dragEnd();
         Popup::ccTouchEnded(touch, event);
+    }
+
+    void ccTouchCancelled(CCTouch* touch, CCEvent* event) override {
+        if (m_dragging && touch == m_panTouch) dragEnd();
+        Popup::ccTouchCancelled(touch, event);
+    }
+
+    // ---- position: the card can be picked up and put down anywhere on the screen ----
+
+    static float worldScaleOf(CCNode* node) {
+        if (!node) return 1.f;
+        auto t = node->nodeToWorldTransform();
+        float s = std::sqrt(t.a * t.a + t.b * t.b);
+        return s > .01f ? s : 1.f;
+    }
+
+    // Keep the whole card on screen, with a small margin, at any window size or aspect ratio.
+    CCPoint clampPan(CCPoint offset) const {
+        auto win = CCDirector::get()->getWinSize();
+        constexpr float margin = 4.f;
+        float limitX = std::max(0.f, win.width * .5f - W * m_baseScale * .5f - margin);
+        float limitY = std::max(0.f, win.height * .5f - H * m_baseScale * .5f - margin);
+        return {std::clamp(offset.x, -limitX, limitX), std::clamp(offset.y, -limitY, limitY)};
+    }
+
+    void applyPan() {
+        if (m_pan) m_pan->setPosition({W / 2 + m_panOffset.x, H / 2 + m_panOffset.y});
+    }
+
+    void setPan(CCPoint offset, bool remember) {
+        m_panOffset = clampPan(offset);
+        applyPan();
+        if (!remember) return;
+        auto win = CCDirector::get()->getWinSize();
+        if (win.width <= 0.f || win.height <= 0.f) return;
+        m_centerX = std::clamp(.5f + m_panOffset.x / win.width, 0.f, 1.f);
+        m_centerY = std::clamp(.5f + m_panOffset.y / win.height, 0.f, 1.f);
+    }
+
+    void restorePan() {
+        auto win = CCDirector::get()->getWinSize();
+        m_panOffset = clampPan({(m_centerX - .5f) * win.width, (m_centerY - .5f) * win.height});
+        applyPan();
+    }
+
+    void savePan() {
+        mod()->setSavedValue<double>("panel-pos-x", m_centerX);
+        mod()->setSavedValue<double>("panel-pos-y", m_centerY);
+    }
+
+    // The way back to the middle; the card glides there instead of jumping.
+    void resetPan() {
+        m_centerX = m_centerY = .5f;
+        savePan();
+        m_dragging = false;
+        m_panTouch = nullptr;
+        m_settleTarget = CCPointZero;
+        m_settleVelocity = CCPointZero;
+        m_settling = true;
+    }
+
+    // A press belongs to the card when it lands on the card but not on a control. Small wobbles
+    // are still a tap, so the card only starts moving after 5 points.
+    bool dragBegin(CCPoint world) {
+        if (m_tut >= 0 || m_closing || !m_root || !m_pan) return false;
+        CCPoint local = m_root->convertToNodeSpace(world);
+        if (local.x < 0.f || local.y < 0.f || local.x > W || local.y > H) return false;
+        if (overControl(local)) return false;
+        if (anotherPopupOpen()) return false; // a settings window on top keeps the card still
+        m_settling = false;
+        m_dragging = true;
+        m_dragMoved = false;
+        m_dragTouchStart = world;
+        m_dragOffsetStart = m_panOffset;
+        m_dragPrev = m_panOffset;
+        m_dragVelocity = CCPointZero;
+        if (g_glass) aa::glass::pointer(world, true);
+        return true;
+    }
+
+    void dragMove(CCPoint world) {
+        if (!m_dragging || !m_pan) return;
+        CCPoint delta = world - m_dragTouchStart;
+        if (!m_dragMoved && std::abs(delta.x) + std::abs(delta.y) < 5.f) return;
+        m_dragMoved = true;
+        setPan(m_dragOffsetStart + delta / worldScaleOf(m_pan->getParent()), true);
+    }
+
+    void dragEnd() {
+        if (!m_dragging) return;
+        m_dragging = false;
+        m_panTouch = nullptr;
+        if (m_dragMoved) {
+            savePan();
+            // A small carry from the release speed, then a short spring back to the spot: the card
+            // settles instead of stopping dead, without bouncing around.
+            m_settleTarget = m_panOffset;
+            m_settleVelocity = m_dragVelocity * .07f;
+            m_settling = true;
+        }
+        m_dragMoved = false;
+    }
+
+    void stepPan(float dt) {
+        float span = std::min(std::max(dt, 0.f), .05f);
+        if (m_dragging && m_dragMoved && span > .0001f) {
+            CCPoint v = (m_panOffset - m_dragPrev) / span;
+            m_dragVelocity = m_dragVelocity * .55f + v * .45f;
+            float speed = std::sqrt(m_dragVelocity.x * m_dragVelocity.x + m_dragVelocity.y * m_dragVelocity.y);
+            if (speed > 300.f) m_dragVelocity = m_dragVelocity * (300.f / speed);
+            m_dragPrev = m_panOffset;
+        }
+        if (!m_settling) return;
+        CCPoint d = m_panOffset - m_settleTarget;
+        m_settleVelocity -= (d * 240.f + m_settleVelocity * 24.f) * span;
+        CCPoint next = m_panOffset + m_settleVelocity * span;
+        CCPoint inside = clampPan(next);
+        if (std::abs(inside.x - next.x) > .01f || std::abs(inside.y - next.y) > .01f) {
+            m_settleVelocity = CCPointZero; // the spring must not push the card off the screen
+        }
+        m_panOffset = inside;
+        applyPan();
+        if (std::abs(m_panOffset.x - m_settleTarget.x) < .15f && std::abs(m_panOffset.y - m_settleTarget.y) < .15f &&
+            std::abs(m_settleVelocity.x) < 2.f && std::abs(m_settleVelocity.y) < 2.f) {
+            m_panOffset = m_settleTarget;
+            m_settleVelocity = CCPointZero;
+            m_settling = false;
+            applyPan();
+        }
+    }
+
+    // Does this point in the card's own space sit on a button, a switch, a stepper or a tile?
+    // Hit areas come from the real menu items, so they stay right at every panel scale and font.
+    bool overControl(CCPoint local) {
+        if (!m_menu || !m_root) return false;
+        for (auto const& r : m_noDrag) {
+            if (r.containsPoint(local)) return true;
+        }
+        auto* children = m_menu->getChildren();
+        if (!children) return false;
+        for (unsigned i = 0; i < children->count(); ++i) {
+            auto* item = typeinfo_cast<CCMenuItem*>(children->objectAtIndex(i));
+            if (!item || !item->isVisible() || !item->isEnabled()) continue;
+            CCPoint a = m_root->convertToNodeSpace(item->convertToWorldSpace(CCPointZero));
+            CCPoint b = m_root->convertToNodeSpace(item->convertToWorldSpace(
+                CCPoint(item->getContentSize().width, item->getContentSize().height)));
+            CCRect r{std::min(a.x, b.x), std::min(a.y, b.y), std::abs(b.x - a.x), std::abs(b.y - a.y)};
+            if (r.containsPoint(local)) return true;
+        }
+        return false;
     }
 
     // ---- building blocks ----
@@ -436,6 +631,7 @@ protected:
 
     // name on the left, a - value + capsule on the right
     void stepperRow(CCRect r, Stepper const& s) {
+        m_noDrag.push_back(r); // the whole row is a setting, so a press on it belongs to the value
         surface(m_draw, r, 8, surfaceCard());
         label(s.name, FontKind::Body, 11.f, cSub(), {r.getMinX() + 10, r.getMidY()}, {0.f, .5f}, nullptr, r.size.width - 112);
         int v = num(s.key);
@@ -519,11 +715,17 @@ protected:
     void build() {
         loadTheme();
         m_root->removeAllChildren();
+        m_noDrag.clear();
         m_tutShade = nullptr;
         m_cpsLabel = nullptr;
         auto win = CCDirector::get()->getWinSize();
+        bool firstLayout = m_builtFor.width <= .5f;
+        bool resized = !firstLayout &&
+                       (std::abs(win.width - m_builtFor.width) > .5f || std::abs(win.height - m_builtFor.height) > .5f);
         m_builtFor = win;
         m_baseScale = std::min({num("ui-panel-size") / 100.f, (win.width - 8) / W, (win.height - 8) / H});
+        // A new open or a rotated phone puts the card back where it was left; a tab change keeps it.
+        if (firstLayout || resized) restorePan();
         applyCardSpring();
 
         m_back = drawNode();
@@ -591,7 +793,30 @@ protected:
             m_logo->setScale(26.f / 50.f); // the logo node is 50x50
             m_logo->setPosition({PAD + 13, cy});
         }
-        label("Alt Flow", FontKind::Display, 17.f, cText(), {PAD + 36, cy + 1}, {0.f, .5f}, nullptr, masterRect().getMinX() - PAD - 36 - 10);
+        label("Alt Flow", FontKind::Display, 17.f, cText(), {PAD + 36, cy + 1}, {0.f, .5f}, nullptr, kGripX - 10 - PAD - 36);
+
+        // The drag dots: a quiet handle that shows the whole card can be picked up and moved.
+        for (int row = -1; row <= 1; ++row) {
+            for (int col = 0; col < 2; ++col) {
+                m_draw->drawCircle({kGripX + col * 5.f, cy + row * 4.f}, 1.2f, c4(cMute(), .8f), 0, {0, 0, 0, 0}, 8);
+            }
+        }
+
+        // Back to the middle. The card glides there, and the saved place is cleared too.
+        button(resetPosRect(), [this](CCDrawNode* d, CCNode* face) {
+            auto sz = face->getContentSize();
+            if (g_glass) surface(d, {0, 0, sz.width, sz.height}, sz.width / 2, surfaceInset());
+            else d->drawCircle({sz.width / 2, sz.height / 2}, sz.width / 2, surfaceInset(), 0, {0, 0, 0, 0}, 24);
+            float cx = sz.width / 2, cyy = sz.height / 2;
+            ccColor4F ink = c4(cSub());
+            d->drawCircle({cx, cyy}, 5.2f, {0, 0, 0, 0}, 1.f, ink, 20);
+            d->drawCircle({cx, cyy}, 1.5f, ink, 0, {0, 0, 0, 0}, 8);
+            for (int i = 0; i < 4; ++i) {
+                float a = i * 1.5707963f;
+                d->drawSegment({cx + std::cos(a) * 7.f, cyy + std::sin(a) * 7.f},
+                               {cx + std::cos(a) * 9.f, cyy + std::sin(a) * 9.f}, 1.f, ink);
+            }
+        }, [this] { resetPan(); });
 
         bool on = flag("enabled");
         button(masterRect(), [this, on](CCDrawNode* d, CCNode* face) {
@@ -989,6 +1214,7 @@ protected:
             m_spring = std::clamp(m_spring + m_springV * step, .90f, 1.06f);
             applyCardSpring();
         }
+        stepPan(dt);
         if (m_tut >= 0) tutorialFrame(dt);
         m_clock += dt;
         if (!m_dirty && m_tab == 0 && m_clock >= .1f) {
