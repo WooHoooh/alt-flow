@@ -31,4 +31,13 @@ void toggleAssist();
 void togglePanel();
 bool panelOpen(); // the control panel is on screen (the draggable pause button ignores touches then)
 
+// Per-level profiles (main.cpp). A level keeps its own gameplay settings; a level without one
+// uses the default. The panel calls these when it saves, resets or closes.
+constexpr float kProfileSaveInterval = .75f; // seconds between checks for changed settings
+bool levelProfileAvailable();
+bool saveLevelProfileNow();
+void flushLevelProfile();
+bool resetLevelProfileToDefault();
+void refreshDefaultProfile();
+
 } // namespace aa

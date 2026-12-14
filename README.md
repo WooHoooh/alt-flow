@@ -37,6 +37,9 @@ Open the panel from the Alt Flow logo in the pause menu (drag it wherever you li
 ## Panel theme
 In the mod's settings under **Panel**, set **Theme** to **Classic** or **Glass**. Classic is the original flat dark card. Glass blurs and bends the paused game behind the card, rows and tabs with a GPU shader; small switches and round buttons frost to the panel colour so their labels stay readable. The theme changes right away, even with the panel open, and is remembered after a restart.
 
+## Level profiles
+Each level remembers its own gameplay settings. Open the panel in a level and use **Save** or **Reset level** on the Live page; edits also save by themselves when you close the panel, restart the level, finish it or leave it. **Reset level** deletes that level's profile and puts the default back, after a second tap. Levels without a profile use your default settings, which are what you have set outside a level. Levels are identified by their level ID and classic/platformer flag, not their name; levels saved on the device have their own ID space, and a level with no ID uses a hash of its level data. Profiles are kept in the mod's saved data.
+
 ## Releases and the updater
 The in-game updater reads your latest GitHub release. For it to offer an update, publish a release whose tag is newer than the installed version (for example `v2.0.1`) and attach the files `lumin.altflow.geode` and `lumin.altflow-2.2081.geode` to it. `src/updater.cpp` stands alone: delete that file and the mod builds without the updater.
 

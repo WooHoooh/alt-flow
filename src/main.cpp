@@ -3,6 +3,7 @@
 // Stop spamming and control goes straight back to you.
 
 #include "assist.hpp"
+#include "level_profiles.hpp"
 #include "shared.hpp"
 
 #include <Geode/Geode.hpp>
@@ -13,6 +14,8 @@
 #include <Geode/ui/Notification.hpp>
 
 #include <chrono>
+#include <cstdint>
+#include <string_view>
 
 using namespace geode::prelude;
 
@@ -67,6 +70,16 @@ double g_stoppedAt = -1e9;
 int g_clicks = 0;        // clicks it made since then
 int g_lastMode = -1;
 
+// per-level profiles
+aa::ProfileStore g_profiles;
+aa::ProfileValues g_profileSaved; // what is already stored for the level being played
+std::string g_profileKey;
+std::string g_profileName;
+void* g_profileOwner = nullptr; // the PlayLayer that opened this profile; set means a level is open
+float g_profilePoll = aa::kProfileSaveInterval;
+bool g_profileWarnedFull = false;
+bool g_profilesLoaded = false;
+
 std::deque<std::string> g_log;
 unsigned g_logCount = 0;
 
@@ -104,6 +117,170 @@ void readSettings() {
     for (int m : {Ship, Wave, Ufo, Swing}) {
         g_cfg.modeCps[m] = static_cast<double>(mod->getSettingValue<int64_t>(fmt::format("cps-{}", kModeKeys[m])));
     }
+}
+
+// ---- per-level profiles ----
+// A profile is the set of gameplay settings the panel edits. Theme, panel size, the CPS label and
+// the keys stay global; they describe the mod, not how a level is played.
+
+aa::ProfileValues captureProfileValues() {
+    auto* mod = Mod::get();
+    aa::ProfileValues v;
+    v.enabled = mod->getSettingValue<bool>("enabled");
+    v.trigger = static_cast<int>(mod->getSettingValue<int64_t>("trigger-cps"));
+    v.quickStart = mod->getSettingValue<bool>("quick-start");
+    v.handBack = mod->getSettingValue<std::string>("hand-back");
+    v.goStraight = mod->getSettingValue<bool>("go-straight");
+    v.rhythm = mod->getSettingValue<std::string>("rhythm");
+    v.hold = static_cast<int>(mod->getSettingValue<int64_t>("hold-percent"));
+    v.cpsShip = static_cast<int>(mod->getSettingValue<int64_t>("cps-ship"));
+    v.cpsWave = static_cast<int>(mod->getSettingValue<int64_t>("cps-wave"));
+    v.cpsUfo = static_cast<int>(mod->getSettingValue<int64_t>("cps-ufo"));
+    v.cpsSwing = static_cast<int>(mod->getSettingValue<int64_t>("cps-swing"));
+    v.targetCps = static_cast<int>(mod->getSettingValue<int64_t>("target-cps"));
+    v.waveControl = mod->getSettingValue<bool>("wave-control");
+    v.wavePath = mod->getSettingValue<std::string>("wave-path");
+    v.waveAngle = static_cast<int>(mod->getSettingValue<int64_t>("wave-angle"));
+    for (int i = 0; i < aa::kProfileModeCount; ++i) v.modes[i] = mod->getSettingValue<bool>(aa::kProfileModeKeys[i]);
+    return v;
+}
+
+template <class T>
+void setProfileSetting(char const* key, T const& value) {
+    auto* mod = Mod::get();
+    if (mod->getSettingValue<T>(key) != value) mod->setSettingValue<T>(key, value);
+}
+
+void applyProfileValues(aa::ProfileValues const& v) {
+    setProfileSetting<bool>("enabled", v.enabled);
+    setProfileSetting<int64_t>("trigger-cps", static_cast<int64_t>(v.trigger));
+    setProfileSetting<bool>("quick-start", v.quickStart);
+    setProfileSetting<std::string>("hand-back", v.handBack);
+    setProfileSetting<bool>("go-straight", v.goStraight);
+    setProfileSetting<std::string>("rhythm", v.rhythm);
+    setProfileSetting<int64_t>("hold-percent", static_cast<int64_t>(v.hold));
+    setProfileSetting<int64_t>("cps-ship", static_cast<int64_t>(v.cpsShip));
+    setProfileSetting<int64_t>("cps-wave", static_cast<int64_t>(v.cpsWave));
+    setProfileSetting<int64_t>("cps-ufo", static_cast<int64_t>(v.cpsUfo));
+    setProfileSetting<int64_t>("cps-swing", static_cast<int64_t>(v.cpsSwing));
+    setProfileSetting<int64_t>("target-cps", static_cast<int64_t>(v.targetCps));
+    setProfileSetting<bool>("wave-control", v.waveControl);
+    setProfileSetting<std::string>("wave-path", v.wavePath);
+    setProfileSetting<int64_t>("wave-angle", static_cast<int64_t>(v.waveAngle));
+    for (int i = 0; i < aa::kProfileModeCount; ++i) setProfileSetting<bool>(aa::kProfileModeKeys[i], v.modes[i]);
+    readSettings();
+}
+
+void saveLevelProfiles() {
+    Mod::get()->setSavedValue<std::string>("level-profiles-v1", g_profiles.serialize());
+}
+
+void loadLevelProfiles() {
+    if (g_profilesLoaded) return;
+    g_profilesLoaded = true;
+    auto* mod = Mod::get();
+    auto raw = mod->getSavedValue<std::string>("level-profiles-v1", "");
+    bool ok = false;
+    g_profiles = aa::ProfileStore::parse(raw, ok);
+    if (!raw.empty() && !ok) {
+        if (raw.size() <= aa::ProfileStore::kMaxText) {
+            mod->setSavedValue<std::string>("level-profiles-v1-backup", raw);
+            note("level profiles could not be read - a backup was kept");
+        }
+        else note("level profiles were too large to read - started fresh");
+    }
+    if (!g_profiles.hasDefaults()) {
+        g_profiles.setDefaults(captureProfileValues());
+        saveLevelProfiles();
+    }
+    // The game closed while a level was running (or crashed): the settings on disk are that
+    // level's, so put the default back. A clean exit to the menu clears this flag.
+    if (mod->getSavedValue<bool>("level-profile-active", false)) {
+        mod->setSavedValue<bool>("level-profile-active", false);
+        applyProfileValues(g_profiles.defaults());
+    }
+}
+
+std::uint64_t profileHash(std::string_view text, std::uint64_t hash = 14695981039346656037ull) {
+    for (unsigned char c : text) { // FNV-1a: small, fast and stable across builds
+        hash ^= c;
+        hash *= 1099511628211ull;
+    }
+    return hash;
+}
+
+// A level is identified by its own ID, never by its name. A level saved on the device gets its ID
+// from the save file, so it gets its own name space: it can have the same number as an online
+// level. Levels without an ID key on a hash of their name and level data. The platformer flag is
+// part of every key, so classic and platformer cannot share a profile.
+std::string profileKeyFor(GJGameLevel* level) {
+    if (!level) return {};
+    bool platformer = level->isPlatformer();
+    bool local = level->m_levelType == GJLevelType::Saved || level->m_levelType == GJLevelType::Editor;
+    int id = static_cast<int>(level->m_levelID);
+    if (id > 0) return fmt::format("{}-{}{}", local ? "localid" : "id", id, platformer ? "-p" : "-c");
+    auto hash = profileHash(level->m_levelName);
+    hash = profileHash(level->m_levelString, hash);
+    return fmt::format("local-{:016x}{}", hash, platformer ? "-p" : "-c");
+}
+
+bool profileFlush(void* owner, bool force) {
+    if (!g_profileOwner || owner != g_profileOwner) return false;
+    auto values = captureProfileValues();
+    if (!force && values == g_profileSaved) return false;
+    g_profileSaved = values;
+    if (values == g_profiles.defaults()) { // the default needs no profile of its own
+        if (g_profiles.remove(g_profileKey)) saveLevelProfiles();
+        return true;
+    }
+    if (!g_profiles.put({g_profileKey, g_profileName, values})) {
+        if (!g_profileWarnedFull) {
+            g_profileWarnedFull = true;
+            note("too many level profiles - this level was not saved");
+            Notification::create("Alt Flow: level profile limit reached", NotificationIcon::Warning, 2.f)->show();
+        }
+        return false;
+    }
+    saveLevelProfiles();
+    return true;
+}
+
+void profileBegin(GJGameLevel* level, void* owner) {
+    if (!level) return;
+    if (!g_profilesLoaded) loadLevelProfiles();
+    // A level that is still open saves itself first. Outside a level the settings are the default,
+    // so anything changed in the menu becomes the new default before this level's profile applies.
+    if (g_profileOwner) profileFlush(g_profileOwner, false);
+    else aa::refreshDefaultProfile();
+    g_profileOwner = owner;
+    g_profileKey = profileKeyFor(level);
+    g_profileName = aa::cleanProfileName(level->m_levelName);
+    if (g_profileName.empty()) g_profileName = g_profileKey;
+    auto const* saved = g_profiles.find(g_profileKey);
+    auto values = saved ? saved->values : g_profiles.defaults();
+    applyProfileValues(values);
+    g_profileSaved = values;
+    g_profilePoll = aa::kProfileSaveInterval;
+    g_profileWarnedFull = false;
+    Mod::get()->setSavedValue<bool>("level-profile-active", true);
+}
+
+void profileEnd(void* owner) {
+    if (!g_profileOwner || owner != g_profileOwner) return;
+    profileFlush(owner, false);
+    g_profileOwner = nullptr; // no longer a level: a late flush must not touch this profile
+    g_profileKey.clear();
+    g_profileName.clear();
+    applyProfileValues(g_profiles.defaults());
+    Mod::get()->setSavedValue<bool>("level-profile-active", false);
+}
+
+void profilePollTick(float dt, void* owner) {
+    if (!g_profileOwner || owner != g_profileOwner) return;
+    g_profilePoll -= dt;
+    if (g_profilePoll > 0.f) return;
+    g_profilePoll = aa::kProfileSaveInterval;
+    profileFlush(owner, false);
 }
 
 void send(GJBaseGameLayer* layer, bool down) {
@@ -207,6 +384,34 @@ std::deque<std::string> const& aa::eventLog() { return g_log; }
 unsigned aa::eventCount() { return g_logCount; }
 void aa::clearLog() { g_log.clear(); ++g_logCount; }
 
+bool aa::levelProfileAvailable() {
+    return g_profileOwner != nullptr;
+}
+
+bool aa::saveLevelProfileNow() {
+    return profileFlush(g_profileOwner, true);
+}
+
+void aa::flushLevelProfile() {
+    if (g_profileOwner) profileFlush(g_profileOwner, false);
+}
+
+bool aa::resetLevelProfileToDefault() {
+    if (!g_profileOwner) return false;
+    if (g_profiles.remove(g_profileKey)) saveLevelProfiles();
+    applyProfileValues(g_profiles.defaults());
+    g_profileSaved = g_profiles.defaults();
+    return true;
+}
+
+void aa::refreshDefaultProfile() {
+    if (!g_profilesLoaded || g_profileOwner) return;
+    auto values = captureProfileValues();
+    if (values == g_profiles.defaults()) return;
+    g_profiles.setDefaults(values);
+    saveLevelProfiles();
+}
+
 void aa::toggleAssist() {
     bool on = !Mod::get()->getSettingValue<bool>("enabled");
     Mod::get()->setSettingValue<bool>("enabled", on);
@@ -223,6 +428,7 @@ $on_mod(Loaded) {
         mod->getSavedValue<bool>("ui-glass", false)) {
         mod->setSettingValue<std::string>("theme", "glass");
     }
+    loadLevelProfiles();
 }
 
 #ifdef GEODE_IS_DESKTOP
@@ -333,6 +539,7 @@ class $modify(AAPlayLayer, PlayLayer) {
 
     void setupHasCompleted() {
         PlayLayer::setupHasCompleted();
+        profileBegin(m_level, this);
         readSettings();
         // the mod used to be called alternate.altflow: if that copy is still installed too, both would click at once
         if (auto old = Loader::get()->getLoadedMod("alternate.altflow"); old && old->isOrWillBeEnabled()) {
@@ -350,6 +557,7 @@ class $modify(AAPlayLayer, PlayLayer) {
 
     void postUpdate(float dt) {
         PlayLayer::postUpdate(dt);
+        profilePollTick(dt, this);
         auto label = m_fields->label;
         if (!label) return;
         label->setVisible(Mod::get()->getSettingValue<bool>("show-cps"));
@@ -370,6 +578,7 @@ class $modify(AAPlayLayer, PlayLayer) {
     }
 
     void resetLevel() {
+        profileFlush(this, false); // keep the last settings before the attempt starts again
         if (g_active) note("handed back - restart - {} clicks", g_clicks);
         g_active = false;
         g_down = false;
@@ -378,6 +587,21 @@ class $modify(AAPlayLayer, PlayLayer) {
         g_ctl.reset();
         g_prevTilt = 0;
         PlayLayer::resetLevel();
+    }
+
+    void levelComplete() {
+        profileFlush(this, false); // the level is over: save its settings before the end screen
+        PlayLayer::levelComplete();
+    }
+
+    void onQuit() {
+        profileEnd(this); // save this level, then put the default settings back
+        PlayLayer::onQuit();
+    }
+
+    void onExit() {
+        profileEnd(this); // a level that leaves the scene must not leave its settings behind
+        PlayLayer::onExit();
     }
 };
 

@@ -238,6 +238,8 @@ CCRect pathTileRect(int i) {
 CCRect angleRowRect() { return {PAD, TOP - 6 - 22 - 8 - 54 - 8 - 22, W - 2 * PAD, 22}; }
 CCRect settingsRect() { return {W - PAD - 82, 5, 82, 20}; }
 CCRect resetRect() { return {W - PAD - 82 - 8 - 112, 5, 112, 20}; }
+CCRect levelResetRect() { return {W - PAD - 82 - 8 - 74, 5, 74, 20}; }
+CCRect levelSaveRect() { return {levelResetRect().getMinX() - 6 - 46, 5, 46, 20}; }
 
 // the settings the recommended preset resets (their defaults are the recommended values)
 constexpr char const* kPresetKeys[] = {
@@ -346,6 +348,8 @@ protected:
     unsigned m_seenLog = 0;
     bool m_seenActive = false;
     bool m_seenEnabled = true;
+    float m_profileCheck = aa::kProfileSaveInterval; // keeps the default or the level profile in step with the settings
+    float m_resetArm = 0.f;      // "Reset level" waits this long for a second tap
     // tutorial: step (-1 = off), spotlight easing toward its goal
     int m_tut = -1;
     float m_tutTime = 0.f;
@@ -398,6 +402,8 @@ protected:
             savePan();
         }
         if (m_tut >= 0) finishTutorial();
+        aa::flushLevelProfile();
+        aa::refreshDefaultProfile();
         Popup::onClose(sender);
     }
 
@@ -866,6 +872,7 @@ protected:
             }, [this, i] {
                 m_pillFrom = tabCenterX(m_tab);
                 m_tab = i;
+                m_resetArm = 0.f;
             }, 1.f);
         }
     }
@@ -1036,7 +1043,9 @@ protected:
         if (m_tab == 0 && aa::liveView().active) {
             hint = "Stop spamming or hold the button to take control back.";
         }
-        float right = (m_tab == 1 ? resetRect().getMinX() : settingsRect().getMinX()) - 10;
+        bool levelButtons = m_tab == 0 && aa::levelProfileAvailable();
+        if (levelButtons) hint = "Saved for this level.";
+        float right = (m_tab == 1 ? resetRect().getMinX() : levelButtons ? levelSaveRect().getMinX() : settingsRect().getMinX()) - 10;
         label(hint, FontKind::Body, 10.f, cMute(), {PAD + 1, 15}, {0.f, .5f}, nullptr, right - PAD);
         if (m_tab == 1) {
             ghostButton(resetRect(), "Recommended", [] {
@@ -1044,6 +1053,22 @@ protected:
                     if (auto setting = mod()->getSetting(key)) setting->reset();
                 }
                 Notification::create("Recommended settings applied", NotificationIcon::Success, .8f)->show();
+            });
+        }
+        if (levelButtons) {
+            ghostButton(levelSaveRect(), "Save", [] {
+                if (aa::saveLevelProfileNow()) Notification::create("Level profile saved", NotificationIcon::Success, .8f)->show();
+                else Notification::create("Could not save this level", NotificationIcon::Warning, 1.2f)->show();
+            });
+            ghostButton(levelResetRect(), m_resetArm > 0.f ? "Sure?" : "Reset level", [this] {
+                if (m_resetArm <= 0.f) {
+                    m_resetArm = 2.5f;
+                    Notification::create("Tap Reset level again to use the default", NotificationIcon::Info, 1.2f)->show();
+                    return;
+                }
+                m_resetArm = 0.f;
+                if (aa::resetLevelProfileToDefault()) Notification::create("Level reset to default", NotificationIcon::Success, .8f)->show();
+                else Notification::create("Could not reset this level", NotificationIcon::Warning, 1.2f)->show();
             });
         }
         ghostButton(settingsRect(), "All settings", [] { openSettingsPopup(mod()); });
@@ -1182,6 +1207,20 @@ protected:
             if (std::abs(win.width - m_builtFor.width) > 1.f || std::abs(win.height - m_builtFor.height) > 1.f) m_dirty = true;
         }
         m_themeCheck -= dt;
+
+        if (m_resetArm > 0.f) {
+            m_resetArm -= dt;
+            if (m_resetArm <= 0.f) {
+                m_resetArm = 0.f;
+                m_dirty = true;
+            }
+        }
+        m_profileCheck -= dt;
+        if (m_profileCheck <= 0.f) {
+            m_profileCheck = aa::kProfileSaveInterval;
+            if (aa::levelProfileAvailable()) aa::flushLevelProfile();
+            else aa::refreshDefaultProfile();
+        }
 
         // Glass only: the cursor lifts the card a little, and a tap squashes it. This is real time
         // integration, not a fixed action, so two fast taps add up. Hover exists on desktop only;

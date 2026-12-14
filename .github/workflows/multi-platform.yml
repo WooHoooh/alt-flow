@@ -42,6 +42,12 @@ jobs:
           g++ -std=c++20 -Wall -Wextra -Werror tests/update_test.cpp -o update_test
           ./update_test
 
+      - name: Check the level profiles
+        shell: bash
+        run: |
+          g++ -std=c++20 -Wall -Wextra -Werror tests/profiles_test.cpp -o profiles_test
+          ./profiles_test
+
   # ------------------------------------------------------------------ 2.2091
   # The current target: Geode 6.x / GD 2.2091. Every platform is built from the same checkout and
   # the platform packages are merged into one package by the `package` job below.
