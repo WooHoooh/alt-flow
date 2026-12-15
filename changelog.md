@@ -1,3 +1,7 @@
+# v2.5.2
+- Fixed: the Live page could still show no **Save** and **Reset level** button in a level. The buttons now appear whenever a level is open, and Save takes the level's profile at that moment if the level did not start one.
+- The Live page now shows the running version under the tabs when it has no level profile to show, for example "Open this from the pause menu  v2.5.2". A screenshot then shows which build the game loaded.
+
 # v2.5.1
 - Fixed: the Live page could show no **Save** and **Reset level** button while a level was running. The level profile now starts on the first frame of the level, so it no longer depends on one setup call that some builds skip or make too early. The CPS label and the warning about an old copy start the same way.
 

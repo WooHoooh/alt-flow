@@ -386,11 +386,20 @@ unsigned aa::eventCount() { return g_logCount; }
 void aa::clearLog() { g_log.clear(); ++g_logCount; }
 
 bool aa::levelProfileAvailable() {
-    return g_profileOwner != nullptr;
+    // The panel only needs a level to offer the buttons. Some builds never run the level setup that
+    // starts a profile, so a level that is open counts too: Save and Reset take the profile then.
+    return g_profileOwner != nullptr || PlayLayer::get() != nullptr;
 }
 
 bool aa::saveLevelProfileNow() {
-    return profileFlush(g_profileOwner, true);
+    if (g_profileOwner) return profileFlush(g_profileOwner, true);
+    auto pl = PlayLayer::get();
+    if (!pl || !pl->m_level) return false;
+    auto values = captureProfileValues(); // what the panel shows now
+    profileBegin(pl->m_level, pl);        // take the level; this loads the profile it has
+    applyProfileValues(values);           // ...so put the panel's values back before saving them
+    g_profileSaved = values;
+    return profileFlush(pl, true);
 }
 
 void aa::flushLevelProfile() {
@@ -398,6 +407,9 @@ void aa::flushLevelProfile() {
 }
 
 bool aa::resetLevelProfileToDefault() {
+    if (!g_profileOwner) {
+        if (auto pl = PlayLayer::get(); pl && pl->m_level) profileBegin(pl->m_level, pl);
+    }
     if (!g_profileOwner) return false;
     if (g_profiles.remove(g_profileKey)) saveLevelProfiles();
     applyProfileValues(g_profiles.defaults());
@@ -406,7 +418,7 @@ bool aa::resetLevelProfileToDefault() {
 }
 
 void aa::refreshDefaultProfile() {
-    if (!g_profilesLoaded || g_profileOwner) return;
+    if (!g_profilesLoaded || g_profileOwner || PlayLayer::get()) return; // a level is not the default
     auto values = captureProfileValues();
     if (values == g_profiles.defaults()) return;
     g_profiles.setDefaults(values);

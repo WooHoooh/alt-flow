@@ -30,6 +30,17 @@ constexpr float TOP = 186.f, BOTTOM = 36.f; // content area between the tabs and
 constexpr float GAP = 12.f;
 constexpr float kColW = (W - 2 * PAD - GAP) / 2;
 
+// The build that is running. A phone cannot tell a new mod file from an old one any other way, so the
+// Live page shows this under the tabs when it has no level profile to show.
+template <class T>
+std::string versionOf(T const& mod) {
+    if constexpr (requires { mod.getVersion().toVString(); }) return mod.getVersion().toVString();
+    else if constexpr (requires { mod.getVersion().toString(); }) return mod.getVersion().toString();
+    else return "";
+}
+
+std::string runningVersion() { return versionOf(*Mod::get()); }
+
 constexpr char const* kModes[] = {"cube", "ship", "ball", "ufo", "wave", "robot", "spider", "swing"};
 constexpr char const* kModeNames[] = {"Cube", "Ship", "Ball", "UFO", "Wave", "Robot", "Spider", "Swing"};
 constexpr char const* kTabs[] = {"Live", "Speed", "Modes", "Wave"};
@@ -1044,7 +1055,16 @@ protected:
             hint = "Stop spamming or hold the button to take control back.";
         }
         bool levelButtons = m_tab == 0 && aa::levelProfileAvailable();
-        if (levelButtons) hint = "Saved for this level.";
+        if (levelButtons) {
+            hint = "Saved for this level.";
+        }
+        else if (m_tab == 0) {
+            auto version = runningVersion();
+            if (!version.empty()) {
+                if (version[0] == 'v' || version[0] == 'V') version.erase(0, 1);
+                hint += "  v" + version;
+            }
+        }
         float right = (m_tab == 1 ? resetRect().getMinX() : levelButtons ? levelSaveRect().getMinX() : settingsRect().getMinX()) - 10;
         label(hint, FontKind::Body, 10.f, cMute(), {PAD + 1, 15}, {0.f, .5f}, nullptr, right - PAD);
         if (m_tab == 1) {
