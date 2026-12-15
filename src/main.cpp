@@ -247,6 +247,7 @@ bool profileFlush(void* owner, bool force) {
 
 void profileBegin(GJGameLevel* level, void* owner) {
     if (!level) return;
+    if (g_profileOwner == owner) return; // this level already has its profile
     if (!g_profilesLoaded) loadLevelProfiles();
     // A level that is still open saves itself first. Outside a level the settings are the default,
     // so anything changed in the menu becomes the new default before this level's profile applies.
@@ -535,10 +536,15 @@ class $modify(AAGameLayer, GJBaseGameLayer) {
 class $modify(AAPlayLayer, PlayLayer) {
     struct Fields {
         CCLabelBMFont* label = nullptr; // your live CPS, green while the assist has the button
+        bool started = false;            // the level setup below has run for this level
     };
 
-    void setupHasCompleted() {
-        PlayLayer::setupHasCompleted();
+    // The level setup: take this level's profile and add the CPS label. Some builds do not call
+    // setupHasCompleted, or call it before the level is ready, so this also runs on the first frame
+    // of the level. The flag keeps it to once per level.
+    void levelSetup() {
+        if (m_fields->started || !m_level || !m_uiLayer) return;
+        m_fields->started = true;
         profileBegin(m_level, this);
         readSettings();
         // the mod used to be called alternate.altflow: if that copy is still installed too, both would click at once
@@ -555,8 +561,14 @@ class $modify(AAPlayLayer, PlayLayer) {
         m_fields->label = label;
     }
 
+    void setupHasCompleted() {
+        PlayLayer::setupHasCompleted();
+        levelSetup();
+    }
+
     void postUpdate(float dt) {
         PlayLayer::postUpdate(dt);
+        levelSetup();
         profilePollTick(dt, this);
         auto label = m_fields->label;
         if (!label) return;
@@ -717,6 +729,9 @@ protected:
 class $modify(AAPauseLayer, PauseLayer) {
     void customSetup() {
         PauseLayer::customSetup();
+        // The panel opens from here and it needs the level's profile. Take it now if the level has not
+        // done it: this is the one path every phone uses, and it cannot be skipped.
+        if (auto pl = PlayLayer::get(); pl && pl->m_level) profileBegin(pl->m_level, pl);
         if (auto button = AADragButton::create()) {
             button->setID("assist-button"_spr);
             this->addChild(button, 100);

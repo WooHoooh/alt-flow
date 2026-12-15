@@ -1,3 +1,6 @@
+# v2.5.1
+- Fixed: the Live page could show no **Save** and **Reset level** button while a level was running. The level profile now starts on the first frame of the level, so it no longer depends on one setup call that some builds skip or make too early. The CPS label and the warning about an old copy start the same way.
+
 # v2.5.0
 - New per-level profiles: Alt Flow remembers the gameplay settings of each level and applies them again when you return. The settings you change in the panel save to that level by themselves. The Live page has **Save** and **Reset level**; Reset asks for a second tap so it cannot wipe a profile by accident.
 - A level is identified by its level ID and its classic/platformer flag, not by its name. Levels saved on your device have their own set of IDs, so a local level cannot take an online level's profile; a level that was never saved uses a hash of its level data. Two levels with the same name, or the classic and platformer versions of one level, cannot share or overwrite each other's profile.
