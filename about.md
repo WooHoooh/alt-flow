@@ -15,7 +15,7 @@ Open it with the **Alt Flow logo** in the pause menu (any device, including phon
 The switch at the top turns the assist on and off (F7 does too on PC). The first time you open the panel a short tour walks through the controls. Replay it any time with the **?** button or the **Replay tutorial** setting. **Recommended** on the Speed page puts every speed and mode back to the recommended setup. **Panel size** is in the mod's settings.
 
 ## Wave: automatic or controllable
-- **Controllable wave (off by default = normal):** turn it on and *you* steer the wave by how you click while the assist keeps your CPS steady. Hold each click a bit longer than you release it to **climb**, a bit shorter to **fall**, about even to **stay level**. **Wave angle** is how steep it tilts.
+- **Controllable wave (off by default = normal):** turn it on and *you* steer the wave directly while the assist keeps your CPS steady. The wave follows the hold share of your own clicks over the last click: about even taps fly **level**, hold each click longer to **climb**, shorter to **fall**, and the slope grows in proportion all the way to a full climb (keep holding) or a full fall (let go). It responds while your finger is still down, and hands back when your finger rests in one state. **Wave angle** is not used here; it belongs to the automatic Up and Down paths.
 - **Wave path (when Controllable wave is off):** *Level* is the normal wave spam (it follows Go straight). *Up* and *Down* tilt the zigzag so the trail climbs or falls at the angle you pick, at the same CPS. All of this works with gravity flipped and on a mini wave.
 
 ## What the settings do

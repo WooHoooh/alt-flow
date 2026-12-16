@@ -282,9 +282,9 @@ std::vector<TutorialStep> const& tutorialSteps() {
         {1, join(speedRow(1, 0), speedRow(1, 1)), "CPS by mode", "How fast it clicks in each\nmode. Higher wave CPS makes\na tighter zigzag.", nullptr},
         {1, resetRect(), "Recommended", "Puts every speed and mode\nback to the recommended\nsetup.", nullptr},
         {2, join(tileRect(0), tileRect(3)), "Modes", "Tap a gamemode to let the\nassist help there. Ship, wave,\nUFO and swing start on.", nullptr},
-        {3, controlRowRect(), "Controllable wave", "On: you steer the wave by how\nyou click. Off: the Wave path\nbelow rules.", nullptr},
+        {3, controlRowRect(), "Controllable wave", "On: your own clicks steer the\nwave directly. Off: the Wave\npath below rules.", nullptr},
         {3, join(pathTileRect(0), pathTileRect(2)), "Wave path", "Level keeps the wave flat. Up\nand Down tilt it, like climbing\nor falling wave spam.", nullptr},
-        {3, angleRowRect(), "Angle", "How steeply Up and Down\ntilt the wave, in degrees.", nullptr},
+        {3, angleRowRect(), "Angle", "How steeply the automatic Up\nand Down paths tilt the wave.", nullptr},
         {0, {}, "You're set", "Open this with F5 or the Alt\nFlow button in the pause menu,\nthen spam a ship section.",
          "Open this with the Alt Flow\nbutton in the pause menu, then\nspam a ship section."},
     };
@@ -1011,7 +1011,7 @@ protected:
         int angle = num("wave-angle");
         bool control = flag("wave-control");
 
-        // on: you steer it by how you click. off (normal): the automatic wave path below
+        // on: your clicks steer the wave directly. off (normal): the automatic wave path below
         switchRow(controlRowRect(), "Controllable wave", "wave-control");
 
         for (int i = 0; i < 3; ++i) {
@@ -1029,7 +1029,7 @@ protected:
 
         static Stepper const angleStep = {"wave-angle", "Angle (degrees)", 5, 35, 5, ""};
         stepperRow(angleRowRect(), angleStep);
-        if (!control && path == "straight") { // the angle does nothing while the wave is level
+        if (control || path == "straight") { // the angle only tilts the automatic Up and Down paths
             auto dim = drawNode();
             roundRect(dim, angleRowRect(), 8, c4(cBg(), .5f));
             m_root->addChild(dim, 12);
@@ -1048,7 +1048,7 @@ protected:
         std::string hint = hints[m_tab];
         if (m_tab == 3) { // the Wave page says which way it is set to steer
             hint = mod()->getSettingValue<bool>("wave-control")
-                       ? "You steer: hold longer to climb, shorter to fall."
+                       ? "You steer directly: hold longer to climb, shorter to fall."
                        : "Level holds your height, Up and Down lean from it.";
         }
         if (m_tab == 0 && aa::liveView().active) {

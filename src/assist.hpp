@@ -236,44 +236,146 @@ inline int tiltStep(Tilt& tilt, Rhythm& rhythm, bool down, unsigned tick, double
     return action;
 }
 
-// Controllable wave: the wave spam follows how YOU click. Hold each click a bit longer than you release it and the
-// assist climbs; a bit shorter and it falls; about even and it stays level. Needs a couple of clicks to be sure.
+// Controllable wave: your own button steers the wave directly.
+//
+// The wave's average direction is set by how much of the time its button is held: hold half of each
+// click and it flies level, hold more and it climbs, hold less and it falls, up to a full hold or a
+// full release at the true wave angle. This controller measures that hold share straight from your
+// real button over a sliding window one of your own clicks long, and turns it into the hold share
+// of the assist's pulse train. There are no direction steps, thresholds or streaks to cross: the
+// estimate is live, so holding longer starts lifting the wave while your finger is still down and
+// letting go starts dropping it at once, and every value between a full fall and a full climb is
+// available in proportion. Steady tapping reads its exact hold share, so repeated attempts fly the
+// same path.
+//
+// The pulse train keeps the steady Wave CPS: one pulse per period on the tick grid, with a dither
+// on the hold length so the average is exact, and a pulse can grow to a whole period (a continuous
+// hold) or shrink to nothing (a continuous release) so the full wave slope is reachable at any CPS.
 struct Control {
-    double pressAt = -1.0, prevPress = -1.0;
-    double duty = 0.5; // the share of each click you hold the button, smoothed over the last few clicks
-    bool have = false;
-    int state = 0;     // +1 hold-heavy, -1 release-heavy, 0 even
-    int streak = 0;    // clicks in a row that point away from the current state
+    struct Edge {
+        double t;
+        bool down;
+    };
+    static constexpr int kEdges = 64; // more than the longest window can hold, even at 30 clicks a second
+    Edge edges[kEdges] = {};
+    int edgeCount = 0;
+    double lastEdge = -1e9; // the last press or release
+    double pressAt = -1.0;  // your last press
+    double period = 0.0;    // your own click period (press to press), smoothed
 
-    void reset() {
-        pressAt = prevPress = -1.0;
-        duty = 0.5;
-        have = false;
-        state = streak = 0;
-    }
+    bool running = false;
+    bool held = false;        // what the assist last told the game
+    unsigned cycleStart = 0;  // the pulse being sent now, in ticks
+    unsigned cycleEnd = 0;
+    double nextAt = 0.0;      // where the next pulse starts, in ticks (kept fractional for the rate)
+    double carry = 0.0;       // the rounding the last pulses left over, paid back on the next ones
+    int downTicks = 0;        // ticks the button was down in this pulse
 
+    void reset() { *this = Control{}; }
+
+    // Your real button. Called for every press and release, steering or not, so the timeline is
+    // always current when the assist takes over.
     void press(double t) {
-        if (pressAt >= 0.0 && t - pressAt > 0.6) reset(); // you stopped; start fresh
-        prevPress = pressAt;
+        if (pressAt >= 0.0 && t - pressAt > 0.6) { // a pause: start a fresh rhythm
+            edgeCount = 0;
+            period = 0.0;
+        } else if (pressAt >= 0.0) {
+            double p = t - pressAt;
+            if (p > 0.02 && p < 0.6) period = period <= 0.0 ? p : period + (p - period) * 0.35;
+        }
         pressAt = t;
+        add(t, true);
     }
 
-    void release(double t) {
-        if (pressAt < 0.0 || prevPress < 0.0) return;
-        double period = pressAt - prevPress, hold = t - pressAt;
-        if (period < 0.025 || period > 0.6 || hold < 0.0) return;
-        double u = std::clamp(hold / period, 0.0, 1.0);
-        duty = have ? duty * 0.65 + u * 0.35 : u;
-        have = true;
-        int target = state;
-        if (state == 0) target = duty > 0.62 ? 1 : duty < 0.38 ? -1 : 0;
-        else if (state == 1) target = duty < 0.56 ? (duty < 0.38 ? -1 : 0) : 1;
-        else target = duty > 0.44 ? (duty > 0.62 ? 1 : 0) : -1;
-        if (target == state) streak = 0;
-        else if (++streak >= 2) {
-            state = target;
-            streak = 0;
+    void release(double t) { add(t, false); }
+
+    // The assist leaves the steered path (hand-back, or another gamemode took the button). The train
+    // takes the game's button again from whatever state it is in when the steered path resumes.
+    void pause() { running = false; held = false; }
+
+    // One of your clicks long: steady tapping then reads its exact hold share, whatever the phase.
+    double window() const {
+        double p = period > 0.0 ? period : 0.1;
+        return std::clamp(p, 0.06, 0.6);
+    }
+
+    // The share of the last window your finger was down, 0..1: 0.5 for even taps, more while you
+    // hold longer, less while you let go sooner.
+    double duty(double t) const {
+        double w = window(), from = t - w;
+        bool state = edgeCount > 0 && edges[0].t > from ? !edges[0].down : false; // before the oldest edge
+        for (int i = edgeCount; i-- > 0;) {
+            if (edges[i].t <= from) {
+                state = edges[i].down;
+                break;
+            }
         }
+        double down = 0.0, seg = from;
+        for (int i = 0; i < edgeCount; ++i) {
+            Edge const& e = edges[i];
+            if (e.t <= from) continue;
+            if (e.t >= t) break;
+            if (state) down += e.t - seg;
+            seg = e.t;
+            state = e.down;
+        }
+        if (state) down += t - seg;
+        return std::clamp(down / w, 0.0, 1.0);
+    }
+
+    // True when your finger has rested in one state so long that you are no longer steering. By then
+    // the target has settled on that state (a full hold or a full release) and a whole pulse has
+    // had time to follow, so handing the button back to you does not change the wave's motion.
+    // `cycle` is the pulse period in seconds.
+    bool idle(double t, double cycle) const {
+        return t - lastEdge >= std::max(0.24, window() + cycle);
+    }
+
+    // One tick of the steered pulse train: +1 press, -1 release, 0 no change.
+    // `periodTicks` is the pulse period, `down` is the game's button right now.
+    int step(unsigned tick, double t, double periodTicks, bool down) {
+        double d = duty(t);
+        if (!running || held != down) { // takeover (its first click is already down), or a fresh start
+            running = true;
+            held = down;
+            cycleStart = tick;
+            nextAt = tick + periodTicks;
+            cycleEnd = std::max(tick + 1, static_cast<unsigned>(std::lround(nextAt)));
+            carry = 0.0;
+            downTicks = held ? 1 : 0;
+            return 0;
+        }
+        if (tick >= cycleEnd) { // a new pulse starts on the grid: pay back what the last one rounded off
+            unsigned len = cycleEnd - cycleStart;
+            carry = std::clamp(len * d + carry - downTicks, -1.0, 1.0);
+            cycleStart = tick;
+            nextAt += periodTicks;
+            if (nextAt <= tick) nextAt = tick + periodTicks; // fell behind (lag): don't burst to catch up
+            cycleEnd = std::max(tick + 1, static_cast<unsigned>(std::lround(nextAt)));
+            downTicks = 0;
+        }
+        unsigned len = cycleEnd - cycleStart;
+        int hold = std::clamp(static_cast<int>(std::lround(len * d + carry)), 0, static_cast<int>(len));
+        unsigned elapsed = tick - cycleStart;
+        bool want = held;
+        if (elapsed == 0) want = hold > 0;                           // a pulse starts only on the grid
+        else if (held && static_cast<int>(elapsed) >= hold) want = false; // ...and ends early or late with the target
+        if (want) ++downTicks;
+        if (want != held) {
+            held = want;
+            return want ? 1 : -1;
+        }
+        return 0;
+    }
+
+private:
+    void add(double t, bool down) {
+        if (edgeCount == kEdges) { // drop the oldest half to make room
+            std::copy(edges + kEdges / 2, edges + kEdges, edges);
+            edgeCount = kEdges / 2;
+        }
+        edges[edgeCount++] = {t, down};
+        lastEdge = t;
     }
 };
 

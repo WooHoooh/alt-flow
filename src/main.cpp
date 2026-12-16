@@ -299,6 +299,7 @@ void send(GJBaseGameLayer* layer, bool down) {
 void stop(GJBaseGameLayer* layer, char const* why) {
     if (!g_active) return;
     g_active = false;
+    g_ctl.pause(); // the steered pulse train starts fresh next time
     g_stoppedAt = now();
     note("handed back{} - {:.1f}s - {} clicks", why, now() - g_since, g_clicks);
     if (g_down != g_userHeld) send(layer, g_userHeld);
@@ -308,12 +309,30 @@ bool flyingMode(Mode m) {
     return m == Ship || m == Wave || m == Ufo || m == Swing;
 }
 
-// Which way the wave spam is tilted on screen: +1 climbing, -1 falling, 0 level. Only ever for the wave.
-// Controllable wave: how you click steers it (flipped gravity reverses what holding does). Otherwise the automatic Wave path.
-int tiltOf(Mode m, double up) {
-    if (m != Wave) return 0;
-    if (g_cfg.waveControl) return g_ctl.state * (up > 0.0 ? 1 : -1);
-    return g_cfg.wavePath;
+// Which way an automatic wave path is set: +1 climbing, -1 falling, 0 level. Only ever for the wave.
+int autoTilt(Mode m) {
+    return m == Wave ? g_cfg.wavePath : 0;
+}
+
+// Which way the steered wave is bending right now, from the hold share your clicks ask for:
+// +1 climbing, -1 falling, 0 level. Only for the display: the motion comes from the pulse train.
+int steerDir() {
+    double d = g_ctl.duty(now());
+    return d > 0.56 ? 1 : d < 0.44 ? -1 : 0;
+}
+
+// Which way the assist is flying the wave right now, for the CPS label and the Live page.
+int waveDir(Mode mode) {
+    if (mode == Wave && g_cfg.waveControl) return steerDir();
+    return autoTilt(mode);
+}
+
+// True while the assist holds a wave level: a steered wave in the middle of its range, or an
+// automatic wave with Go straight on.
+bool flyingLevel(Mode mode, int dir) {
+    if (dir != 0) return false;
+    if (mode == Wave && g_cfg.waveControl) return true;
+    return g_cfg.straight && flyingMode(mode);
 }
 
 // the rise per run that tilt asks for
@@ -321,12 +340,16 @@ double tiltSlope(int tilt) {
     return tilt * std::tan(g_cfg.waveAngle * 3.14159265358979323846 / 180.0);
 }
 
-// one tick of the assist: tilted wave spam, level flight when Go straight is on, steady spam otherwise
-int stepAssist(PlayerObject* p, unsigned tick) {
+// one tick of the assist: the steered wave, tilted wave spam, level flight when Go straight is on,
+// steady spam otherwise
+int stepAssist(PlayerObject* p, unsigned tick, double t) {
     Mode mode = modeOf(p);
     double period = g_clock.tps / g_cps; // in ticks
+    // Controllable wave: your own clicks set the target hold share and the pulse train follows it.
+    if (mode == Wave && g_cfg.waveControl) return g_ctl.step(tick, t, period, g_down);
+    g_ctl.pause(); // any other mode uses the automatic paths below
     double up = p->m_isUpsideDown ? -1.0 : 1.0;
-    int tilt = tiltOf(mode, up);
+    int tilt = autoTilt(mode);
     if (tilt != g_prevTilt) { // a new tilt, or the end of one: carry on from where the wave is now
         if (tilt == 0) g_level.start(p->getPositionY());
         else g_tilt.start(p->getPositionX(), p->getPositionY());
@@ -374,9 +397,11 @@ aa::LiveView aa::liveView() {
         v.inLevel = true;
         v.mode = kModeKeys[m];
         v.modeOn = Mod::get()->getSettingValue<bool>(fmt::format("mode-{}", kModeKeys[m]));
-        int tilt = tiltOf(m, pl->m_player1->m_isUpsideDown ? -1.0 : 1.0);
-        v.straight = g_active && g_cfg.straight && flyingMode(m) && tilt == 0;
-        if (g_active && tilt != 0) v.path = tilt > 0 ? "Climbing" : "Falling";
+        if (g_active) {
+            int dir = waveDir(m);
+            v.straight = flyingLevel(m, dir);
+            if (dir != 0) v.path = dir > 0 ? "Climbing" : "Falling";
+        }
     }
     return v;
 }
@@ -490,11 +515,13 @@ class $modify(AAGameLayer, GJBaseGameLayer) {
                 g_active = true;
                 g_cps = cpsFor(mode);
                 // the click that triggered it is its first click, so there's no gap at the start
+                bool steer = mode == Wave && g_cfg.waveControl;
                 double up = pl->m_player1->m_isUpsideDown ? -1.0 : 1.0;
-                int tilt = tiltOf(mode, up);
+                int tilt = autoTilt(mode);
                 g_prevTilt = tilt;
                 g_rhythm.start(tick);
-                g_rhythm.step(tick, g_clock.tps / g_cps, tilt ? g_tilt.holdFraction(tiltSlope(tilt), up) : g_cfg.hold, tilt != 0);
+                if (steer) g_ctl.pause(); // the first steered tick takes the button from the click below
+                else g_rhythm.step(tick, g_clock.tps / g_cps, tilt ? g_tilt.holdFraction(tiltSlope(tilt), up) : g_cfg.hold, tilt != 0);
                 g_level.start(pl->m_player1->getPositionY());
                 g_level.change(true);
                 g_tilt.start(pl->m_player1->getPositionX(), pl->m_player1->getPositionY());
@@ -505,9 +532,9 @@ class $modify(AAGameLayer, GJBaseGameLayer) {
                 g_since = t;
                 g_clicks = 1;
                 g_lastMode = mode;
-                bool level = tilt == 0 && g_cfg.straight && flyingMode(mode);
+                bool level = !steer && tilt == 0 && g_cfg.straight && flyingMode(mode);
                 note("took over at {:.0f} cps - {}{}", g_detector.rate(needed), kModeKeys[mode],
-                     tilt > 0 ? ", climbing" : tilt < 0 ? ", falling" : level ? ", flying straight" : "");
+                     steer ? ", steering" : tilt > 0 ? ", climbing" : tilt < 0 ? ", falling" : level ? ", flying straight" : "");
                 return GJBaseGameLayer::handleButton(down, button, isPlayer1);
             }
         }
@@ -528,16 +555,23 @@ class $modify(AAGameLayer, GJBaseGameLayer) {
             if (tick != g_lastTick) { // once per tick (half-tick calls share one)
                 g_lastTick = tick;
                 Mode mode = modeOf(pl->m_player1);
+                double t = now();
                 if (!g_cfg.enabled) stop(this, " - switched off");
                 else if (!g_cfg.modeOn[mode]) stop(this, fmt::format(" - {} is off", kModeKeys[mode]).c_str());
-                else if (!g_detector.alive(now(), g_cfg.trigger)) stop(this, ""); // you stopped spamming
                 else {
                     g_cps = cpsFor(mode);
                     if (mode != g_lastMode) {
                         note("{} -> {} - {:.0f} cps", kModeKeys[g_lastMode], kModeKeys[mode], g_cps);
                         g_lastMode = mode;
                     }
-                    if (int action = stepAssist(pl->m_player1, tick)) send(this, action > 0);
+                    bool steer = mode == Wave && g_cfg.waveControl;
+                    // A steered wave hands back when your finger rests in one state; by then the wave
+                    // already flies the way that state asks for, so nothing jumps. Every other mode
+                    // hands back when you stop spamming.
+                    bool rest = steer && g_ctl.idle(t, 1.0 / std::max(1.0, g_cps));
+                    bool stopped = !steer && !g_detector.alive(t, g_cfg.trigger);
+                    if (rest || stopped) stop(this, "");
+                    else if (int action = stepAssist(pl->m_player1, tick, t)) send(this, action > 0);
                 }
             }
         }
@@ -586,9 +620,10 @@ class $modify(AAPlayLayer, PlayLayer) {
         if (!label) return;
         label->setVisible(Mod::get()->getSettingValue<bool>("show-cps"));
         if (g_active) {
-            int tilt = tiltOf(modeOf(m_player1), m_player1->m_isUpsideDown ? -1.0 : 1.0);
-            bool level = tilt == 0 && g_cfg.straight && flyingMode(modeOf(m_player1));
-            label->setString(fmt::format("{} {:.0f} cps", tilt > 0 ? "climbing" : tilt < 0 ? "falling" : level ? "straight" : "assist", g_cps).c_str());
+            Mode mode = modeOf(m_player1);
+            int dir = waveDir(mode);
+            bool level = flyingLevel(mode, dir);
+            label->setString(fmt::format("{} {:.0f} cps", dir > 0 ? "climbing" : dir < 0 ? "falling" : level ? "straight" : "assist", g_cps).c_str());
             label->setColor({90, 255, 140});
             label->setOpacity(255);
         }

@@ -8,7 +8,7 @@
     },
     "id": "lumin.altflow",
     "name": "Alt Flow",
-    "version": "v2.5.2",
+    "version": "v2.6.0",
     "developer": "Lumin",
     "description": "Spam fast enough and it takes over, clicking at a steady rate you choose. Comes with a clean control panel.",
     "tags": [
@@ -161,7 +161,7 @@
         "wave-control": {
             "type": "bool",
             "name": "Controllable wave",
-            "description": "Off (normal): the automatic Wave path below is used. On: you steer the wave while the assist keeps your CPS steady: straight, up or down.",
+            "description": "Off (normal): the automatic Wave path below is used. On: your own clicks steer the wave directly while the assist keeps your CPS steady: hold each click longer to climb, shorter to fall, about even to fly level, all the way to a full climb or a full fall.",
             "default": false
         },
         "wave-path": {
@@ -178,7 +178,7 @@
         "wave-angle": {
             "type": "int",
             "name": "Wave angle",
-            "description": "How steeply up and down tilt the wave spam, in degrees. 20 is a steady climb, 35 is steep.",
+            "description": "How steeply Up and Down tilt the automatic wave spam, in degrees. 20 is a steady climb, 35 is steep. Controllable wave steers itself and ignores this.",
             "default": 20,
             "min": 5,
             "max": 35
