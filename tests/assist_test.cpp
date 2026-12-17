@@ -277,6 +277,167 @@ Run runNew(std::vector<Event> const& ev, double t1, double cps = 15.0, double tp
     return run;
 }
 
+// Feed your taps in time order, then read the live target hold share over [from, to].
+// Keeping the queries in step with the taps matters: the edge buffer keeps recent edges only.
+std::pair<double, double> liveDutyRange(std::vector<Event> const& ev, double from, double to) {
+    aa::Control ctl;
+    size_t ei = 0;
+    auto applyUntil = [&](double t) {
+        while (ei < ev.size() && ev[ei].t <= t) {
+            Event const& e = ev[ei++];
+            if (e.down) ctl.press(e.t);
+            else ctl.release(e.t);
+        }
+    };
+    applyUntil(from);
+    double low = 1.0, high = 0.0;
+    constexpr double step = 0.0005;
+    for (double t = from; t <= to + step * 0.5; t += step) {
+        applyUntil(t);
+        double d = ctl.duty(t);
+        low = std::min(low, d);
+        high = std::max(high, d);
+    }
+    return {low, high};
+}
+
+// Fast taps must read the target they really make. The old 0.06 s window floor was longer
+// than one click above ~16.7 clicks a second, so even 50% taps rippled.
+void testControlFastTaps() {
+    for (double userCps : {18.0, 20.0, 30.0, 45.0}) {
+        auto ev = taps(0.1, 2.2, 1.0 / userCps, [](double) { return 0.5; });
+        auto [low, high] = liveDutyRange(ev, 0.8, 2.0);
+        checkNear((low + high) * 0.5, 0.5, 0.01, "fast even taps read a level hold share");
+        check(high - low <= 0.02, "fast even taps do not ripple across the window");
+    }
+    for (double hold : {0.3, 0.7}) {
+        auto ev = taps(0.1, 2.2, 1.0 / 45.0, [hold](double) { return hold; });
+        auto [low, high] = liveDutyRange(ev, 0.8, 2.0);
+        checkNear((low + high) * 0.5, hold, 0.01, "a fast uneven tap reads the share it really held");
+        check(high - low <= 0.02, "a fast uneven tap reads steadily");
+    }
+}
+
+// A change in your tapping speed must settle quickly, both slower and faster.
+// Sample after five clicks at the new rate; the old 0.35 smoothing still fell far short.
+void testControlRateChange() {
+    { // 20 cps -> 10 cps
+        std::vector<Event> ev;
+        for (int i = 0; i < 28; ++i) {
+            double t = 0.1 + i * 0.05;
+            ev.push_back({t, true});
+            ev.push_back({t + 0.025, false});
+        }
+        for (int i = 0; i < 25; ++i) {
+            double t = 1.5 + i * 0.1;
+            ev.push_back({t, true});
+            ev.push_back({t + 0.05, false});
+        }
+        std::stable_sort(ev.begin(), ev.end(), [](Event const& a, Event const& b) { return a.t < b.t; });
+        auto [low, high] = liveDutyRange(ev, 2.001, 2.099);
+        checkNear((low + high) * 0.5, 0.5, 0.01, "after slowing down, even taps still read level");
+        check(high - low <= 0.04, "a slower tap rhythm settles within five clicks");
+        Run n = runNew(ev, 4.0);
+        checkNear(n.slope(2.5, 3.9), 0.0, 0.02, "the wave settles level after switching from 20 to 10 cps");
+    }
+    { // 10 cps -> 20 cps
+        std::vector<Event> ev;
+        for (int i = 0; i < 14; ++i) {
+            double t = 0.1 + i * 0.1;
+            ev.push_back({t, true});
+            ev.push_back({t + 0.05, false});
+        }
+        for (int i = 0; i < 50; ++i) {
+            double t = 1.5 + i * 0.05;
+            ev.push_back({t, true});
+            ev.push_back({t + 0.025, false});
+        }
+        std::stable_sort(ev.begin(), ev.end(), [](Event const& a, Event const& b) { return a.t < b.t; });
+        auto [low, high] = liveDutyRange(ev, 1.751, 1.799);
+        checkNear((low + high) * 0.5, 0.5, 0.01, "after speeding up, even taps still read level");
+        check(high - low <= 0.04, "a faster tap rhythm settles within five clicks");
+        Run n = runNew(ev, 4.0);
+        checkNear(n.slope(2.5, 3.9), 0.0, 0.02, "the wave settles level after switching from 10 to 20 cps");
+    }
+}
+
+// Fast steady tapping must fly level (the reported 20 cps, 50%, Wave CPS 8 ripple).
+void testSteerFastTaps() {
+    auto ev20 = taps(0.1, 5.1, 0.05, [](double) { return 0.5; });
+    Run level20 = runNew(ev20, 5.1, 8.0);
+    checkNear(level20.slope(2.5, 5.0), 0.0, 0.03, "20 fast even taps fly level at Wave CPS 8");
+    check(level20.handedBack == 0, "20 fast even taps never hand back");
+
+    auto ev45 = taps(0.1, 5.1, 1.0 / 45.0, [](double) { return 0.5; });
+    Run level45 = runNew(ev45, 5.1, 15.0);
+    checkNear(level45.slope(2.5, 4.9), 0.0, 0.03, "45 fast even taps fly level at Wave CPS 15");
+
+    auto climb = taps(0.1, 5.1, 0.05, [](double) { return 0.7; });
+    Run up = runNew(climb, 5.1, 8.0);
+    checkNear(up.slope(2.5, 5.0), 0.4, 0.03, "fast longer clicks still climb in proportion");
+}
+
+// The game's tick counter can move back (a restart or reset). The pulse train must restart
+// cleanly on the new ticks instead of underflowing and freezing or bursting.
+void testControlTickRollback() {
+    auto runRollback = [](bool releaseBeforeRollback) {
+        aa::Control ctl;
+        for (int i = 0; i < 9; ++i) {
+            double t = 0.1 + i * 0.1;
+            ctl.press(t);
+            ctl.release(t + 0.05);
+        }
+        double const t = 1.0; // one full 50% click window ends here
+        bool down = true;
+        auto apply = [&](int action) {
+            if (action > 0) down = true;
+            else if (action < 0) down = false;
+            return action;
+        };
+        apply(ctl.step(100, t, 30.0, down)); // takeover at tick 100
+        if (releaseBeforeRollback) {
+            for (unsigned tick = 101; tick <= 116; ++tick) apply(ctl.step(tick, t, 30.0, down));
+        } else {
+            apply(ctl.step(1060, t, 30.0, down)); // move the cycle forward
+        }
+
+        std::vector<unsigned> presses, releases;
+        int first = apply(ctl.step(10, t, 30.0, down)); // tick moves back before the active cycle
+        if (first > 0) presses.push_back(10);
+        else if (first < 0) releases.push_back(10);
+        for (unsigned tick = 11; tick <= 139; ++tick) {
+            int action = ctl.step(tick, t, 30.0, down);
+            if (action != 0) {
+                check((action > 0) != down, "pulse changes match the button state after a tick rollback");
+                down = action > 0;
+                if (action > 0) presses.push_back(tick);
+                else releases.push_back(tick);
+            }
+        }
+        check(presses.size() >= 3 && presses.size() <= 6, "pulses resume after a backwards tick");
+        check(releases.size() >= 3 && releases.size() <= 6, "releases resume after a backwards tick");
+        for (size_t i = 1; i < presses.size(); ++i) {
+            unsigned gap = presses[i] - presses[i - 1];
+            check(gap >= 15 && gap <= 45, "pulses after a rollback keep the Wave CPS rhythm");
+        }
+    };
+    runRollback(false); // rollback while the pulse was held
+    runRollback(true);  // rollback between pulses
+}
+
+// More than 64 press/release edges (32+ clicks) at several speeds and hold shares. The recent
+// window must stay intact after the buffer rolls over, without corrupting the duty reading.
+void testControlEdgeBuffer() {
+    for (double userCps : {10.0, 20.0, 30.0, 45.0}) {
+        for (double hold : {0.3, 0.7}) {
+            auto ev = taps(0.1, 4.0, 1.0 / userCps, [hold](double) { return hold; });
+            auto [low, high] = liveDutyRange(ev, 1.0, 3.8);
+            checkNear((low + high) * 0.5, hold, 0.01, "long tap histories keep reading the same hold share after the edge buffer wraps");
+            check(high - low <= 0.02, "long tap histories do not ripple after the edge buffer wraps");
+        }
+    }
+}
+
 // The old Controllable wave, exactly as it was before v2.6.0, kept as the reference to measure
 // against: hold share smoothed over clicks, three states with a 2-click streak, the fixed Wave
 // angle, the leveler while level, and the detector deciding the hand-back.
@@ -398,6 +559,9 @@ void testSteerSteady() {
         auto ev = taps(0.1, 4.0, 0.1, [u](double) { return u; });
         Run n = runNew(ev, 4.0);
         checkNear(n.slope(2.5, 3.8), want, 0.03, "the steered wave holds the slope the hold share asks for");
+        // 1.3 s at Wave CPS 15 is 19.5 pulses: the leftover half pulse moves a slope by up to ~0.026
+        // even with perfect steering. Over whole pulses the result meets the 0.02 the changelog states.
+        checkNear(n.slope(2.5, 3.9), want, 0.02, "the steered wave stays within 0.02 over whole pulse cycles");
         check(n.handedBack == 0 && n.active, "steady steering never hands back");
     }
     auto ev60 = taps(0.1, 4.0, 0.1, [](double) { return 0.6; });
@@ -529,6 +693,11 @@ int main() {
     testTiltHold();
     testTiltStep();
     testControl();
+    testControlFastTaps();
+    testControlRateChange();
+    testControlTickRollback();
+    testControlEdgeBuffer();
+    testSteerFastTaps();
     testSteerSteady();
     testSteerResponse();
     testSteerRapid();

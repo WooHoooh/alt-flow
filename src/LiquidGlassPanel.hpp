@@ -80,6 +80,7 @@ public:
 
     void clearShapes() {
         m_shapes.clear();
+        m_flatDirty = false;
         if (m_flatNode) {
             m_flatNode->setVisible(false);
             m_flatNode->clear();
@@ -92,10 +93,13 @@ public:
 
 private:
     bool init() override;
+    void rebuildFlat();
 
     cocos2d::CCDrawNode* m_host = nullptr;      // only compared, never dereferenced
     cocos2d::CCDrawNode* m_flatNode = nullptr;  // hidden until the shaders are ready
     std::vector<LiquidGlassShape> m_shapes;
+    bool m_flatDirty = false;                   // geometry must be rebuilt before the next fallback draw
+    cocos2d::ccColor3B m_flatSurface{0, 0, 0};  // panel colour used by the cached fallback geometry
 };
 
 } // namespace aa

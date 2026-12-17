@@ -2,7 +2,8 @@ name: Release Alt Flow
 
 # Publishes a GitHub release once every platform of every game version has built. The tag is the
 # version: push a tag like v1.10.0 (or 1.10.0) and the workflow builds the packages, merges them
-# per game version and uploads them to the release for that tag.
+# per game version and uploads them to the release for that tag. The pushed tag must match the
+# version in mod.json; verify-version checks that before anything is built.
 #
 # The asset names matter: the in-game update downloads
 #   releases/latest/download/lumin.altflow.geode          (gd 2.2091)
@@ -13,7 +14,8 @@ name: Release Alt Flow
 # version that has no release yet, so you do not have to push a tag at all.
 #
 # A manual run (Actions tab) makes a draft by default: only people with write access can see it.
-# Check the packages, then press Publish on the release page when you are ready.
+# Leave the tag input empty to use the version in mod.json. Check the packages, then press Publish
+# on the release page when you are ready.
 
 on:
   push:
@@ -23,22 +25,50 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Version to publish, with the v (creates the tag and the release)'
-        required: true
-        default: 'v2.3.1'
+        description: 'Version to publish, with or without the leading v (creates the tag and release if needed). Leave empty to use the version in mod.json.'
+        required: false
+        default: ''
       draft:
         description: 'Keep the release as a draft (only you can see it)'
         type: boolean
         default: true
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
+  verify-version:
+    name: Verify release tag
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.resolve.outputs.tag }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Resolve and verify the release tag
+        id: resolve
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ -n "$INPUT_TAG" ]; then
+            tag="$INPUT_TAG"
+          elif [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            tag="$(python3 -c 'import json; print(json.load(open("mod.json", encoding="utf-8"))["version"])')"
+          else
+            tag="$REF_NAME"
+          fi
+          python3 tools/preflight.py --tag "$tag"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
   # ------------------------------------------------------------------ 2.2091
   build-2091:
     name: ${{ matrix.config.name }} (GD 2.2091)
     runs-on: ${{ matrix.config.os }}
+    needs: ["verify-version"]
     strategy:
       fail-fast: false
       matrix:
@@ -75,9 +105,9 @@ jobs:
             target: Android64
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
 
@@ -91,7 +121,7 @@ jobs:
 
       - name: Build the mod
         id: build
-        uses: geode-sdk/build-geode-mod@main
+        uses: geode-sdk/build-geode-mod@dce36b35e1c3d9d8af92347760b12eba3caf4004 # pinned commit: supports sdk: given, Win64 and iOS; v1.0.0 does not
         with:
           sdk: given
           cli: latest
@@ -103,7 +133,7 @@ jobs:
           configure-args: ${{ matrix.config.configure-args }}
 
       - name: Upload the GD 2.2091 build
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: release-2091-${{ matrix.config.id }}
           path: ${{ steps.build.outputs.build-output }}/*.geode
@@ -113,6 +143,7 @@ jobs:
   build-2081:
     name: ${{ matrix.config.name }} (GD 2.2081)
     runs-on: ${{ matrix.config.os }}
+    needs: ["verify-version"]
     strategy:
       fail-fast: false
       matrix:
@@ -143,7 +174,7 @@ jobs:
             target: Android64
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       # Geode refuses to configure when mod.json disagrees with the installed SDK, so the two
       # version fields are rewritten in the checkout.
@@ -151,7 +182,7 @@ jobs:
         shell: bash
         run: python tools/retarget-gd-version.py 2.2081 5.11.2
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
 
@@ -165,7 +196,7 @@ jobs:
 
       - name: Build the mod
         id: build
-        uses: geode-sdk/build-geode-mod@main
+        uses: geode-sdk/build-geode-mod@dce36b35e1c3d9d8af92347760b12eba3caf4004 # pinned commit: supports sdk: given, Win64 and iOS; v1.0.0 does not
         with:
           sdk: given
           cli: latest
@@ -173,7 +204,7 @@ jobs:
           target: ${{ matrix.config.target }}
 
       - name: Upload the GD 2.2081 build
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: release-2081-${{ matrix.config.id }}
           path: ${{ steps.build.outputs.build-output }}/*.geode
@@ -186,13 +217,13 @@ jobs:
     needs: ["build-2091", "build-2081"]
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: geode-sdk/cli/.github/actions/setup@main
+      - uses: geode-sdk/cli/.github/actions/setup@e1dd5c280c205afee3b34460a1b49068da65088f # v4.0.2
         with:
           version: latest
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: release-*
           path: artifacts
@@ -229,7 +260,7 @@ jobs:
       - name: Check the packages
         run: python3 tools/check_package.py out
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: release-packages
           path: out
@@ -238,12 +269,14 @@ jobs:
   publish:
     name: Publish the release
     runs-on: ubuntu-latest
-    needs: ["merge"]
+    needs: ["verify-version", "merge"]
+    permissions:
+      contents: write
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: release-packages
           path: packages
@@ -251,13 +284,14 @@ jobs:
       - name: Publish the release
         shell: bash
         env:
+          EVENT_NAME: ${{ github.event_name }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ needs.verify-version.outputs.tag }}
+          RELEASE_DRAFT: ${{ inputs.draft }}
         run: |
           set -euo pipefail
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            args=(--tag "${{ inputs.tag }}")
-            if [ "${{ inputs.draft }}" = "true" ]; then args+=(--draft); fi
-            python3 tools/publish_release.py "${args[@]}" packages/*.geode
-          else
-            python3 tools/publish_release.py packages/*.geode
+          args=(--tag "$RELEASE_TAG")
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$RELEASE_DRAFT" = "true" ]; then
+            args+=(--draft)
           fi
+          python3 tools/publish_release.py "${args[@]}" packages/*.geode

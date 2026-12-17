@@ -4,6 +4,7 @@
 // turns them into one line-based text blob for Mod::setSavedValue. main.cpp copies the values to
 // and from the real settings, and tests/profiles_test.cpp checks the switching and fallbacks.
 
+#include <algorithm>
 #include <array>
 #include <charconv>
 #include <cstddef>
@@ -169,27 +170,76 @@ inline std::string unescape(std::string_view text) {
 
 } // namespace detail
 
-// A name can come from the game and may contain anything. Keep it to one printable line, so the
-// saved text stays simple and a broken upload cannot fill the profile file with junk.
+// A name can come from the game and may contain anything. Keep it to one printable line of
+// valid UTF-8, so the saved text stays simple and a broken upload cannot fill the profile file
+// with junk. Invalid or overlong UTF-8 sequences are dropped, and the 80-byte limit is applied
+// only at a complete character boundary.
 inline std::string cleanProfileName(std::string_view text) {
+    constexpr std::size_t kMaxBytes = 80;
     std::string out;
-    out.reserve(text.size());
-    for (unsigned char c : text) {
-        if (c == '\n' || c == '\r' || c == '\t') out += ' ';
-        else if (c >= 0x20) out += static_cast<char>(c);
+    out.reserve(std::min(text.size(), kMaxBytes));
+
+    auto trimSpaces = [&out] {
+        while (!out.empty() && out.back() == ' ') out.pop_back();
+    };
+
+    std::size_t i = 0;
+    while (i < text.size() && out.size() < kMaxBytes) {
+        unsigned char c = static_cast<unsigned char>(text[i]);
+        if (c < 0x80) {
+            ++i;
+            if (c == '\n' || c == '\r' || c == '\t') out += ' ';
+            else if (c >= 0x20 && c != 0x7F) out += static_cast<char>(c);
+            continue;
+        }
+
+        auto byteAt = [&text](std::size_t at) -> unsigned char {
+            return at < text.size() ? static_cast<unsigned char>(text[at]) : 0;
+        };
+        unsigned char c1 = byteAt(i + 1);
+        unsigned char c2 = byteAt(i + 2);
+        unsigned char c3 = byteAt(i + 3);
+        std::size_t length = 0;
+
+        if (c >= 0xC2 && c <= 0xDF) {
+            if ((c1 & 0xC0) == 0x80) length = 2;
+        }
+        else if (c == 0xE0) {
+            if (c1 >= 0xA0 && c1 <= 0xBF && (c2 & 0xC0) == 0x80) length = 3;
+        }
+        else if ((c >= 0xE1 && c <= 0xEC) || (c >= 0xEE && c <= 0xEF)) {
+            if ((c1 & 0xC0) == 0x80 && (c2 & 0xC0) == 0x80) length = 3;
+        }
+        else if (c == 0xED) {
+            if (c1 >= 0x80 && c1 <= 0x9F && (c2 & 0xC0) == 0x80) length = 3;
+        }
+        else if (c == 0xF0) {
+            if (c1 >= 0x90 && c1 <= 0xBF && (c2 & 0xC0) == 0x80 && (c3 & 0xC0) == 0x80) length = 4;
+        }
+        else if (c >= 0xF1 && c <= 0xF3) {
+            if ((c1 & 0xC0) == 0x80 && (c2 & 0xC0) == 0x80 && (c3 & 0xC0) == 0x80) length = 4;
+        }
+        else if (c == 0xF4) {
+            if (c1 >= 0x80 && c1 <= 0x8F && (c2 & 0xC0) == 0x80 && (c3 & 0xC0) == 0x80) length = 4;
+        }
+
+        if (length == 0) { // invalid, overlong, surrogate or truncated sequence: skip it
+            ++i;
+            continue;
+        }
+        if (out.size() + length > kMaxBytes) break; // do not cut a character in half
+        out.append(text.data() + i, length);
+        i += length;
     }
-    while (!out.empty() && out.back() == ' ') out.pop_back();
-    if (out.size() > 80) {
-        out.resize(80);
-        // Do not leave half a UTF-8 character at the end.
-        while (!out.empty() && (static_cast<unsigned char>(out.back()) & 0xC0) == 0x80) out.pop_back();
-    }
+
+    trimSpaces();
     return out;
 }
 
 class ProfileStore {
 public:
     static constexpr std::size_t kMaxProfiles = 128;
+    static constexpr std::size_t kMaxLines = 20000;
     static constexpr std::size_t kMaxText = 1024 * 1024;
 
     ProfileStore() = default;
@@ -239,8 +289,13 @@ public:
     static ProfileStore parse(std::string_view text, bool& ok) {
         ProfileStore store;
         ok = false;
-        if (text.empty() || text.size() > kMaxText) return store;
-        bool complete = text.back() == '\n'; // a saved file always ends with a newline
+        auto reject = [&ok] {
+            ok = false;
+            return ProfileStore{};
+        };
+
+        if (text.empty() || text.size() > kMaxText) return reject();
+        if (text.back() != '\n') return reject(); // a saved file always ends with a newline
 
         struct Pending {
             LevelProfile profile;
@@ -250,7 +305,7 @@ public:
         bool sawVersion = false;
         bool sawDefaults = false;
         std::size_t at = 0;
-        int lines = 0;
+        std::size_t lines = 0;
 
         while (at <= text.size()) {
             auto end = text.find('\n', at);
@@ -259,31 +314,31 @@ public:
             if (!line.empty() && line.back() == '\r') line.remove_suffix(1);
             at = end + 1;
             if (line.empty()) continue;
-            if (++lines > 20000) break;
+            if (++lines > kMaxLines) return reject();
 
             auto equal = line.find('=');
-            if (equal == std::string_view::npos) continue;
+            if (equal == std::string_view::npos) return reject(); // not a key=value line
             auto key = line.substr(0, equal);
             auto value = line.substr(equal + 1);
 
             if (key == "version") {
-                sawVersion = value == "1";
+                if (sawVersion || value != "1") return reject();
+                sawVersion = true;
                 continue;
             }
             if (key.starts_with("default.")) {
-                sawDefaults = true;
-                detail::applyField(store.m_defaults, key.substr(8), value);
+                if (detail::applyField(store.m_defaults, key.substr(8), value)) sawDefaults = true;
                 continue;
             }
-            if (!key.starts_with("level.")) continue;
+            if (!key.starts_with("level.")) continue; // unknown future section: ignore it
 
             auto rest = key.substr(6);
             auto dot = rest.rfind('.');
-            if (dot == std::string_view::npos || dot == 0 || dot + 1 >= rest.size()) continue;
+            if (dot == std::string_view::npos || dot == 0 || dot + 1 >= rest.size()) return reject();
             auto rawKey = detail::unescape(rest.substr(0, dot));
             auto field = rest.substr(dot + 1);
-            if (rawKey.empty() || rawKey.size() > 96) continue;
-            if (pending.find(rawKey) == pending.end() && pending.size() >= kMaxProfiles + 8) continue;
+            if (rawKey.empty() || rawKey.size() > 96) return reject();
+            if (!pending.contains(rawKey) && pending.size() >= kMaxProfiles) return reject();
 
             auto& p = pending[rawKey];
             if (p.profile.key.empty()) p.profile.key = rawKey;
@@ -294,16 +349,15 @@ public:
             if (detail::applyField(p.profile.values, field, value)) p.settings = true;
         }
 
-        if (!sawVersion) return ProfileStore{};
+        if (!sawVersion) return reject();
 
         store.m_hasDefaults = sawDefaults;
         for (auto& [key, p] : pending) {
             if (!p.settings) continue; // a name with no settings is not a profile
-            if (store.m_levels.size() >= kMaxProfiles) break;
             if (p.profile.name.empty()) p.profile.name = key;
             store.m_levels.emplace(key, std::move(p.profile));
         }
-        ok = sawVersion && complete; // a cut-off file is kept as a backup instead of being trusted
+        ok = true;
         return store;
     }
 

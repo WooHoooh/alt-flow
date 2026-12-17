@@ -3,7 +3,9 @@
 // The parts of the updater that need no game: reading versions and GitHub's answer, and the words on the progress screen.
 // Kept apart so tests/update_test.cpp can check them.
 
+#include <cstdint>
 #include <cstdio>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -111,6 +113,115 @@ inline std::string progressText(double done, double total, double bytesPerSecond
 
 inline std::string restartText(int seconds) {
     return "Update complete! Restarting in " + std::to_string(seconds) + (seconds == 1 ? " second..." : " seconds...");
+}
+
+namespace detail {
+
+inline std::uint16_t zipLe16(std::span<const std::uint8_t> bytes, std::size_t at) {
+    return static_cast<std::uint16_t>(
+        static_cast<std::uint16_t>(bytes[at]) |
+        static_cast<std::uint16_t>(static_cast<std::uint16_t>(bytes[at + 1]) << 8));
+}
+
+inline std::uint32_t zipLe32(std::span<const std::uint8_t> bytes, std::size_t at) {
+    return static_cast<std::uint32_t>(bytes[at]) |
+           (static_cast<std::uint32_t>(bytes[at + 1]) << 8) |
+           (static_cast<std::uint32_t>(bytes[at + 2]) << 16) |
+           (static_cast<std::uint32_t>(bytes[at + 3]) << 24);
+}
+
+inline bool zipNameIs(std::span<const std::uint8_t> bytes, std::size_t at, std::size_t length, std::string_view name) {
+    if (length != name.size() || at > bytes.size() || length > bytes.size() - at) return false;
+    for (std::size_t i = 0; i < length; ++i) {
+        if (bytes[at + i] != static_cast<std::uint8_t>(name[i])) return false;
+    }
+    return true;
+}
+
+inline bool zipNamesEqual(std::span<const std::uint8_t> bytes, std::size_t a, std::size_t b, std::size_t length) {
+    if (a > bytes.size() || length > bytes.size() - a || b > bytes.size() || length > bytes.size() - b) return false;
+    for (std::size_t i = 0; i < length; ++i) {
+        if (bytes[a + i] != bytes[b + i]) return false;
+    }
+    return true;
+}
+
+} // namespace detail
+
+// A downloaded .geode must be a complete ZIP archive with one non-empty mod.json at its root.
+// This checks the end record, the central directory and every local header, so a truncated
+// download, an HTML error page, a plain PK header or a misleading ZIP layout is rejected. The
+// updater also opens it with Geode's unzip reader and extracts mod.json before installing it.
+inline bool isModPackage(std::span<const std::uint8_t> bytes) {
+    constexpr std::uint32_t kLocalSig = 0x04034b50u;
+    constexpr std::uint32_t kCentralSig = 0x02014b50u;
+    constexpr std::uint32_t kEndSig = 0x06054b50u;
+    if (bytes.size() < 22 || detail::zipLe32(bytes, 0) != kLocalSig) return false;
+
+    std::size_t last = bytes.size() - 22;
+    std::size_t searchFrom = bytes.size() > 22 + 0xFFFFu ? bytes.size() - (22 + 0xFFFFu) : 0;
+    std::size_t eocd = bytes.size();
+    for (std::size_t i = last + 1; i-- > searchFrom;) {
+        if (detail::zipLe32(bytes, i) == kEndSig && i + 22 + detail::zipLe16(bytes, i + 20) == bytes.size()) {
+            eocd = i;
+            break;
+        }
+    }
+    if (eocd == bytes.size()) return false;
+
+    std::size_t disk = detail::zipLe16(bytes, eocd + 4);
+    std::size_t centralDisk = detail::zipLe16(bytes, eocd + 6);
+    std::size_t entriesOnDisk = detail::zipLe16(bytes, eocd + 8);
+    std::size_t entries = detail::zipLe16(bytes, eocd + 10);
+    std::size_t centralSize = detail::zipLe32(bytes, eocd + 12);
+    std::size_t centralOffset = detail::zipLe32(bytes, eocd + 16);
+    if (disk != 0 || centralDisk != 0 || entriesOnDisk != entries || entries == 0) return false;
+    if (entries == 0xFFFFu || centralOffset == 0xFFFFFFFFu || centralSize == 0xFFFFFFFFu) return false; // ZIP64
+    if (centralOffset > eocd || centralSize > eocd - centralOffset) return false;
+
+    std::size_t centralEnd = centralOffset + centralSize;
+    std::size_t at = centralOffset;
+    int manifests = 0;
+    for (std::size_t index = 0; index < entries; ++index) {
+        if (at > centralEnd || centralEnd - at < 46) return false;
+        if (detail::zipLe32(bytes, at) != kCentralSig) return false;
+        std::size_t flags = detail::zipLe16(bytes, at + 8);
+        std::size_t method = detail::zipLe16(bytes, at + 10);
+        std::size_t compressed = detail::zipLe32(bytes, at + 20);
+        std::size_t uncompressed = detail::zipLe32(bytes, at + 24);
+        std::size_t nameLength = detail::zipLe16(bytes, at + 28);
+        std::size_t extraLength = detail::zipLe16(bytes, at + 30);
+        std::size_t commentLength = detail::zipLe16(bytes, at + 32);
+        std::size_t diskStart = detail::zipLe16(bytes, at + 34);
+        std::size_t localOffset = detail::zipLe32(bytes, at + 42);
+        if ((flags & 0x41u) != 0) return false; // encrypted
+        if (method != 0 && method != 8) return false; // only stored or deflated entries
+        if (method == 0 && compressed != uncompressed) return false;
+        if (diskStart != 0 || localOffset == 0xFFFFFFFFu || compressed == 0xFFFFFFFFu || uncompressed == 0xFFFFFFFFu) return false;
+        if (nameLength == 0) return false;
+        std::size_t recordLength = 46 + nameLength + extraLength + commentLength;
+        if (recordLength > centralEnd - at) return false;
+        std::size_t nameAt = at + 46;
+
+        if (detail::zipNameIs(bytes, nameAt, nameLength, "mod.json")) {
+            if (compressed == 0 || uncompressed == 0) return false;
+            if (++manifests > 1) return false;
+        }
+
+        if (localOffset >= centralOffset || centralOffset - localOffset < 30) return false;
+        if (detail::zipLe32(bytes, localOffset) != kLocalSig) return false;
+        std::size_t localFlags = detail::zipLe16(bytes, localOffset + 6);
+        std::size_t localMethod = detail::zipLe16(bytes, localOffset + 8);
+        std::size_t localNameLength = detail::zipLe16(bytes, localOffset + 26);
+        std::size_t localExtraLength = detail::zipLe16(bytes, localOffset + 28);
+        if ((localFlags & 0x41u) != 0) return false;
+        if (localMethod != method || localNameLength != nameLength) return false;
+        if (!detail::zipNamesEqual(bytes, localOffset + 30, nameAt, nameLength)) return false;
+        std::size_t localData = localOffset + 30 + localNameLength + localExtraLength;
+        if (localData > centralOffset || compressed > centralOffset - localData) return false;
+        at += recordLength;
+    }
+    return at == centralEnd && manifests == 1;
 }
 
 } // namespace aa::update

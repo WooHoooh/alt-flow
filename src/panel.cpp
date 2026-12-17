@@ -614,7 +614,7 @@ protected:
 
     // a tappable area; `draw` paints it in its own 0..w, 0..h space
     CCNode* button(CCRect r, std::function<void(CCDrawNode*, CCNode*)> draw, std::function<void()> action, float bounce = 1.08f,
-                   CCMenu* menu = nullptr) {
+                   CCMenu* menu = nullptr, bool enabled = true) {
         auto face = CCNode::create();
         face->setContentSize(r.size);
         auto d = drawNode();
@@ -632,6 +632,7 @@ protected:
             m_dirty = true; // redraw next frame, never from inside the tap
         });
         item->m_scaleMultiplier = bounce;
+        item->setEnabled(enabled);
         item->setPosition(r.origin + r.size / 2);
         host->addChild(item);
         return face;
@@ -646,8 +647,9 @@ protected:
         }, action);
     }
 
-    // name on the left, a - value + capsule on the right
-    void stepperRow(CCRect r, Stepper const& s) {
+    // name on the left, a - value + capsule on the right. Disabled rows stay visible but
+    // their +/- buttons do not accept taps, for example Wave angle when it does not apply.
+    void stepperRow(CCRect r, Stepper const& s, bool enabled = true) {
         m_noDrag.push_back(r); // the whole row is a setting, so a press on it belongs to the value
         surface(m_draw, r, 8, surfaceCard());
         label(s.name, FontKind::Body, 11.f, cSub(), {r.getMinX() + 10, r.getMidY()}, {0.f, .5f}, nullptr, r.size.width - 112);
@@ -661,16 +663,17 @@ protected:
         label(fmt::format("{}{}", v, s.unit), FontKind::Display, 12.f, cText(), {cap.getMidX(), cap.getMidY()}, {.5f, .5f}, nullptr, 34.f);
         for (int dir : {-1, 1}) {
             CCRect b{dir < 0 ? cap.getMinX() : cap.getMaxX() - 30, r.getMinY(), 30, r.size.height}; // the whole row height, easier to hit
-            bool can = dir < 0 ? v > s.min : v < s.max;
+            bool can = enabled && (dir < 0 ? v > s.min : v < s.max);
             button(b, [dir, can](CCDrawNode* d, CCNode* face) {
                 auto sz = face->getContentSize();
                 ccColor4F ink = c4(can ? cAccentSoft() : cMute(), can ? 1.f : .5f);
                 float cx = sz.width / 2, cy = sz.height / 2;
                 d->drawSegment({cx - 4, cy}, {cx + 4, cy}, .9f, ink);
                 if (dir > 0) d->drawSegment({cx, cy - 4}, {cx, cy + 4}, .9f, ink);
-            }, [s, v, dir] {
+            }, [s, v, dir, enabled] {
+                if (!enabled) return;
                 mod()->setSettingValue<int64_t>(s.key, std::clamp(v + dir * s.step, s.min, s.max));
-            }, 1.12f);
+            }, 1.12f, nullptr, enabled);
         }
     }
 
@@ -1028,8 +1031,9 @@ protected:
         }
 
         static Stepper const angleStep = {"wave-angle", "Angle (degrees)", 5, 35, 5, ""};
-        stepperRow(angleRowRect(), angleStep);
-        if (control || path == "straight") { // the angle only tilts the automatic Up and Down paths
+        bool angleActive = !(control || path == "straight");
+        stepperRow(angleRowRect(), angleStep, angleActive);
+        if (!angleActive) { // the angle only tilts the automatic Up and Down paths
             auto dim = drawNode();
             roundRect(dim, angleRowRect(), 8, c4(cBg(), .5f));
             m_root->addChild(dim, 12);
@@ -1265,8 +1269,8 @@ protected:
                         m_glassSession = true;
                         aa::glass::beginSession(this);
                     }
-                    else if (aa::glass::stale()) aa::glass::beginSession(this);
-                    if (!aa::glass::ready()) aa::glass::request(this);
+                    else if (aa::glass::stale()) aa::glass::beginSession(this); // scene, size or GL objects changed
+                    else if (!aa::glass::ready()) aa::glass::request(this);
                 }
             }
             m_springV += ((m_hoverTarget - m_spring) * 260.f - m_springV * 26.f) * step;

@@ -9,10 +9,16 @@
 #include <Geode/Geode.hpp>
 #include <Geode/modify/MenuLayer.hpp>
 #include <Geode/utils/async.hpp>
+#include <Geode/utils/file.hpp>
 #include <Geode/utils/web.hpp>
 
 #include <algorithm>
+#include <chrono>
+#include <filesystem>
+#include <functional>
 #include <string>
+#include <system_error>
+#include <utility>
 
 using namespace geode::prelude;
 
@@ -53,6 +59,96 @@ float lineHeight(char const* font) {
     return cache;
 }
 
+constexpr int kCheckTimeoutSeconds = 20;
+constexpr int kDownloadTimeoutSeconds = 120;
+
+// Geode 5 takes std::chrono::seconds; Geode 6 takes asp::Duration.
+template <class Request>
+void setRequestTimeout(Request& req, int seconds) {
+    if constexpr (requires { req.timeout(std::chrono::seconds(seconds)); }) {
+        req.timeout(std::chrono::seconds(seconds));
+    }
+    else if constexpr (requires { req.timeout(asp::Duration::fromSecs(seconds)); }) {
+        req.timeout(asp::Duration::fromSecs(seconds));
+    }
+}
+
+// Geode 5 paths are std::filesystem::path; Geode 6 paths are asp::fs::Path.
+std::filesystem::path toStdPath(auto const& path) {
+#ifdef _WIN32
+    if constexpr (requires { path.wstring(); }) return std::filesystem::path(path.wstring());
+    auto text = path.string();
+    std::u8string utf8(reinterpret_cast<char8_t const*>(text.data()), text.size());
+    return std::filesystem::path(utf8);
+#else
+    return std::filesystem::path(path.string());
+#endif
+}
+
+void removeQuietly(std::filesystem::path const& path) {
+    std::error_code ec;
+    std::filesystem::remove(path, ec);
+}
+
+// Write and check a temporary copy next to the package, then put it in place. The old package
+// is kept as .backup until the new one is in place, and put back if the second rename fails.
+bool installPackage(ByteVector const& bytes, std::string& why) {
+    auto package = Mod::get()->getPackagePath();
+    if (package.empty()) {
+        why = "Could not find the installed mod file";
+        return false;
+    }
+    auto temp = package;
+    temp += ".update";
+    auto backup = package;
+    backup += ".backup";
+    auto packagePath = toStdPath(package);
+    auto tempPath = toStdPath(temp);
+    auto backupPath = toStdPath(backup);
+
+    removeQuietly(tempPath);
+    auto written = utils::file::writeBinary(temp, bytes);
+    if (!written) {
+        removeQuietly(tempPath);
+        why = "Could not save the update";
+        return false;
+    }
+    auto saved = utils::file::readBinary(temp);
+    if (!saved) {
+        removeQuietly(tempPath);
+        why = "The saved update could not be checked";
+        return false;
+    }
+    auto const& savedBytes = saved.unwrap();
+    if (savedBytes.size() != bytes.size() || !std::equal(bytes.begin(), bytes.end(), savedBytes.begin())) {
+        removeQuietly(tempPath);
+        why = "The saved update could not be checked";
+        return false;
+    }
+
+    std::error_code ec;
+    std::filesystem::rename(tempPath, packagePath, ec);
+    if (!ec) return true;
+
+    removeQuietly(backupPath);
+    std::filesystem::rename(packagePath, backupPath, ec);
+    if (ec) {
+        removeQuietly(tempPath);
+        why = "Could not replace the old mod file";
+        return false;
+    }
+    std::filesystem::rename(tempPath, packagePath, ec);
+    if (ec) {
+        std::error_code restoreError;
+        std::filesystem::rename(backupPath, packagePath, restoreError);
+        removeQuietly(tempPath);
+        why = restoreError ? "Could not put the old mod file back" : "Could not replace the old mod file";
+        return false;
+    }
+    removeQuietly(backupPath);
+    return true;
+}
+
 // The progress screen: the game dimmed, a dark band across the middle, a title, the numbers and a bar.
 class AAUpdateLayer : public CCLayer {
 public:
@@ -77,7 +173,7 @@ public:
 
         m_title = text("Updating Alt Flow", 22.f, ccc3(255, 255, 255), m_win.height * .66f);
         m_status = text("Starting...", 13.f, ccc3(255, 255, 255), m_win.height * .565f);
-        m_hint = text("Do not close the game", 12.f, ccc3(185, 128, 255), m_win.height * .335f);
+        m_hint = text("Tap to cancel the download", 12.f, ccc3(185, 128, 255), m_win.height * .335f);
         m_barX = m_win.width * .09f;
         m_barW = m_win.width * .82f;
         m_barY = m_win.height * .44f;
@@ -94,12 +190,34 @@ public:
     }
 
     bool ccTouchBegan(CCTouch*, CCEvent*) override {
-        if (m_failed) this->removeFromParent(); // after an error a tap closes it
+        if (m_failed) {
+            this->removeFromParent(); // after an error or cancel a tap closes it
+            return true;
+        }
+        if (!m_done && m_onCancel) { // a tap during the download cancels it
+            auto cancel = std::move(m_onCancel);
+            m_onCancel = nullptr;
+            cancel();
+        }
         return true;
     }
 
     void show() {
         if (auto scene = CCDirector::get()->getRunningScene()) scene->addChild(this, 99999);
+    }
+
+    void setOnCancel(std::function<void()> onCancel) {
+        m_onCancel = std::move(onCancel);
+    }
+
+    void cancelled() {
+        m_onCancel = nullptr;
+        m_done = false;
+        m_failed = true;
+        m_title->setString("Update cancelled");
+        m_status->setString("The update was not installed");
+        fit(m_status);
+        m_hint->setString("Tap to close");
     }
 
     // the download made progress
@@ -118,6 +236,7 @@ public:
 
     // everything is in place: count down, then restart
     void finished() {
+        m_onCancel = nullptr;
         m_done = true;
         m_countdown = 3.f;
         drawBar(1.f);
@@ -126,6 +245,7 @@ public:
     }
 
     void failed(std::string const& why) {
+        m_onCancel = nullptr;
         m_failed = true;
         m_title->setString("Update failed");
         m_status->setString(why.c_str());
@@ -159,6 +279,7 @@ protected:
     float m_clock = 0.f, m_countdown = 0.f;
     double m_speed = 0.0, m_speedAt = 0.0, m_speedBytes = 0.0;
     bool m_done = false, m_failed = false;
+    std::function<void()> m_onCancel;
 
     static void rect(CCDrawNode* d, float x, float y, float w, float h, ccColor4F color) {
         CCPoint pts[4] = {CCPoint(x, y), CCPoint(x + w, y), CCPoint(x + w, y + h), CCPoint(x, y + h)};
@@ -203,26 +324,36 @@ public:
 
     // look for a newer release; shows the offer only if there is one
     void check() {
+        if (m_checkPending || m_alertPending || m_downloading || m_screen) return;
+        m_checkPending = true;
+        unsigned id = ++m_checkId;
         auto req = web::WebRequest();
         req.header("User-Agent", "AltFlow-Updater");
         req.header("Accept", "application/vnd.github+json");
-        m_checking.spawn(req.get(kLatestRelease), [this](web::WebResponse res) {
-            if (!res.ok()) return; // no answer, or no release: stay quiet
+        setRequestTimeout(req, kCheckTimeoutSeconds);
+        m_checking.spawn(req.get(kLatestRelease), [this, id](web::WebResponse res) {
+            if (id != m_checkId) return; // a newer check replaced this one
+            m_checkPending = false;
+            if (!res.ok()) return; // no answer, timed out, or no release: stay quiet
             auto body = res.string();
             if (!body) return;
-            std::string tag = aa::update::field(body.unwrap(), "tag_name");
+            auto const& json = body.unwrap();
+            std::string tag = aa::update::field(json, "tag_name");
             // a 2.2081 install needs its own package; the 2.2091 one would not load there
             auto asset = aa::update::assetName(Loader::get()->getGameVersion());
-            std::string url = aa::update::assetUrl(body.unwrap(), asset);
+            std::string url = aa::update::assetUrl(json, asset);
             std::string mine = installedVersion();
             if (url.empty() || !aa::update::newer(tag, mine)) return;
+            if (m_alertPending || m_downloading || m_screen) return;
             m_url = url;
+            m_alertPending = true;
             auto text = fmt::format("v{} installed, latest is {}", aa::update::plain(mine), aa::update::plain(tag));
             FLAlertLayer::create(this, "Alt Flow Out of Date", text.c_str(), "Dismiss", "Update")->show();
         });
     }
 
     void FLAlert_Clicked(FLAlertLayer*, bool update) override {
+        m_alertPending = false;
         if (update) start();
     }
 
@@ -231,40 +362,75 @@ private:
     geode::async::TaskHolder<web::WebResponse> m_download;
     std::string m_url;
     AAUpdateLayer* m_screen = nullptr;
+    unsigned m_checkId = 0;
+    unsigned m_downloadId = 0;
+    bool m_checkPending = false;
+    bool m_alertPending = false;
+    bool m_downloading = false;
 
     void start() {
-        m_screen = AAUpdateLayer::create();
-        if (!m_screen) return;
-        m_screen->retain();
-        m_screen->show();
+        if (m_url.empty() || m_downloading || m_screen) return;
+        auto* screen = AAUpdateLayer::create();
+        if (!screen) return;
+        screen->retain();
+        screen->setOnCancel([this] { cancelDownload(); });
+        screen->show();
+        m_screen = screen;
+        m_downloading = true;
+        unsigned id = ++m_downloadId;
         auto req = web::WebRequest();
         req.header("User-Agent", "AltFlow-Updater");
-        req.onProgress([](web::WebProgress const& p) {
+        setRequestTimeout(req, kDownloadTimeoutSeconds);
+        req.onProgress([this, id](web::WebProgress const& p) {
             auto done = static_cast<double>(p.downloaded());
             auto total = static_cast<double>(p.downloadTotal());
-            Loader::get()->queueInMainThread([done, total] {
-                auto& up = AAUpdater::get();
-                if (up.m_screen) up.m_screen->progress(done, total);
+            Loader::get()->queueInMainThread([this, id, done, total] {
+                if (id != m_downloadId || !m_downloading || !m_screen) return;
+                m_screen->progress(done, total);
             });
         });
-        m_download.spawn(req.get(m_url), [this](web::WebResponse res) {
-            if (!res.ok()) return end("The download failed (code " + std::to_string(res.code()) + ")");
+        m_download.spawn(req.get(m_url), [this, id](web::WebResponse res) {
+            if (id != m_downloadId || !m_downloading) return; // cancelled or replaced
+            m_downloading = false;
+            if (!res.ok()) {
+                if (res.code() == 0) return end("The download failed or timed out");
+                return end("The download failed (code " + std::to_string(res.code()) + ")");
+            }
             auto const& bytes = res.data();
-            // a .geode file is a zip: refuse anything else rather than break the mod
-            if (bytes.size() < 1000 || bytes[0] != 'P' || bytes[1] != 'K') return end("The download was not a mod file");
-            auto written = utils::file::writeBinary(Mod::get()->getPackagePath(), bytes);
-            if (!written) return end("Could not save the update");
-            m_screen->finished();
-            m_screen->release();
+            if (!aa::update::isModPackage(bytes)) return end("The download was not a mod file");
+            auto archive = utils::file::Unzip::create(bytes);
+            if (!archive || !archive.unwrap().hasEntry("mod.json")) return end("The download was not a mod file");
+            auto manifest = archive.unwrap().extract("mod.json");
+            if (!manifest || manifest.unwrap().empty()) return end("The download was not a mod file");
+            std::string why;
+            if (!installPackage(bytes, why)) return end(why);
+            auto* doneScreen = m_screen;
             m_screen = nullptr;
+            if (!doneScreen) return;
+            doneScreen->finished();
+            doneScreen->release();
         });
     }
 
-    void end(std::string const& why) {
-        if (!m_screen) return;
-        m_screen->failed(why);
-        m_screen->release();
+    void cancelDownload() {
+        if (!m_downloading) return;
+        ++m_downloadId;
+        m_downloading = false;
+        m_download.cancel();
+        auto* screen = m_screen;
         m_screen = nullptr;
+        if (!screen) return;
+        screen->cancelled();
+        screen->release();
+    }
+
+    void end(std::string const& why) {
+        m_downloading = false;
+        auto* screen = m_screen;
+        m_screen = nullptr;
+        if (!screen) return;
+        screen->failed(why);
+        screen->release();
     }
 };
 

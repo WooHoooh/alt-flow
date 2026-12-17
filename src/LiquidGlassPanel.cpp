@@ -141,8 +141,13 @@ char const* const kBlurFragment =
 
 char const* const kLensVertex =
     "attribute vec4 a_position;\n"
+    "#ifdef GL_ES\n"
+    "#define AA_GLASS_FLOAT mediump\n"
+    "#else\n"
+    "#define AA_GLASS_FLOAT\n"
+    "#endif\n"
     "uniform vec2 u_origin;\n"
-    "uniform vec2 u_size;\n"
+    "uniform AA_GLASS_FLOAT vec2 u_size;\n"
     "varying vec2 v_local;\n"
     "varying vec2 v_screen;\n"
     "varying vec2 v_center;\n"
@@ -170,7 +175,12 @@ char const* const kLensFragment =
     "varying vec2 v_screen;\n"
     "varying vec2 v_center;\n"
     "uniform sampler2D u_texture;\n"
-    "uniform vec2 u_size;\n"
+    "#ifdef GL_ES\n"
+    "#define AA_GLASS_FLOAT mediump\n"
+    "#else\n"
+    "#define AA_GLASS_FLOAT\n"
+    "#endif\n"
+    "uniform AA_GLASS_FLOAT vec2 u_size;\n"
     "uniform float u_radius;\n"
     "uniform float u_pixel;\n"
     "uniform vec2 u_tintRG;\n"
@@ -184,7 +194,7 @@ char const* const kLensFragment =
     "uniform float u_floor;\n"
     "const float POWER = 3.0;\n"
     "const float A = 0.7; const float B = 2.3; const float C = 5.2; const float D = 6.9; const float FPOW = 1.0;\n"
-    "const float GLOW_WEIGHT = 0.3; const float GLOW_BIAS = 0.0; const float GLOW_EDGE0 = 0.06; const float GLOW_EDGE1 = 0.0;\n"
+    "const float GLOW_WEIGHT = 0.3; const float GLOW_BIAS = 0.0; const float GLOW_EDGE0 = 0.0; const float GLOW_EDGE1 = 0.06;\n"
     "float sdSuperellipse(vec2 p, float n, float r) {\n"
     "  vec2 a = abs(p);\n"
     "  float num = pow(a.x, n) + pow(a.y, n) - pow(r, n);\n"
@@ -207,7 +217,8 @@ char const* const kLensFragment =
     "  float bend = pow(clamp(f(dist), 0.0, 1.0), FPOW);\n"
     "  vec2 g = vec2(sdShape(p + vec2(0.5, 0.0)) - sdShape(p - vec2(0.5, 0.0)),\n"
     "                sdShape(p + vec2(0.0, 0.5)) - sdShape(p - vec2(0.0, 0.5)));\n"
-    "  vec2 n = g / (length(g) + 0.0001);\n"
+    "  float glen = length(g);\n"
+    "  vec2 n = glen > 0.0001 ? g / glen : vec2(0.0);\n"
     "  float push = min((1.0 - bend) * halfMin * 0.9, 16.0);\n"
     "  float zoom = mix(0.88, 1.0, clamp((0.5 * max(u_size.x, u_size.y) - 20.0) / 80.0, 0.0, 1.0));\n"
     "  vec2 uv = v_screen + (v_screen - v_center) * (zoom - 1.0) - n * push * u_uvPerLocal;\n"
@@ -217,8 +228,9 @@ char const* const kLensFragment =
     "  col = u_adapt > 0.0 ? col * (1.0 - 0.62 * smoothstep(0.28, 0.95, lum))\n"
     "                      : mix(col, vec3(1.0), 0.55 * (1.0 - smoothstep(0.05, 0.6, lum)));\n"
     "  col = mix(col, vec3(u_floorRG, u_floorB), u_floor);\n"
-    "  float angle = atan(p.y / u_size.y, p.x / u_size.x);\n"
-    "  col *= sin(angle - u_light) * GLOW_WEIGHT * smoothstep(GLOW_EDGE0, GLOW_EDGE1, dist) + 1.0 + GLOW_BIAS;\n"
+    "  vec2 dir = vec2(p.x / max(u_size.x, 0.001), p.y / max(u_size.y, 0.001));\n"
+    "  float angle = atan(dir.y, dir.x + step(length(dir), 0.0001));\n"
+    "  col *= sin(angle - u_light) * GLOW_WEIGHT * (1.0 - smoothstep(GLOW_EDGE0, GLOW_EDGE1, dist)) + 1.0 + GLOW_BIAS;\n"
     "  vec4 tint = vec4(u_tintRG, u_tintBA);\n"
     "  col = mix(col, tint.rgb, tint.a) + u_look.y + (1.0 - bend) * 0.22;\n"
     "  float rim = clamp(1.0 - (-sd * u_pixel) / 1.6, 0.0, 1.0);\n"
@@ -264,32 +276,78 @@ CCGLProgram* buildProgram(char const* vertex, char const* fragment, char const* 
     return program;
 }
 
+// A GL handle can vanish when the app loses its GL context. Checking the object and one of
+// our uniforms also catches the case where the old name was reused by an unrelated program.
+bool programAlive(CCGLProgram* program, char const* probe) {
+    if (!program) {
+        return false;
+    }
+    GLuint name = program->getProgram();
+    if (name == 0 || glIsProgram(name) != GL_TRUE) {
+        return false;
+    }
+    return glGetUniformLocation(name, probe) >= 0;
+}
+
+bool programsAlive() {
+    return programAlive(g_lensProgram, "u_size") && programAlive(g_blurProgram, "u_blurStep");
+}
+
+bool backdropAlive() {
+    if (!g_backdrop || !g_backdropTexture) {
+        return false;
+    }
+    GLuint name = g_backdropTexture->getName();
+    return name != 0 && glIsTexture(name) == GL_TRUE;
+}
+
+// Drop our reference to the backdrop. Only let Cocos delete the render texture when its
+// GL texture is still alive: after a context loss the old name may belong to something else.
+void dropBackdrop() {
+    if (g_backdrop && backdropAlive()) {
+        g_backdrop->release();
+    }
+    g_backdrop = nullptr;
+    g_backdropTexture = nullptr;
+}
+
+void releaseProgram(CCGLProgram*& program, char const* probe) {
+    if (!program) {
+        return;
+    }
+    GLuint name = program->getProgram();
+    bool alive = name != 0 && glIsProgram(name) == GL_TRUE;
+    // Only let Cocos delete a program that is still alive and still ours. After a context
+    // loss the old name can be invalid or reused by another program; dropping our wrapper
+    // without a GL delete is safer than deleting a foreign object.
+    if (alive && glGetUniformLocation(name, probe) >= 0) {
+        program->release();
+    }
+    program = nullptr;
+}
+
+void releasePrograms() {
+    releaseProgram(g_blurProgram, "u_blurStep");
+    releaseProgram(g_lensProgram, "u_size");
+    g_lens = LensUniforms{};
+    g_blurStep = -1;
+}
+
 bool ensurePrograms() {
-    if (g_lensProgram && g_blurProgram) {
+    if (g_lensProgram && g_blurProgram && programsAlive()) {
         return true;
+    }
+    if (g_lensProgram || g_blurProgram) {
+        // Lost or replaced GL objects: rebuild both programs from scratch.
+        releasePrograms();
     }
     if (g_programsFailed) {
         return false;
     }
-    if (g_blurProgram) {
-        g_blurProgram->release();
-        g_blurProgram = nullptr;
-    }
-    if (g_lensProgram) {
-        g_lensProgram->release();
-        g_lensProgram = nullptr;
-    }
     g_blurProgram = buildProgram(kBlurVertex, kBlurFragment, "blur");
     g_lensProgram = buildProgram(kLensVertex, kLensFragment, "lens");
     if (!g_blurProgram || !g_lensProgram) {
-        if (g_blurProgram) {
-            g_blurProgram->release();
-            g_blurProgram = nullptr;
-        }
-        if (g_lensProgram) {
-            g_lensProgram->release();
-            g_lensProgram = nullptr;
-        }
+        releasePrograms();
         g_programsFailed = true;
         g_lastProgramFailure = std::chrono::steady_clock::now();
         geode::log::warn("Liquid Glass: shaders failed to build, keeping the flat fallback");
@@ -318,9 +376,7 @@ void keepBackdrop(CCRenderTexture* texture) {
         if (texture) {
             texture->retain();
         }
-        if (g_backdrop) {
-            g_backdrop->release();
-        }
+        dropBackdrop();
         g_backdrop = texture;
         g_backdropTexture = texture ? texture->getSprite()->getTexture() : nullptr;
     }
@@ -329,11 +385,7 @@ void keepBackdrop(CCRenderTexture* texture) {
 
 void freeBackdrop() {
     ccGLBindTexture2D(0);
-    if (g_backdrop) {
-        g_backdrop->release();
-        g_backdrop = nullptr;
-    }
-    g_backdropTexture = nullptr;
+    dropBackdrop();
     g_captureScene = nullptr;
     g_captureSize = CCSize{0.f, 0.f};
     ++g_generation;
@@ -472,14 +524,17 @@ void buildAndCapture() {
 namespace glass {
 
 bool programsReady() {
-    return g_lensProgram != nullptr && g_blurProgram != nullptr;
+    return programsAlive();
 }
 
 bool hasBackdrop() {
-    return g_backdrop != nullptr && g_backdropTexture != nullptr;
+    return backdropAlive();
 }
 
 bool stale() {
+    if (g_backdrop && (!g_captureScene || !hasBackdrop())) {
+        return true;
+    }
     if (!g_backdrop || !g_captureScene) {
         return false;
     }
@@ -491,7 +546,14 @@ bool stale() {
 }
 
 bool ready() {
-    return programsReady() && hasBackdrop() && !stale();
+    if (!programsReady() || !hasBackdrop() || !g_captureScene) {
+        return false;
+    }
+    if (CCDirector::get()->getRunningScene() != g_captureScene) {
+        return false;
+    }
+    CCSize win = CCDirector::get()->getWinSize();
+    return std::abs(win.width - g_captureSize.width) <= .5f && std::abs(win.height - g_captureSize.height) <= .5f;
 }
 
 unsigned int generation() {
@@ -503,6 +565,14 @@ void request(CCNode* hideForCapture) {
     g_wantsCapture = true;
 
     if (!programsReady()) {
+        if (g_lensProgram || g_blurProgram) {
+            // A live program handle became invalid (context loss or replacement). Drop the
+            // old wrappers and capture together, then build again from clean state.
+            releasePrograms();
+            freeBackdrop();
+            g_programsFailed = false;
+            g_captureFailures = 0;
+        }
         if (g_programsRequested) {
             return;
         }
@@ -518,6 +588,12 @@ void request(CCNode* hideForCapture) {
         return;
     }
 
+    if (g_backdrop && !hasBackdrop()) {
+        // The capture texture is gone even though the programs survived (for example a
+        // partial context loss). Never sample a stale texture name.
+        freeBackdrop();
+        g_captureFailures = 0;
+    }
     if (g_captureQueued || captureBackoff()) {
         return;
     }
@@ -545,16 +621,9 @@ void endSession() {
 }
 
 void invalidate() {
-    if (g_lensProgram) {
-        g_lensProgram->release();
-        g_lensProgram = nullptr;
-    }
-    if (g_blurProgram) {
-        g_blurProgram->release();
-        g_blurProgram = nullptr;
-    }
-    g_blurStep = -1;
+    releasePrograms();
     freeBackdrop();
+    g_captureHost = nullptr;
     g_programsFailed = false;
     g_programsRequested = false;
     g_wantsCapture = false;
@@ -685,6 +754,7 @@ void LiquidGlassPanel::add(LiquidGlassShape const& shape) {
         return;
     }
     m_shapes.push_back(shape);
+    m_flatDirty = true;
 }
 
 void LiquidGlassPanel::add(CCRect const& rect, float radius, ccColor4F fill, ccColor4F border,
@@ -708,6 +778,69 @@ void LiquidGlassPanel::add(CCRect const& rect, float radius, ccColor4F fill, ccC
     // and the card show the blurred game through the glass.
     shape.floor = floor >= 0.f ? std::clamp(floor, 0.f, 1.f) : (compact ? 0.88f : 0.f);
     m_shapes.push_back(shape);
+    m_flatDirty = true;
+}
+
+// Build the flat fallback once per set of shapes. The shader composites the panel-colour floor
+// first and then the tint; do the same here so small controls get a readable frosted body while
+// wide rows keep their light wash instead of turning into near-opaque white bars.
+void LiquidGlassPanel::rebuildFlat() {
+    m_flatDirty = false;
+    m_flatSurface = g_surfaceColor;
+    if (!m_flatNode) {
+        return;
+    }
+    m_flatNode->clear();
+    ccColor4F floorColor{
+        g_surfaceColor.r / 255.f,
+        g_surfaceColor.g / 255.f,
+        g_surfaceColor.b / 255.f,
+        1.f,
+    };
+    for (auto const& shape : m_shapes) {
+        float floor = std::clamp(shape.floor, 0.f, 1.f);
+        float tintA = std::clamp(shape.fill.a, 0.f, 1.f);
+        ccColor4F fill;
+        // Composite two translucent layers over an unknown backdrop: the floor colour at
+        // `floor`, then the tint at `tintA`. The resulting alpha is their union.
+        fill.a = floor + tintA * (1.f - floor);
+        if (fill.a > 0.0001f) {
+            float floorWeight = floor * (1.f - tintA);
+            fill.r = (floorColor.r * floorWeight + shape.fill.r * tintA) / fill.a;
+            fill.g = (floorColor.g * floorWeight + shape.fill.g * tintA) / fill.a;
+            fill.b = (floorColor.b * floorWeight + shape.fill.b * tintA) / fill.a;
+        }
+        else {
+            fill = {0.f, 0.f, 0.f, 0.f};
+        }
+        float x = shape.rect.getMinX();
+        float y = shape.rect.getMinY();
+        float w = shape.rect.size.width;
+        float h = shape.rect.size.height;
+        float r = std::clamp(shape.radius, 0.f, std::min(w, h) * .5f);
+        constexpr int kSeg = 5;
+        CCPoint points[4 * (kSeg + 1)];
+        int count = 0;
+        auto arc = [&](float cx, float cy, float from) {
+            for (int i = 0; i <= kSeg; ++i) {
+                float a = from + (i / static_cast<float>(kSeg)) * 1.5707963f;
+                points[count++] = CCPoint(cx + std::cos(a) * r, cy + std::sin(a) * r);
+            }
+        };
+        if (r <= .01f) {
+            points[0] = CCPoint(x, y);
+            points[1] = CCPoint(x + w, y);
+            points[2] = CCPoint(x + w, y + h);
+            points[3] = CCPoint(x, y + h);
+            count = 4;
+        } else {
+            arc(x + w - r, y + r, -1.5707963f);
+            arc(x + w - r, y + h - r, 0.f);
+            arc(x + r, y + h - r, 1.5707963f);
+            arc(x + r, y + r, 3.14159265f);
+        }
+        m_flatNode->drawPolygon(points, static_cast<unsigned int>(count), fill, 0.f, fill);
+    }
 }
 
 void LiquidGlassPanel::draw() {
@@ -716,41 +849,13 @@ void LiquidGlassPanel::draw() {
         return;
     }
     if (!glass::ready()) {
-        // Flat fallback until the programs and the backdrop arrive. The card keeps enough
-        // body to stay readable; small controls only need a light wash. The child draw node
-        // paints these polygons with Cocos's own flat shader and matrix.
+        // Flat fallback until the programs and the backdrop arrive. It is cached with the
+        // shapes, so a missing shader or backdrop does not rebuild geometry every frame.
         if (!m_flatNode) return;
-        m_flatNode->clear();
-        for (auto const& shape : m_shapes) {
-            ccColor4F fill = shape.fill;
-            fill.a = std::max(fill.a, shape.floor < .4f ? .72f : .10f);
-            float x = shape.rect.getMinX();
-            float y = shape.rect.getMinY();
-            float w = shape.rect.size.width;
-            float h = shape.rect.size.height;
-            float r = std::clamp(shape.radius, 0.f, std::min(w, h) * .5f);
-            constexpr int kSeg = 5;
-            CCPoint points[4 * (kSeg + 1)];
-            int count = 0;
-            auto arc = [&](float cx, float cy, float from) {
-                for (int i = 0; i <= kSeg; ++i) {
-                    float a = from + (i / static_cast<float>(kSeg)) * 1.5707963f;
-                    points[count++] = CCPoint(cx + std::cos(a) * r, cy + std::sin(a) * r);
-                }
-            };
-            if (r <= .01f) {
-                points[0] = CCPoint(x, y);
-                points[1] = CCPoint(x + w, y);
-                points[2] = CCPoint(x + w, y + h);
-                points[3] = CCPoint(x, y + h);
-                count = 4;
-            } else {
-                arc(x + w - r, y + r, -1.5707963f);
-                arc(x + w - r, y + h - r, 0.f);
-                arc(x + r, y + h - r, 1.5707963f);
-                arc(x + r, y + r, 3.14159265f);
-            }
-            m_flatNode->drawPolygon(points, static_cast<unsigned int>(count), fill, 0.f, fill);
+        bool surfaceChanged = m_flatSurface.r != g_surfaceColor.r || m_flatSurface.g != g_surfaceColor.g ||
+                              m_flatSurface.b != g_surfaceColor.b;
+        if (m_flatDirty || surfaceChanged) {
+            rebuildFlat();
         }
         m_flatNode->setVisible(true);
         return;
@@ -758,7 +863,6 @@ void LiquidGlassPanel::draw() {
 
     if (m_flatNode && m_flatNode->isVisible()) {
         m_flatNode->setVisible(false);
-        m_flatNode->clear();
     }
 
     g_lensProgram->use();

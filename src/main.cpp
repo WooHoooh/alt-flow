@@ -62,7 +62,6 @@ bool g_active = false;
 bool g_down = false;     // what the assist last told the game
 bool g_sending = false;
 bool g_userHeld = false; // your finger, so control is handed back in the right state
-bool g_userP1 = true;
 unsigned g_lastTick = ~0u;
 double g_cps = 0.0;      // what the assist is spamming at right now
 double g_since = 0.0;    // when it took over
@@ -117,6 +116,16 @@ void readSettings() {
     for (int m : {Ship, Wave, Ufo, Swing}) {
         g_cfg.modeCps[m] = static_cast<double>(mod->getSettingValue<int64_t>(fmt::format("cps-{}", kModeKeys[m])));
     }
+}
+
+// Let panel or Geode-settings changes reach the assist and its labels without waiting for a
+// real Jump press, without reading every setting on every tick.
+void refreshSettingsIfDue(double t) {
+    constexpr double interval = 0.1;
+    static double last = -1e9;
+    if (t - last < interval) return;
+    last = t;
+    readSettings();
 }
 
 // ---- per-level profiles ----
@@ -228,9 +237,9 @@ bool profileFlush(void* owner, bool force) {
     if (!g_profileOwner || owner != g_profileOwner) return false;
     auto values = captureProfileValues();
     if (!force && values == g_profileSaved) return false;
-    g_profileSaved = values;
     if (values == g_profiles.defaults()) { // the default needs no profile of its own
         if (g_profiles.remove(g_profileKey)) saveLevelProfiles();
+        g_profileSaved = values;
         return true;
     }
     if (!g_profiles.put({g_profileKey, g_profileName, values})) {
@@ -241,6 +250,7 @@ bool profileFlush(void* owner, bool force) {
         }
         return false;
     }
+    g_profileSaved = values;
     saveLevelProfiles();
     return true;
 }
@@ -288,12 +298,34 @@ void send(GJBaseGameLayer* layer, bool down) {
     g_down = down;
     auto queued = layer->m_queuedButtons.size();
     g_sending = true;
-    layer->handleButton(down, static_cast<int>(PlayerButton::Jump), g_userP1);
+    layer->handleButton(down, static_cast<int>(PlayerButton::Jump), true);
     g_sending = false;
     g_clicks += down;
     if (down) g_sent.click(now());
     // GD's queued input modes stamp inputs with wall-clock time; pin ours to this tick
     if (layer->m_queuedButtons.size() > queued) layer->m_queuedButtons.back().m_timestamp = layer->m_timestamp;
+}
+
+// Forget everything about the attempt. Used when a level ends, restarts or leaves the scene:
+// nothing is sent to the layer, so a teardown cannot receive a stray release.
+void clearAssistState() {
+    g_active = false;
+    g_down = false;
+    g_sending = false;
+    g_userHeld = false;
+    g_detector.reset();
+    g_rhythm = aa::Rhythm{};
+    g_ctl.reset();
+    g_level = aa::Leveler{};
+    g_tilt = aa::Tilt{};
+    g_prevTilt = 0;
+    g_lastTick = ~0u;
+    g_cps = 0.0;
+    g_since = 0.0;
+    g_stoppedAt = -1e9;
+    g_clicks = 0;
+    g_lastMode = -1;
+    g_sent.reset(now());
 }
 
 void stop(GJBaseGameLayer* layer, char const* why) {
@@ -316,14 +348,17 @@ int autoTilt(Mode m) {
 
 // Which way the steered wave is bending right now, from the hold share your clicks ask for:
 // +1 climbing, -1 falling, 0 level. Only for the display: the motion comes from the pulse train.
-int steerDir() {
+// With flipped gravity, holding moves the wave down on screen, so the sign is reversed.
+int steerDir(PlayerObject* p) {
     double d = g_ctl.duty(now());
-    return d > 0.56 ? 1 : d < 0.44 ? -1 : 0;
+    int dir = d > 0.56 ? 1 : d < 0.44 ? -1 : 0;
+    return p->m_isUpsideDown ? -dir : dir;
 }
 
 // Which way the assist is flying the wave right now, for the CPS label and the Live page.
-int waveDir(Mode mode) {
-    if (mode == Wave && g_cfg.waveControl) return steerDir();
+int waveDir(PlayerObject* p) {
+    Mode mode = modeOf(p);
+    if (mode == Wave && g_cfg.waveControl) return steerDir(p);
     return autoTilt(mode);
 }
 
@@ -386,19 +421,21 @@ bool helpsHere(PlayLayer* pl) {
 } // namespace
 
 aa::LiveView aa::liveView() {
+    double t = now();
+    refreshSettingsIfDue(t);
     LiveView v;
     v.enabled = Mod::get()->getSettingValue<bool>("enabled");
     v.active = g_active;
     v.cps = g_cps;
-    v.sent = g_active ? g_sent.rate(now()) : 0.0;
-    v.yourCps = g_detector.alive(now(), 1.0) ? g_detector.rate() : 0.0;
+    v.sent = g_active ? g_sent.rate(t) : 0.0;
+    v.yourCps = g_detector.alive(t, 1.0) ? g_detector.rate() : 0.0;
     if (auto pl = PlayLayer::get()) {
         Mode m = modeOf(pl->m_player1);
         v.inLevel = true;
         v.mode = kModeKeys[m];
         v.modeOn = Mod::get()->getSettingValue<bool>(fmt::format("mode-{}", kModeKeys[m]));
         if (g_active) {
-            int dir = waveDir(m);
+            int dir = waveDir(pl->m_player1);
             v.straight = flyingLevel(m, dir);
             if (dir != 0) v.path = dir > 0 ? "Climbing" : "Falling";
         }
@@ -423,7 +460,6 @@ bool aa::saveLevelProfileNow() {
     auto values = captureProfileValues(); // what the panel shows now
     profileBegin(pl->m_level, pl);        // take the level; this loads the profile it has
     applyProfileValues(values);           // ...so put the panel's values back before saving them
-    g_profileSaved = values;
     return profileFlush(pl, true);
 }
 
@@ -443,7 +479,7 @@ bool aa::resetLevelProfileToDefault() {
 }
 
 void aa::refreshDefaultProfile() {
-    if (!g_profilesLoaded || g_profileOwner || PlayLayer::get()) return; // a level is not the default
+    if (!g_profilesLoaded || g_profileOwner) return; // an open level owns its own settings
     auto values = captureProfileValues();
     if (values == g_profiles.defaults()) return;
     g_profiles.setDefaults(values);
@@ -497,11 +533,12 @@ class $modify(AAGameLayer, GJBaseGameLayer) {
 
     void handleButton(bool down, int button, bool isPlayer1) {
         auto pl = PlayLayer::get();
-        if (g_sending || !pl || static_cast<GJBaseGameLayer*>(pl) != this || button != static_cast<int>(PlayerButton::Jump)) {
+        // Player 2 Jumps are not part of the assist state: pass them through untouched, even
+        // while the assist is active for Player 1.
+        if (g_sending || !pl || static_cast<GJBaseGameLayer*>(pl) != this || button != static_cast<int>(PlayerButton::Jump) || !isPlayer1) {
             return GJBaseGameLayer::handleButton(down, button, isPlayer1);
         }
         g_userHeld = down;
-        g_userP1 = isPlayer1;
         if (down) {
             readSettings();
             double t = now();
@@ -549,13 +586,14 @@ class $modify(AAGameLayer, GJBaseGameLayer) {
 
     void processCommands(float dt, bool isHalfTick, bool isLastTick) {
         auto pl = PlayLayer::get();
-        g_clock.observe(m_gameState.m_currentProgress, now()); // keeps "cps" meaning clicks per real second
+        double t = now();
+        refreshSettingsIfDue(t); // panel changes reach an active assist without another press
+        g_clock.observe(m_gameState.m_currentProgress, t); // keeps "cps" meaning clicks per real second
         if (g_active && static_cast<GJBaseGameLayer*>(pl) == this) {
             unsigned tick = m_gameState.m_currentProgress;
             if (tick != g_lastTick) { // once per tick (half-tick calls share one)
                 g_lastTick = tick;
                 Mode mode = modeOf(pl->m_player1);
-                double t = now();
                 if (!g_cfg.enabled) stop(this, " - switched off");
                 else if (!g_cfg.modeOn[mode]) stop(this, fmt::format(" - {} is off", kModeKeys[mode]).c_str());
                 else {
@@ -583,6 +621,11 @@ class $modify(AAPlayLayer, PlayLayer) {
     struct Fields {
         CCLabelBMFont* label = nullptr; // your live CPS, green while the assist has the button
         bool started = false;            // the level setup below has run for this level
+        int labelMode = -1;              // cached label inputs: -1 unset, 0 watching, 1 active
+        int labelDir = 0;
+        int labelCps = 0;
+        int labelOff = 0;                // 0 none, 1 assist off, 2 mode off
+        bool labelLevel = false;
     };
 
     // The level setup: take this level's profile and add the CPS label. Some builds do not call
@@ -616,21 +659,46 @@ class $modify(AAPlayLayer, PlayLayer) {
         PlayLayer::postUpdate(dt);
         levelSetup();
         profilePollTick(dt, this);
+        double t = now();
+        refreshSettingsIfDue(t);
         auto label = m_fields->label;
         if (!label) return;
         label->setVisible(Mod::get()->getSettingValue<bool>("show-cps"));
+        int shown = g_active ? 1 : 0;
+        int dir = 0, off = 0, cps = 0;
+        bool level = false;
         if (g_active) {
             Mode mode = modeOf(m_player1);
-            int dir = waveDir(mode);
-            bool level = flyingLevel(mode, dir);
-            label->setString(fmt::format("{} {:.0f} cps", dir > 0 ? "climbing" : dir < 0 ? "falling" : level ? "straight" : "assist", g_cps).c_str());
+            dir = waveDir(m_player1);
+            level = flyingLevel(mode, dir);
+            cps = static_cast<int>(std::lround(g_cps));
+        }
+        else {
+            double rate = g_detector.alive(t, 1.0) ? g_detector.rate() : 0.0;
+            cps = static_cast<int>(std::lround(rate));
+            off = !g_cfg.enabled ? 1 : !g_cfg.modeOn[modeOf(m_player1)] ? 2 : 0;
+        }
+        auto f = m_fields;
+        if (f->labelMode != shown || f->labelDir != dir || f->labelLevel != level || f->labelCps != cps || f->labelOff != off) {
+            if (shown) {
+                auto path = dir > 0 ? "climbing" : dir < 0 ? "falling" : level ? "straight" : "assist";
+                label->setString(fmt::format("{} {} cps", path, cps).c_str());
+            }
+            else {
+                auto suffix = off == 1 ? "  (assist off)" : off == 2 ? "  (not this mode)" : "";
+                label->setString(fmt::format("{} cps{}", cps, suffix).c_str());
+            }
+            f->labelMode = shown;
+            f->labelDir = dir;
+            f->labelLevel = level;
+            f->labelCps = cps;
+            f->labelOff = off;
+        }
+        if (g_active) {
             label->setColor({90, 255, 140});
             label->setOpacity(255);
         }
         else {
-            double cps = g_detector.alive(now(), 1.0) ? g_detector.rate() : 0.0;
-            auto off = !g_cfg.enabled ? "  (assist off)" : !g_cfg.modeOn[modeOf(m_player1)] ? "  (not this mode)" : "";
-            label->setString(fmt::format("{:.0f} cps{}", cps, off).c_str());
             label->setColor({255, 255, 255});
             label->setOpacity(150);
         }
@@ -639,26 +707,25 @@ class $modify(AAPlayLayer, PlayLayer) {
     void resetLevel() {
         profileFlush(this, false); // keep the last settings before the attempt starts again
         if (g_active) note("handed back - restart - {} clicks", g_clicks);
-        g_active = false;
-        g_down = false;
-        g_rhythm.held = false;
-        g_detector.reset();
-        g_ctl.reset();
-        g_prevTilt = 0;
+        clearAssistState();
         PlayLayer::resetLevel();
     }
 
     void levelComplete() {
         profileFlush(this, false); // the level is over: save its settings before the end screen
+        if (g_active) note("handed back - complete - {} clicks", g_clicks);
+        clearAssistState();
         PlayLayer::levelComplete();
     }
 
     void onQuit() {
+        clearAssistState();
         profileEnd(this); // save this level, then put the default settings back
         PlayLayer::onQuit();
     }
 
     void onExit() {
+        clearAssistState();
         profileEnd(this); // a level that leaves the scene must not leave its settings behind
         PlayLayer::onExit();
     }

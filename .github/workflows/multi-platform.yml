@@ -28,7 +28,7 @@ jobs:
     name: Tests
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Check the click maths
         shell: bash
@@ -91,9 +91,9 @@ jobs:
     runs-on: ${{ matrix.config.os }}
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
 
@@ -106,7 +106,7 @@ jobs:
           python tools/preflight.py
 
       - name: Build the mod
-        uses: geode-sdk/build-geode-mod@main
+        uses: geode-sdk/build-geode-mod@dce36b35e1c3d9d8af92347760b12eba3caf4004 # pinned commit: supports sdk: given, Win64 and iOS; v1.0.0 does not
         with:
           sdk: given
           cli: latest
@@ -123,15 +123,15 @@ jobs:
     if: ${{ !cancelled() }}
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: geode-sdk/cli/.github/actions/setup@main
+      - uses: geode-sdk/cli/.github/actions/setup@e1dd5c280c205afee3b34460a1b49068da65088f # v4.0.2
         with:
           version: latest
 
       # Only the 2.2091 packages. The geode combine action downloads every artifact of the run,
       # so the 2.2081 packages would land next to these and the merge would trip over them.
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: geode-build-*
           path: artifacts
@@ -166,7 +166,7 @@ jobs:
         shell: bash
         run: python3 tools/check_package.py out
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: Alt Flow
           path: out
@@ -213,7 +213,7 @@ jobs:
             target: Android64
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       # Geode refuses to configure when mod.json disagrees with the installed SDK, so the two
       # version fields are rewritten in the checkout.
@@ -221,7 +221,7 @@ jobs:
         shell: bash
         run: python tools/retarget-gd-version.py 2.2081 5.11.2
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
 
@@ -234,7 +234,7 @@ jobs:
 
       - name: Build the mod
         id: build
-        uses: geode-sdk/build-geode-mod@main
+        uses: geode-sdk/build-geode-mod@dce36b35e1c3d9d8af92347760b12eba3caf4004 # pinned commit: supports sdk: given, Win64 and iOS; v1.0.0 does not
         with:
           sdk: given
           cli: latest
@@ -246,7 +246,7 @@ jobs:
 
       - name: Upload the GD 2.2081 build
         if: ${{ always() && steps.build.outcome == 'success' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: geode-2081-${{ matrix.config.id }}
           path: ${{ steps.build.outputs.build-output }}/*.geode
@@ -256,17 +256,19 @@ jobs:
     name: Package builds (GD 2.2081)
     runs-on: ubuntu-latest
     needs: ["build-2081"]
-    if: ${{ !cancelled() }}
+    # skipped together with build-2081 when SKIP_GD_2081 is true; still packages what did build
+    # if one platform failed, so check_package.py can flag the missing platform
+    if: ${{ !cancelled() && vars.SKIP_GD_2081 != 'true' && needs.build-2081.result != 'skipped' }}
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: geode-sdk/cli/.github/actions/setup@main
+      - uses: geode-sdk/cli/.github/actions/setup@e1dd5c280c205afee3b34460a1b49068da65088f # v4.0.2
         with:
           version: latest
 
       # only the 2.2081 packages, the 2.2091 ones are named geode-build-*
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: geode-2081-*
           path: artifacts
@@ -299,32 +301,41 @@ jobs:
         shell: bash
         run: python3 tools/check_package.py out
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: Alt Flow GD 2.2081
           path: out
 
   # ------------------------------------------------------------------ release
-  # The packages are built, so publish them: a release for the version in mod.json, with both
-  # packages attached. A release that already exists is updated, not duplicated. Set the repo
-  # variable SKIP_AUTO_RELEASE to true to keep the workflow from publishing anything.
+  # The packages are built, so publish them: a release for the version in mod.json. The 2.2091
+  # package is required; the 2.2081 package is attached only when it was built. A release that
+  # already exists is updated, not duplicated. Set the repo variable SKIP_AUTO_RELEASE to true to
+  # keep the workflow from publishing anything. SKIP_GD_2081=true skips the 2.2081 build and package
+  # and publishes a 2.2091-only release.
   release:
     name: Publish the release
     runs-on: ubuntu-latest
     needs: ["package", "package-2081"]
-    if: ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SKIP_AUTO_RELEASE != 'true' && needs.package.result == 'success' }}
+    if: >-
+      always() &&
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' &&
+      vars.SKIP_AUTO_RELEASE != 'true' &&
+      needs.package.result == 'success' &&
+      (needs.package-2081.result == 'success' || (needs.package-2081.result == 'skipped' && vars.SKIP_GD_2081 == 'true'))
     permissions:
       contents: write
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: Alt Flow
           path: packages/2091
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        if: ${{ needs.package-2081.result == 'success' }}
         with:
           name: Alt Flow GD 2.2081
           path: packages/2081
@@ -333,4 +344,10 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: python3 tools/publish_release.py packages/2091/lumin.altflow.geode packages/2081/lumin.altflow-2.2081.geode
+        run: |
+          set -euo pipefail
+          assets=(packages/2091/lumin.altflow.geode)
+          if [ -f packages/2081/lumin.altflow-2.2081.geode ]; then
+            assets+=(packages/2081/lumin.altflow-2.2081.geode)
+          fi
+          python3 tools/publish_release.py "${assets[@]}"

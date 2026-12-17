@@ -4,7 +4,12 @@
 
 #include "../src/update_logic.hpp"
 
+#include <cstdint>
 #include <cstdio>
+#include <initializer_list>
+#include <string>
+#include <utility>
+#include <vector>
 
 namespace {
 
@@ -76,6 +81,121 @@ void testWords() {
     check(aa::update::restartText(3) == "Update complete! Restarting in 3 seconds...", "three seconds is plural");
 }
 
+void put16(std::vector<std::uint8_t>& out, std::uint16_t value) {
+    out.push_back(static_cast<std::uint8_t>(value & 0xFF));
+    out.push_back(static_cast<std::uint8_t>((value >> 8) & 0xFF));
+}
+
+void put32(std::vector<std::uint8_t>& out, std::uint32_t value) {
+    out.push_back(static_cast<std::uint8_t>(value & 0xFF));
+    out.push_back(static_cast<std::uint8_t>((value >> 8) & 0xFF));
+    out.push_back(static_cast<std::uint8_t>((value >> 16) & 0xFF));
+    out.push_back(static_cast<std::uint8_t>((value >> 24) & 0xFF));
+}
+
+std::uint32_t crc32(std::string const& text) {
+    std::uint32_t crc = 0xFFFFFFFFu;
+    for (unsigned char c : text) {
+        crc ^= c;
+        for (int bit = 0; bit < 8; ++bit) crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1u)));
+    }
+    return ~crc;
+}
+
+// Build a small stored-entry ZIP archive. It is only a test fixture, but its headers use the
+// same layout as a real .geode package.
+std::vector<std::uint8_t> makeZip(std::initializer_list<std::pair<std::string, std::string>> files) {
+    struct Entry {
+        std::string name;
+        std::string data;
+        std::uint32_t crc = 0;
+        std::uint32_t offset = 0;
+    };
+    std::vector<Entry> entries;
+    std::vector<std::uint8_t> out;
+    for (auto const& [name, data] : files) {
+        Entry entry{name, data, crc32(data), static_cast<std::uint32_t>(out.size())};
+        put32(out, 0x04034b50u);
+        put16(out, 20);
+        put16(out, 0);
+        put16(out, 0);
+        put16(out, 0);
+        put16(out, 0);
+        put32(out, entry.crc);
+        put32(out, static_cast<std::uint32_t>(entry.data.size()));
+        put32(out, static_cast<std::uint32_t>(entry.data.size()));
+        put16(out, static_cast<std::uint16_t>(entry.name.size()));
+        put16(out, 0);
+        out.insert(out.end(), entry.name.begin(), entry.name.end());
+        out.insert(out.end(), entry.data.begin(), entry.data.end());
+        entries.push_back(std::move(entry));
+    }
+
+    std::uint32_t centralOffset = static_cast<std::uint32_t>(out.size());
+    for (auto const& entry : entries) {
+        put32(out, 0x02014b50u);
+        put16(out, 20);
+        put16(out, 20);
+        put16(out, 0);
+        put16(out, 0);
+        put16(out, 0);
+        put16(out, 0);
+        put32(out, entry.crc);
+        put32(out, static_cast<std::uint32_t>(entry.data.size()));
+        put32(out, static_cast<std::uint32_t>(entry.data.size()));
+        put16(out, static_cast<std::uint16_t>(entry.name.size()));
+        put16(out, 0);
+        put16(out, 0);
+        put16(out, 0);
+        put16(out, 0);
+        put32(out, 0);
+        put32(out, entry.offset);
+        out.insert(out.end(), entry.name.begin(), entry.name.end());
+    }
+    std::uint32_t centralSize = static_cast<std::uint32_t>(out.size()) - centralOffset;
+    put32(out, 0x06054b50u);
+    put16(out, 0);
+    put16(out, 0);
+    put16(out, static_cast<std::uint16_t>(entries.size()));
+    put16(out, static_cast<std::uint16_t>(entries.size()));
+    put32(out, centralSize);
+    put32(out, centralOffset);
+    put16(out, 0);
+    return out;
+}
+
+void testPackageValidation() {
+    auto good = makeZip({{"about.md", "Alt Flow"}, {"mod.json", "{\"id\":\"lumin.altflow\"}"}});
+    check(aa::update::isModPackage(good), "a complete ZIP package with mod.json is accepted");
+
+    auto noManifest = makeZip({{"about.md", "Alt Flow"}});
+    check(!aa::update::isModPackage(noManifest), "a ZIP without mod.json is rejected");
+    auto duplicateManifest = makeZip({{"mod.json", "{}"}, {"mod.json", "{}"}});
+    check(!aa::update::isModPackage(duplicateManifest), "a ZIP with two mod.json entries is rejected");
+
+    std::vector<std::uint8_t> empty;
+    check(!aa::update::isModPackage(empty), "an empty download is rejected");
+    std::vector<std::uint8_t> prefix(2000, 'P');
+    prefix[0] = 'P';
+    prefix[1] = 'K';
+    prefix[2] = 3;
+    prefix[3] = 4;
+    check(!aa::update::isModPackage(prefix), "a PK header with junk after it is rejected");
+
+    auto truncated = good;
+    truncated.resize(truncated.size() - 1);
+    check(!aa::update::isModPackage(truncated), "a truncated ZIP is rejected");
+    auto trailing = good;
+    trailing.push_back(0);
+    check(!aa::update::isModPackage(trailing), "bytes after the end record are rejected");
+    auto brokenLocal = good;
+    brokenLocal[0] = 'X';
+    check(!aa::update::isModPackage(brokenLocal), "a broken local header is rejected");
+    auto brokenCentral = good;
+    brokenCentral[good.size() - 22 - 46] = 'X';
+    check(!aa::update::isModPackage(brokenCentral), "a broken central directory header is rejected");
+}
+
 } // namespace
 
 int main() {
@@ -83,6 +203,7 @@ int main() {
     testReleaseAnswer();
     testAssetChoice();
     testWords();
+    testPackageValidation();
     if (g_failed) {
         std::printf("update_test: %d failed\n", g_failed);
         return 1;

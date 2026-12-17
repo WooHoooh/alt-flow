@@ -265,6 +265,7 @@ struct Control {
 
     bool running = false;
     bool held = false;        // what the assist last told the game
+    unsigned lastTick = 0;    // last tick seen, to catch a game tick restart
     unsigned cycleStart = 0;  // the pulse being sent now, in ticks
     unsigned cycleEnd = 0;
     double nextAt = 0.0;      // where the next pulse starts, in ticks (kept fractional for the rate)
@@ -281,7 +282,9 @@ struct Control {
             period = 0.0;
         } else if (pressAt >= 0.0) {
             double p = t - pressAt;
-            if (p > 0.02 && p < 0.6) period = period <= 0.0 ? p : period + (p - period) * 0.35;
+            // Follow a change of pace promptly, but keep some smoothing so frame jitter
+            // does not make the measuring window wobble.
+            if (p > 0.02 && p < 0.6) period = period <= 0.0 ? p : period + (p - period) * 0.65;
         }
         pressAt = t;
         add(t, true);
@@ -296,7 +299,7 @@ struct Control {
     // One of your clicks long: steady tapping then reads its exact hold share, whatever the phase.
     double window() const {
         double p = period > 0.0 ? period : 0.1;
-        return std::clamp(p, 0.06, 0.6);
+        return std::clamp(p, 0.02, 0.6);
     }
 
     // The share of the last window your finger was down, 0..1: 0.5 for even taps, more while you
@@ -335,22 +338,34 @@ struct Control {
     // `periodTicks` is the pulse period, `down` is the game's button right now.
     int step(unsigned tick, double t, double periodTicks, bool down) {
         double d = duty(t);
+        double span = std::isfinite(periodTicks) ? std::max(1.0, periodTicks) : 1.0;
         if (!running || held != down) { // takeover (its first click is already down), or a fresh start
             running = true;
             held = down;
             cycleStart = tick;
-            nextAt = tick + periodTicks;
+            nextAt = tick + span;
             cycleEnd = std::max(tick + 1, static_cast<unsigned>(std::lround(nextAt)));
             carry = 0.0;
             downTicks = held ? 1 : 0;
+            lastTick = tick;
             return 0;
         }
+        if (tick < lastTick) { // game tick rolled back or restarted: re-anchor without a burst
+            cycleStart = tick;
+            nextAt = tick + span;
+            cycleEnd = std::max(tick + 1, static_cast<unsigned>(std::lround(nextAt)));
+            carry = 0.0;
+            downTicks = held ? 1 : 0;
+            lastTick = tick;
+            return 0;
+        }
+        lastTick = tick;
         if (tick >= cycleEnd) { // a new pulse starts on the grid: pay back what the last one rounded off
             unsigned len = cycleEnd - cycleStart;
             carry = std::clamp(len * d + carry - downTicks, -1.0, 1.0);
             cycleStart = tick;
-            nextAt += periodTicks;
-            if (nextAt <= tick) nextAt = tick + periodTicks; // fell behind (lag): don't burst to catch up
+            nextAt += span;
+            if (nextAt <= tick) nextAt = tick + span; // fell behind (lag): don't burst to catch up
             cycleEnd = std::max(tick + 1, static_cast<unsigned>(std::lround(nextAt)));
             downTicks = 0;
         }

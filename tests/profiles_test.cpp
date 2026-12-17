@@ -122,17 +122,95 @@ void testInvalid() {
 
     auto cut = aa::ProfileStore::parse("version=1\ndefault.trigger-cps=8\nlevel.id-1-c.trigger-cps=9", ok);
     check(!ok, "a file that stops in the middle is marked as not safe");
-    check(cut.find("id-1-c") != nullptr, "the readable part of a cut file is still available for a backup");
+    check(cut.size() == 0, "a cut file exposes no partial profiles");
+    check(!cut.hasDefaults(), "a cut file exposes no partial default");
+    check(cut.find("id-1-c") == nullptr, "a cut file does not expose the readable part");
 
-    std::string truncated = "version=1\ndefault.trigger-cps=8\nlevel.id-1-c.name=One\nlevel.id-1-c.hold-percent=999\n"
-                            "level.id-1-c.mode-ship=maybe\nlevel.id-1-c.wave-path=nope\nlevel.id-1-c.trigger-cps=12\n";
-    auto bad = aa::ProfileStore::parse(truncated, ok);
+    auto malformedLine = aa::ProfileStore::parse("version=1\nthis is not a field\n", ok);
+    check(!ok && malformedLine.size() == 0 && !malformedLine.hasDefaults(), "a line without = rejects the whole file");
+    auto malformedKey = aa::ProfileStore::parse("version=1\nlevel.id-1-c=9\n", ok);
+    check(!ok && malformedKey.size() == 0 && !malformedKey.hasDefaults(), "a malformed level key rejects the whole file");
+    auto duplicateVersion = aa::ProfileStore::parse("version=1\nversion=1\n", ok);
+    check(!ok && duplicateVersion.size() == 0 && !duplicateVersion.hasDefaults(), "a duplicate version line rejects the file");
+
+    std::string brokenValues = "version=1\ndefault.trigger-cps=8\nlevel.id-1-c.name=One\nlevel.id-1-c.hold-percent=999\n"
+                               "level.id-1-c.mode-ship=maybe\nlevel.id-1-c.wave-path=nope\nlevel.id-1-c.trigger-cps=12\n";
+    auto bad = aa::ProfileStore::parse(brokenValues, ok);
     check(ok, "a readable file with broken values is still usable");
     check(bad.find("id-1-c") != nullptr, "the valid part of a broken profile is kept");
     check(bad.find("id-1-c")->values.trigger == 12, "a valid field next to broken ones is kept");
     check(bad.find("id-1-c")->values.hold == 50, "an out-of-range value falls back to the built-in default");
     check(bad.find("id-1-c")->values.modes[1] == true, "an invalid mode falls back to the built-in default");
     check(bad.find("id-1-c")->values.wavePath == "straight", "an invalid choice falls back to the built-in default");
+
+    auto future = aa::ProfileStore::parse("version=1\nfuture-top=hello\ndefault.future=1\ndefault.trigger-cps=14\n"
+                                         "level.id-1-c.name=One\nlevel.id-1-c.future=abc\nlevel.id-1-c.trigger-cps=9\n"
+                                         "other.section=x\n", ok);
+    check(ok && future.hasDefaults() && future.defaults().trigger == 14, "unknown future fields do not break parsing");
+    auto* futureProfile = future.find("id-1-c");
+    check(futureProfile && futureProfile->name == "One" && futureProfile->values.trigger == 9,
+          "a profile with unknown future fields keeps its known values");
+
+    auto crlf = aa::ProfileStore::parse("version=1\r\ndefault.trigger-cps=12\r\n", ok);
+    check(ok && crlf.hasDefaults() && crlf.defaults().trigger == 12, "CRLF line endings are accepted");
+}
+
+void testCleanNames() {
+    check(aa::cleanProfileName("   ") == "", "a name of only spaces becomes empty");
+    check(aa::cleanProfileName("A\nB\tC\rD") == "A B C D", "line breaks and tabs become spaces");
+    check(aa::cleanProfileName(std::string(100, 'a')) == std::string(80, 'a'), "a long ASCII name is cut at 80 bytes");
+
+    std::string twoCross(79, 'a');
+    twoCross += "\xC3\xA9"; // 81 bytes: the 2-byte character starts at byte 80
+    check(aa::cleanProfileName(twoCross) == std::string(79, 'a'), "a 2-byte character crossing the limit is dropped whole");
+    std::string twoFit(78, 'a');
+    twoFit += "\xC3\xA9";
+    check(aa::cleanProfileName(twoFit) == twoFit, "a 2-byte character ending exactly at 80 bytes is kept");
+
+    std::string threeCross(78, 'a');
+    threeCross += "\xE2\x82\xAC"; // 81 bytes
+    check(aa::cleanProfileName(threeCross) == std::string(78, 'a'), "a 3-byte character crossing the limit is dropped whole");
+    std::string threeFit(77, 'a');
+    threeFit += "\xE2\x82\xAC";
+    check(aa::cleanProfileName(threeFit) == threeFit, "a 3-byte character ending exactly at 80 bytes is kept");
+
+    std::string fourCross(77, 'a');
+    fourCross += "\xF0\x9F\x98\x80"; // 81 bytes
+    check(aa::cleanProfileName(fourCross) == std::string(77, 'a'), "a 4-byte character crossing the limit is dropped whole");
+    std::string fourFit(76, 'a');
+    fourFit += "\xF0\x9F\x98\x80";
+    check(aa::cleanProfileName(fourFit) == fourFit, "a 4-byte character ending exactly at 80 bytes is kept");
+
+    std::string invalid = "A" "\x80" "\xC0" "\xAF" "\xED" "\xA0" "\x80" "\xF4" "\x90" "\x80" "\x80" "B" "\xE2" "\x82";
+    check(aa::cleanProfileName(invalid) == "AB", "invalid, overlong, surrogate and cut-off UTF-8 sequences are dropped");
+    check(aa::cleanProfileName("\xC3\xA9") == "\xC3\xA9", "valid 2-byte UTF-8 is kept");
+    check(aa::cleanProfileName("\xE2\x82\xAC") == "\xE2\x82\xAC", "valid 3-byte UTF-8 is kept");
+    check(aa::cleanProfileName("\xF0\x9F\x98\x80") == "\xF0\x9F\x98\x80", "valid 4-byte UTF-8 is kept");
+    check(aa::cleanProfileName(std::string("a") + "\xF0\x9F\x98\x80") == std::string("a") + "\xF0\x9F\x98\x80",
+          "valid UTF-8 next to ASCII is kept");
+}
+
+void testLimits() {
+    bool ok = true;
+    std::string huge(aa::ProfileStore::kMaxText + 1, 'x');
+    auto over = aa::ProfileStore::parse(huge, ok);
+    check(!ok && over.size() == 0 && !over.hasDefaults(), "an oversized profile file is rejected cleanly");
+
+    std::string atLimit = "version=1\n";
+    for (std::size_t i = 1; i < aa::ProfileStore::kMaxLines; ++i) atLimit += "x=1\n";
+    auto good = aa::ProfileStore::parse(atLimit, ok);
+    check(ok && good.size() == 0 && !good.hasDefaults(), "a file at the line cap is still readable");
+
+    std::string overLimit = atLimit + "x=1\n";
+    auto tooManyLines = aa::ProfileStore::parse(overLimit, ok);
+    check(!ok && tooManyLines.size() == 0 && !tooManyLines.hasDefaults(), "exceeding the line cap rejects the whole file");
+
+    std::string tooManyProfiles = "version=1\n";
+    for (std::size_t i = 0; i <= aa::ProfileStore::kMaxProfiles; ++i) {
+        tooManyProfiles += "level.id-" + std::to_string(i) + "-c.trigger-cps=9\n";
+    }
+    auto overCap = aa::ProfileStore::parse(tooManyProfiles, ok);
+    check(!ok && overCap.size() == 0 && !overCap.hasDefaults(), "too many level profiles rejects the whole file");
 }
 
 void testCap() {
@@ -144,6 +222,11 @@ void testCap() {
     }
     check(store.put({"id-over-c", "Too many", values(9, true, "up")}) == false, "the store refuses one too many");
     check(store.size() == aa::ProfileStore::kMaxProfiles, "the limit is not exceeded");
+
+    bool ok = false;
+    auto loaded = aa::ProfileStore::parse(store.serialize(), ok);
+    check(ok, "a full store still serializes to a valid file");
+    check(loaded.size() == aa::ProfileStore::kMaxProfiles, "all profiles survive at the cap");
 }
 
 } // namespace
@@ -155,6 +238,8 @@ int main() {
     testResetOnlyOneLevel();
     testUpdateDoesNotOverwriteAnother();
     testInvalid();
+    testCleanNames();
+    testLimits();
     testCap();
 
     if (g_failed) {
