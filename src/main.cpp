@@ -678,8 +678,7 @@ class $modify(AAPlayLayer, PlayLayer) {
             cps = static_cast<int>(std::lround(rate));
             off = !g_cfg.enabled ? 1 : !g_cfg.modeOn[modeOf(m_player1)] ? 2 : 0;
         }
-        auto f = m_fields;
-        if (f->labelMode != shown || f->labelDir != dir || f->labelLevel != level || f->labelCps != cps || f->labelOff != off) {
+        if (m_fields->labelMode != shown || m_fields->labelDir != dir || m_fields->labelLevel != level || m_fields->labelCps != cps || m_fields->labelOff != off) {
             if (shown) {
                 auto path = dir > 0 ? "climbing" : dir < 0 ? "falling" : level ? "straight" : "assist";
                 label->setString(fmt::format("{} {} cps", path, cps).c_str());
@@ -688,11 +687,11 @@ class $modify(AAPlayLayer, PlayLayer) {
                 auto suffix = off == 1 ? "  (assist off)" : off == 2 ? "  (not this mode)" : "";
                 label->setString(fmt::format("{} cps{}", cps, suffix).c_str());
             }
-            f->labelMode = shown;
-            f->labelDir = dir;
-            f->labelLevel = level;
-            f->labelCps = cps;
-            f->labelOff = off;
+            m_fields->labelMode = shown;
+            m_fields->labelDir = dir;
+            m_fields->labelLevel = level;
+            m_fields->labelCps = cps;
+            m_fields->labelOff = off;
         }
         if (g_active) {
             label->setColor({90, 255, 140});
