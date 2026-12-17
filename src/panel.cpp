@@ -1,10 +1,12 @@
 // Alt Flow control panel: a card in the violet of the logo, drawn with plain cocos nodes inside a
 // Geode popup, so it works the same with a mouse or a finger. Opened from the pause menu (or F5 on
-// PC). Two themes: classic (flat and solid) and glass, where every surface is a GPU liquid-glass
-// lens over one blurred capture of the paused game. GD's own fonts, nothing borrowed from another mod.
+// PC). Three themes, picked from the Theme row inside the panel: classic (flat and solid), frosted
+// glass (translucent surfaces over a GPU blur of the paused game) and liquid glass (the same blur,
+// bent through a refractive lens at every rim). GD's own fonts, nothing borrowed from another mod.
 
 #include "shared.hpp"
 #include "LiquidGlassPanel.hpp"
+#include "theme_logic.hpp"
 
 #include <Geode/Geode.hpp>
 #include <Geode/ui/GeodeUI.hpp>
@@ -23,7 +25,7 @@ using namespace geode::prelude;
 namespace {
 
 // ---- layout, in panel units (the card is scaled to fit the screen) ----
-constexpr float W = 396.f, H = 276.f, PAD = 18.f;
+constexpr float W = 396.f, H = 304.f, PAD = 18.f;
 constexpr float HEAD = 48.f, FOOT = 30.f;
 constexpr float kGripX = 194.f; // the drag dots in the header
 constexpr float TOP = 186.f, BOTTOM = 36.f; // content area between the tabs and the footer
@@ -75,21 +77,29 @@ ccColor4F hairline(float a) {
     return ccc4f(1.f, 1.f, 1.f, a);
 }
 
-// ---- themes: classic keeps the solid card; glass runs the GPU liquid-glass pipeline ----
-bool g_glass = false;
+// ---- themes: classic is the flat card; frosted and liquid run the GPU glass pipeline ----
+// The choice is saved in the mod's saved values (not Geode settings), so it comes back after a
+// restart. It stays global: it describes the panel, not how a level is played.
+aa::Theme g_theme = aa::Theme::Classic;
 
-// true when the setting changed, so an open panel can redraw itself and take a fresh capture
-bool loadTheme() {
-    bool on = Mod::get()->getSettingValue<std::string>("theme") == "glass";
-    bool changed = on != g_glass;
-    g_glass = on;
-    return changed;
+bool isGlass() { return aa::isGlassTheme(g_theme); }
+bool isFrosted() { return g_theme == aa::Theme::Frosted; }
+bool isLiquid() { return g_theme == aa::Theme::Liquid; }
+
+void loadSavedTheme() {
+    g_theme = aa::themeFromSaved(Mod::get()->getSavedValue<std::string>("theme", "classic"));
 }
 
-// On glass the rows are thin white washes, so the paused game shows through them.
-ccColor4F surfaceCard() { return g_glass ? hairline(.09f) : c4(cCard()); }
-ccColor4F surfaceInset() { return g_glass ? hairline(.13f) : c4(cInset()); }
-ccColor4F edgeLine() { return g_glass ? hairline(.22f) : hairline(.07f); }
+void saveTheme(aa::Theme theme) {
+    g_theme = theme;
+    Mod::get()->setSavedValue<std::string>("theme", aa::themeKey(theme));
+}
+
+// On glass the rows are thin white washes, so the paused game shows through them. Liquid keeps
+// its original washes; frosted is a little fuller so the blur reads as a soft frosted pane.
+ccColor4F surfaceCard() { return isFrosted() ? hairline(.12f) : isLiquid() ? hairline(.09f) : c4(cCard()); }
+ccColor4F surfaceInset() { return isFrosted() ? hairline(.16f) : isLiquid() ? hairline(.13f) : c4(cInset()); }
+ccColor4F edgeLine() { return isFrosted() ? hairline(.28f) : isLiquid() ? hairline(.22f) : hairline(.07f); }
 
 // ---- settings ----
 Mod* mod() {
@@ -168,7 +178,7 @@ void roundRect(CCDrawNode* d, CCRect r, float rad, ccColor4F fill, float border 
 // rounded polygon as before. Solid fills (an accent pill, a switch that is on) stay flat.
 void surface(CCDrawNode* d, CCRect r, float rad, ccColor4F fill, float border = 0.f,
              ccColor4F edge = {0, 0, 0, 0}, float floor = -1.f) {
-    if (g_glass && fill.a > .001f && fill.a < .95f) {
+    if (isGlass() && fill.a > .001f && fill.a < .95f) {
         if (auto* glass = aa::LiquidGlassPanel::attach(d)) {
             // Every surface carries a little of the panel accent, so glass reads as one material.
             auto accent = cAccentSoft();
@@ -233,6 +243,8 @@ CCRect gripRect() { return {kGripX - 6, H - HEAD / 2 - 8, 18, 16}; }
 CCRect tabsRect() { return {PAD, H - HEAD - 8 - 26, W - 2 * PAD, 26}; }
 float tabSlot() { return (tabsRect().size.width - 6) / 4; }
 float tabCenterX(int tab) { return tabsRect().getMinX() + 3 + tabSlot() * (tab + .5f); }
+// The theme row sits in the band between the tabs and the content, so the content rects stay put.
+CCRect themeRowRect() { return {PAD, TOP + 6, W - 2 * PAD, 22}; }
 CCRect statusCardRect() { return {PAD, TOP - 120, 150, 120}; }
 CCRect showCpsRect() { return {PAD, BOTTOM, 150, 24}; }
 CCRect activityRect() { return {PAD + 158, BOTTOM, W - 2 * PAD - 158, TOP - BOTTOM}; }
@@ -350,7 +362,6 @@ protected:
     float m_pillFrom = -1.f;
     bool m_dirty = false;
     float m_clock = 0.f;
-    float m_themeCheck = 0.f;
     float m_baseScale = 1.f;  // panel size setting, before the glass spring
     float m_spring = 1.f;     // glass only: 1 = rest; a tap kicks it below 1 and it springs back
     float m_springV = 0.f;
@@ -421,7 +432,7 @@ protected:
     // The cursor steers the edge light on desktop; these keep the popup's own touch handling
     // and only read the finger's point, so a drag over the card steers the light on a phone.
     void followTouch(CCTouch* touch) {
-        if (g_glass && touch) aa::glass::pointer(touch->getLocation());
+        if (isGlass() && touch) aa::glass::pointer(touch->getLocation());
     }
 
     // The popup is a full-screen layer and takes every touch before its menus, so this one path
@@ -522,7 +533,7 @@ protected:
         m_dragOffsetStart = m_panOffset;
         m_dragPrev = m_panOffset;
         m_dragVelocity = CCPointZero;
-        if (g_glass) aa::glass::pointer(world, true);
+        if (isGlass()) aa::glass::pointer(world, true);
         return true;
     }
 
@@ -622,7 +633,7 @@ protected:
         draw(d, face);
         CCMenu* host = menu ? menu : m_menu;
         auto item = CCMenuItemExt::createSpriteExtra(face, [this, action, r, host](auto) {
-            if (g_glass) {
+            if (isGlass()) {
                 m_springV -= .8f; // a gentle squash, sprung back in update()
                 // r is in the host menu's space (the panel root, or the tutorial card), not
                 // always in the root's, so convert from the menu this item really lives in.
@@ -656,7 +667,7 @@ protected:
         int v = num(s.key);
         CCRect cap{r.getMaxX() - 94, r.getMinY() + 3, 88, r.size.height - 6};
         surface(m_draw, cap, cap.size.height / 2, surfaceInset());
-        if (g_glass) { // a quiet bar that shows where the value sits, like a slider
+        if (isGlass()) { // a quiet bar that shows where the value sits, like a slider
             float fill = std::clamp((v - s.min) / static_cast<float>(std::max(1, s.max - s.min)), 0.f, 1.f);
             if (fill > 0.f) roundRect(m_draw, {cap.getMinX(), cap.getMinY(), cap.size.width * fill, cap.size.height}, cap.size.height / 2, c4(cAccent(), .38f));
         }
@@ -696,7 +707,7 @@ protected:
     // Classic never springs: its card stays exactly where and how it always was.
     void applyCardSpring() {
         if (!m_root) return;
-        if (!g_glass) {
+        if (!isGlass()) {
             m_root->setScale(m_baseScale);
             m_root->setPosition({W / 2, H / 2});
             return;
@@ -733,7 +744,7 @@ protected:
     }
 
     void build() {
-        loadTheme();
+        loadSavedTheme();
         m_root->removeAllChildren();
         m_noDrag.clear();
         m_tutShade = nullptr;
@@ -761,14 +772,16 @@ protected:
         // The card is the largest glass surface; classic keeps its solid card exactly as before.
         // It goes on the content layer, above the shadows but below every dot and line, so the
         // glass never paints over the panel's own foreground.
-        float cardR = g_glass ? 22.f : 14.f;
-        if (g_glass) {
+        float cardR = isGlass() ? 22.f : 14.f;
+        if (isGlass()) {
+            aa::glass::setStyle(isFrosted() ? aa::GlassStyle::Frosted : aa::GlassStyle::Liquid);
             for (int i = 4; i >= 1; --i) {
                 float g = i * 5.f;
                 roundRect(m_back, {-g + 2, -g - 6, W + 2 * g - 4, H + 2 * g}, cardR + g, ccc4f(0, 0, 0, .03f + (4 - i) * .012f));
             }
             aa::glass::setSurfaceColor(cCard());
-            surface(m_draw, {0, 0, W, H}, cardR, c4(cBg(), .80f), 1.f, c4(cAccent(), .30f), 0.f);
+            // Liquid keeps its original tint; frosted lets more of the blurred game through.
+            surface(m_draw, {0, 0, W, H}, cardR, c4(cBg(), isFrosted() ? .66f : .80f), 1.f, c4(cAccent(), .30f), 0.f);
             if (!m_glassSession) {
                 m_glassSession = true;
                 m_glassRetry = 0.f;
@@ -790,6 +803,7 @@ protected:
 
         header();
         tabs();
+        themeSwitcher();
         switch (m_tab) {
             case 0: liveTab(); break;
             case 1: speedTab(); break;
@@ -825,7 +839,7 @@ protected:
         // Back to the middle. The card glides there, and the saved place is cleared too.
         button(resetPosRect(), [this](CCDrawNode* d, CCNode* face) {
             auto sz = face->getContentSize();
-            if (g_glass) surface(d, {0, 0, sz.width, sz.height}, sz.width / 2, surfaceInset());
+            if (isGlass()) surface(d, {0, 0, sz.width, sz.height}, sz.width / 2, surfaceInset());
             else d->drawCircle({sz.width / 2, sz.height / 2}, sz.width / 2, surfaceInset(), 0, {0, 0, 0, 0}, 24);
             float cx = sz.width / 2, cyy = sz.height / 2;
             ccColor4F ink = c4(cSub());
@@ -849,14 +863,14 @@ protected:
 
         button(helpRect(), [this](CCDrawNode* d, CCNode* face) {
             auto sz = face->getContentSize();
-            if (g_glass) surface(d, {0, 0, sz.width, sz.height}, sz.width / 2, surfaceInset());
+            if (isGlass()) surface(d, {0, 0, sz.width, sz.height}, sz.width / 2, surfaceInset());
             else d->drawCircle({sz.width / 2, sz.height / 2}, sz.width / 2, surfaceInset(), 0, {0, 0, 0, 0}, 24);
             label("?", FontKind::Display, 12.f, cSub(), sz / 2, {.5f, .5f}, face);
         }, [this] { startTutorial(); });
 
         button(closeRect(), [](CCDrawNode* d, CCNode* face) {
             auto sz = face->getContentSize();
-            if (g_glass) surface(d, {0, 0, sz.width, sz.height}, sz.width / 2, surfaceInset());
+            if (isGlass()) surface(d, {0, 0, sz.width, sz.height}, sz.width / 2, surfaceInset());
             else d->drawCircle({sz.width / 2, sz.height / 2}, sz.width / 2, surfaceInset(), 0, {0, 0, 0, 0}, 24);
             float cx = sz.width / 2, cy = sz.height / 2;
             d->drawSegment({cx - 3.6f, cy - 3.6f}, {cx + 3.6f, cy + 3.6f}, .9f, c4(cSub()));
@@ -888,6 +902,29 @@ protected:
                 m_tab = i;
                 m_resetArm = 0.f;
             }, 1.f);
+        }
+    }
+
+    // The theme switcher: three segments inside the panel. A tap saves the choice at once and
+    // rebuilds the open panel, so the look changes on the spot and survives a restart.
+    void themeSwitcher() {
+        static char const* const names[aa::kThemeCount] = {"Classic", "Frosted", "Liquid"};
+        CCRect r = themeRowRect();
+        surface(m_draw, r, 8, surfaceCard());
+        label("Theme", FontKind::Body, 10.5f, cSub(), {r.getMinX() + 10, r.getMidY()}, {0.f, .5f});
+
+        constexpr float gap = 4.f, segW = 76.f, segH = 18.f;
+        float total = aa::kThemeCount * segW + (aa::kThemeCount - 1) * gap;
+        float x0 = r.getMaxX() - 4 - total;
+        for (int i = 0; i < aa::kThemeCount; ++i) {
+            aa::Theme theme = aa::kThemeOrder[i];
+            bool on = theme == g_theme;
+            CCRect seg{x0 + i * (segW + gap), r.getMidY() - segH / 2, segW, segH};
+            button(seg, [this, i, on](CCDrawNode* d, CCNode* face) {
+                auto sz = face->getContentSize();
+                if (on) roundRect(d, {0, 0, sz.width, sz.height}, 6, c4(cAccent()));
+                label(names[i], FontKind::Display, 9.5f, on ? ccc3(255, 255, 255) : cSub(), sz / 2, {.5f, .5f}, face, sz.width - 6);
+            }, [theme] { saveTheme(theme); }, 1.f);
         }
     }
 
@@ -993,7 +1030,7 @@ protected:
             bool on = flag(key.c_str());
             button(tileRect(i), [this, i, on, c1, c2, gm](CCDrawNode* d, CCNode* face) {
                 auto sz = face->getContentSize();
-                surface(d, {0, 0, sz.width, sz.height}, 9, on ? c4(cAccent(), g_glass ? .26f : .16f) : surfaceCard(), 1.f,
+                surface(d, {0, 0, sz.width, sz.height}, 9, on ? c4(cAccent(), isGlass() ? .26f : .16f) : surfaceCard(), 1.f,
                         on ? c4(cAccent(), .9f) : edgeLine());
                 auto type = static_cast<IconType>(i);
                 auto icon = SimplePlayer::create(1);
@@ -1021,7 +1058,7 @@ protected:
             bool on = !control && path == keys[i];
             button(pathTileRect(i), [this, i, on, angle](CCDrawNode* d, CCNode* face) {
                 auto sz = face->getContentSize();
-                surface(d, {0, 0, sz.width, sz.height}, 9, on ? c4(cAccent(), g_glass ? .26f : .16f) : surfaceCard(), 1.f, on ? c4(cAccent(), .9f) : edgeLine());
+                surface(d, {0, 0, sz.width, sz.height}, 9, on ? c4(cAccent(), isGlass() ? .26f : .16f) : surfaceCard(), 1.f, on ? c4(cAccent(), .9f) : edgeLine());
                 drawTrail(d, {sz.width / 2, 35}, 60.f, i == 1 ? 1 : i == 2 ? -1 : 0, static_cast<float>(angle), on ? c4(cAccentSoft()) : c4(cSub()), 24.f);
                 label(names[i], FontKind::Body, 10.5f, on ? cText() : cSub(), {sz.width / 2, 9}, {.5f, .5f}, face);
             }, [i] {
@@ -1157,13 +1194,13 @@ protected:
 
         auto glow = drawNode();
         card->addChild(glow, -2);
-        roundRect(glow, grow({0, 0, cs.width, cs.height}, 3), 14, c4(cAccent(), g_glass ? .22f : .14f));
+        roundRect(glow, grow({0, 0, cs.width, cs.height}, 3), 14, c4(cAccent(), isGlass() ? .22f : .14f));
         auto d = drawNode();
         card->addChild(d, 0);
-        surface(d, {0, 0, cs.width, cs.height}, 11, g_glass ? ccc4f(.03f, .028f, .045f, .82f) : c4(cCard()), 1.25f, c4(cAccent(), .9f));
+        surface(d, {0, 0, cs.width, cs.height}, 11, isGlass() ? ccc4f(.03f, .028f, .045f, .82f) : c4(cCard()), 1.25f, c4(cAccent(), .9f));
         auto rim = drawNode();
         card->addChild(rim, 1);
-        if (g_glass) roundRect(rim, {1, cs.height - 14, cs.width - 2, 13}, {10, 10, 0, 0}, hairline(.055f)); // the same lit edge, in miniature
+        if (isGlass()) roundRect(rim, {1, cs.height - 14, cs.width - 2, 13}, {10, 10, 0, 0}, hairline(.055f)); // the same lit edge, in miniature
         label(step.title, FontKind::Display, 13.f, cText(), {14, cs.height - 16}, {0.f, .5f}, card, cs.width - 28);
         label(isMobile() && step.mobileText ? step.mobileText : step.text, FontKind::Body, 10.5f, cSub(), {14, cs.height - 28}, {0.f, 1.f}, card,
               cs.width - 28);
@@ -1220,17 +1257,11 @@ protected:
     }
 
     void update(float dt) override {
-        if (m_themeCheck <= 0.f) { // a theme picked in the settings window shows up right away
-            m_themeCheck = .1f;
-            if (loadTheme()) {
-                if (g_glass) m_springV -= .5f;
-                m_dirty = true; // rebuild; build() starts or drops the glass session
-            }
-            // A rotated phone or a resized desktop window gets the panel laid out again.
+        // A rotated phone or a resized desktop window gets the panel laid out again.
+        {
             auto win = CCDirector::get()->getWinSize();
             if (std::abs(win.width - m_builtFor.width) > 1.f || std::abs(win.height - m_builtFor.height) > 1.f) m_dirty = true;
         }
-        m_themeCheck -= dt;
 
         if (m_resetArm > 0.f) {
             m_resetArm -= dt;
@@ -1249,7 +1280,7 @@ protected:
         // Glass only: the cursor lifts the card a little, and a tap squashes it. This is real time
         // integration, not a fixed action, so two fast taps add up. Hover exists on desktop only;
         // on a phone the spring simply rests at 1.
-        if (g_glass) {
+        if (isGlass()) {
             float step = std::min(std::max(dt, 0.f), .05f);
 #ifdef GEODE_IS_DESKTOP
             if (m_root) {

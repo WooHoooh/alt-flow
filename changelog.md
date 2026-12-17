@@ -1,3 +1,9 @@
+# v2.7.0
+- **Three panel themes, picked in the panel.** A new Theme row under the tabs switches between **Classic** (the original flat dark card), **Frosted Glass** (translucent surfaces over one GPU blur of the paused game, with soft highlights, borders and rounded corners) and **Liquid Glass** (the existing refraction and distortion, unchanged). The choice is saved in the mod's saved data at once, applies to the open panel immediately, and comes back after a restart. The whole card stays draggable and glass follows it while you drag; Per-Level Profiles still hold gameplay settings only.
+- **Frosted Glass is GPU only.** It reuses the same single capture, two-round 13-tap blur and shader program as Liquid Glass, with no extra pass, no CPU blur and no readback, so Android performance stays close to Liquid Glass.
+- **Theme moved out of Geode settings.** The old Theme setting is gone from the mod's settings; pick the look in the panel instead. If you used the old Glass setting, choose Frosted Glass or Liquid Glass there once.
+- **Glass attribution.** The lens maths follows OverShifted/LiquidGlass (MIT, Copyright (c) 2026 Sepehr Kalanaki) and Afterflow's glass pipeline; see `THIRD_PARTY_NOTICES.md`.
+
 # v2.6.1
 - **Controllable wave fixes.** Fast steady taps (including 18-45 cps) now read the hold share without ripple, and a change in tap speed settles within a few clicks. The pulse train re-anchors safely if the game's tick counter restarts or moves back. Tests now cover fast taps, rate changes, rollback and the 64-edge click history, with steady steering checked within 0.02 over whole pulse cycles.
 - **Cleaner hand-back and two-player behavior.** Assist state now clears on level restart, completion, quit and exit without sending a stray release. Player 2 Jumps pass through untouched and the assist controls Player 1 only.

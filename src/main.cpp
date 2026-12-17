@@ -5,6 +5,7 @@
 #include "assist.hpp"
 #include "level_profiles.hpp"
 #include "shared.hpp"
+#include "theme_logic.hpp"
 
 #include <Geode/Geode.hpp>
 #include <Geode/modify/GJBaseGameLayer.hpp>
@@ -494,14 +495,15 @@ void aa::toggleAssist() {
     Notification::create(on ? "Alt Flow on" : "Alt Flow off", NotificationIcon::Info, .8f)->show();
 }
 
-// v2.3.0 replaced the Liquid Glass UI switch with a Classic / Glass selector. Anyone who
-// had the old switch on keeps glass; everyone else starts on Classic.
+// The theme is picked in the panel now and kept in the saved value "theme" (classic, frosted or
+// liquid). Older versions saved the old Liquid Glass switch as "ui-glass" or used the name "glass";
+// fold both into the saved value so the choice carries over. A saved value that is missing or not
+// a current name falls back to Classic.
 $on_mod(Loaded) {
     auto* mod = Mod::get();
-    if (mod->getSavedValue<std::string>("theme", "").empty() &&
-        mod->getSavedValue<bool>("ui-glass", false)) {
-        mod->setSettingValue<std::string>("theme", "glass");
-    }
+    auto saved = mod->getSavedValue<std::string>("theme", "");
+    auto migrated = aa::migrateTheme(saved, mod->getSavedValue<bool>("ui-glass", false));
+    if (saved != migrated) mod->setSavedValue<std::string>("theme", migrated);
     loadLevelProfiles();
 }
 

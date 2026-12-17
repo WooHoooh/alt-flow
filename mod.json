@@ -8,7 +8,7 @@
     },
     "id": "lumin.altflow",
     "name": "Alt Flow",
-    "version": "v2.6.1",
+    "version": "v2.7.0",
     "developer": "Lumin",
     "description": "Spam fast enough and it takes over, clicking at a steady rate you choose. Comes with a clean control panel.",
     "tags": [
@@ -231,16 +231,6 @@
             "type": "title",
             "name": "Panel"
         },
-        "theme": {
-            "type": "string",
-            "name": "Theme",
-            "description": "Classic: the original flat panel. Glass: GPU Liquid Glass, which blurs and bends the paused game behind the card, rows and tabs. Changes show up right away, even with the panel open, and the choice is remembered.",
-            "default": "classic",
-            "one-of": [
-                "classic",
-                "glass"
-            ]
-        },
         "ui-panel-size": {
             "type": "int",
             "name": "Panel size %",
@@ -251,7 +241,8 @@
     },
     "resources": {
         "files": [
-            "logo.png"
+            "logo.png",
+            "THIRD_PARTY_NOTICES.md"
         ]
     }
 }

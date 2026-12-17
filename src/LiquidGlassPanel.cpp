@@ -1,17 +1,23 @@
-// GPU Liquid Glass, modelled on Afterflow's glass::Batch (community fork 38z8, PR #35).
+// GPU glass for the Alt Flow panel: Liquid Glass and Frosted Glass, modelled on Afterflow's
+// glass::Batch (community fork 38z8, PR #35), with the lens maths adapted from
+// OverShifted/LiquidGlass (MIT; see THIRD_PARTY_NOTICES.md). The shader sources live in
+// GlassShaders.hpp.
 //
 // Pipeline:
 //   1. capture the scene with the panel hidden into a render texture,
 //   2. blur it with two rounds of horizontal + vertical separable Gaussian passes,
-//   3. draw every surface with the superellipse lens shader, which refracts the backdrop
-//      at the rim, tints it, adds the edge light and the rim highlight.
+//   3. draw every surface with the glass shader. Liquid Glass refracts the backdrop at the rim
+//      through a superellipse lens with the edge light and the inner rim; Frosted Glass samples
+//      the blurred backdrop without refraction and adds a milky wash, top sheen, fine grain
+//      and a coloured rim.
 //
 // Everything stays in GPU memory. Nothing is read back and nothing is written to disk.
-// The shaders are raw GL so a compile or link failure ends up in the Geode log with the
-// driver's message. Programs compile on a main-thread tick, never in a constructor or a
-// draw, and a flat surface is drawn until the backdrop is ready.
+// Shaders compile through the game's CCGLProgram so a compile or link failure ends up in the
+// Geode log with the driver's message. Programs compile on a main-thread tick, never in a
+// constructor or a draw, and a flat surface is drawn until the backdrop is ready.
 
 #include "LiquidGlassPanel.hpp"
+#include "GlassShaders.hpp"
 
 #include <Geode/Geode.hpp>
 #include <Geode/cocos/CCDirector.h>
@@ -34,6 +40,8 @@ using namespace geode::prelude;
 
 namespace aa {
 namespace {
+
+using namespace glass_shaders;
 
 // A 13-tap kernel (six mirrored pairs and the centre) over 8 points, twice. The taps are in
 // points, not physical pixels, so the frost looks the same on a 1x desktop and a 3x phone.
@@ -68,6 +76,9 @@ struct LensUniforms {
     GLint tintBA = -1;
     GLint look = -1;
     GLint floor = -1;
+    GLint frost = -1;
+    GLint borderRG = -1;
+    GLint borderBA = -1;
 } g_lens;
 bool g_programsFailed = false;
 bool g_programsRequested = false;
@@ -98,6 +109,9 @@ unsigned int g_generation = 0;
 
 ccColor3B g_surfaceColor{27, 24, 41};
 
+// The look picked by the panel's theme switcher; read when each shape is drawn.
+GlassStyle g_style = GlassStyle::Liquid;
+
 CCPoint g_pointer{-1e6f, -1e6f};
 float g_lightX = 0.f;
 float g_lightY = 1.f;
@@ -108,139 +122,9 @@ float g_press = 0.f;
 float g_pressVelocity = 0.f;
 float g_pressTarget = 0.f;
 
-char const* const kBlurVertex =
-    "attribute vec4 a_position;\n"
-    "attribute vec2 a_texCoord;\n"
-    "varying vec2 v_uv;\n"
-    "void main() { gl_Position = vec4(a_position.xy, 0.0, 1.0); v_uv = a_texCoord; }\n";
-
-// 13-tap separable Gaussian, sigma 3, normalised. Six mirrored pairs plus the centre.
-// u_blurStep is one tap step in UV units; six steps cover the wanted blur radius.
-char const* const kBlurFragment =
-    "#ifdef GL_ES\n"
-    "#ifdef GL_FRAGMENT_PRECISION_HIGH\n"
-    "precision highp float;\n"
-    "#else\n"
-    "precision mediump float;\n"
-    "#endif\n"
-    "#endif\n"
-    "varying vec2 v_uv;\n"
-    "uniform sampler2D u_texture;\n"
-    "uniform vec2 u_blurStep;\n"
-    "void main() {\n"
-    "  vec2 s = u_blurStep;\n"
-    "  vec3 c = texture2D(u_texture, v_uv).rgb * 0.13702;\n"
-    "  c += (texture2D(u_texture, v_uv + s * 1.0).rgb + texture2D(u_texture, v_uv - s * 1.0).rgb) * 0.12965;\n"
-    "  c += (texture2D(u_texture, v_uv + s * 2.0).rgb + texture2D(u_texture, v_uv - s * 2.0).rgb) * 0.10972;\n"
-    "  c += (texture2D(u_texture, v_uv + s * 3.0).rgb + texture2D(u_texture, v_uv - s * 3.0).rgb) * 0.08311;\n"
-    "  c += (texture2D(u_texture, v_uv + s * 4.0).rgb + texture2D(u_texture, v_uv - s * 4.0).rgb) * 0.05633;\n"
-    "  c += (texture2D(u_texture, v_uv + s * 5.0).rgb + texture2D(u_texture, v_uv - s * 5.0).rgb) * 0.03418;\n"
-    "  c += (texture2D(u_texture, v_uv + s * 6.0).rgb + texture2D(u_texture, v_uv - s * 6.0).rgb) * 0.01854;\n"
-    "  gl_FragColor = vec4(c, 1.0);\n"
-    "}\n";
-
-char const* const kLensVertex =
-    "attribute vec4 a_position;\n"
-    "#ifdef GL_ES\n"
-    "#define AA_GLASS_FLOAT mediump\n"
-    "#else\n"
-    "#define AA_GLASS_FLOAT\n"
-    "#endif\n"
-    "uniform vec2 u_origin;\n"
-    "uniform AA_GLASS_FLOAT vec2 u_size;\n"
-    "varying vec2 v_local;\n"
-    "varying vec2 v_screen;\n"
-    "varying vec2 v_center;\n"
-    "void main() {\n"
-    "  vec4 pos = CC_MVPMatrix * vec4(a_position.xy, 0.0, 1.0);\n"
-    "  gl_Position = pos;\n"
-    "  v_local = a_position.xy - u_origin;\n"
-    "  v_screen = pos.xy / pos.w * 0.5 + 0.5;\n"
-    "  vec4 c = CC_MVPMatrix * vec4(u_origin + u_size * 0.5, 0.0, 1.0);\n"
-    "  v_center = c.xy / c.w * 0.5 + 0.5;\n"
-    "}\n";
-
-// The lens. A rounded superellipse (n = 3), a normal from the SDF, exponential
-// refraction toward the rim, the backdrop zoom, a graded light at the edge, the accent
-// tint and the crisp inner rim. This is the Afterflow shader with its constants.
-char const* const kLensFragment =
-    "#ifdef GL_ES\n"
-    "#ifdef GL_FRAGMENT_PRECISION_HIGH\n"
-    "precision highp float;\n"
-    "#else\n"
-    "precision mediump float;\n"
-    "#endif\n"
-    "#endif\n"
-    "varying vec2 v_local;\n"
-    "varying vec2 v_screen;\n"
-    "varying vec2 v_center;\n"
-    "uniform sampler2D u_texture;\n"
-    "#ifdef GL_ES\n"
-    "#define AA_GLASS_FLOAT mediump\n"
-    "#else\n"
-    "#define AA_GLASS_FLOAT\n"
-    "#endif\n"
-    "uniform AA_GLASS_FLOAT vec2 u_size;\n"
-    "uniform float u_radius;\n"
-    "uniform float u_pixel;\n"
-    "uniform vec2 u_tintRG;\n"
-    "uniform vec2 u_tintBA;\n"
-    "uniform vec2 u_look;\n"
-    "uniform vec2 u_uvPerLocal;\n"
-    "uniform float u_adapt;\n"
-    "uniform float u_light;\n"
-    "uniform vec2 u_floorRG;\n"
-    "uniform float u_floorB;\n"
-    "uniform float u_floor;\n"
-    "const float POWER = 3.0;\n"
-    "const float A = 0.7; const float B = 2.3; const float C = 5.2; const float D = 6.9; const float FPOW = 1.0;\n"
-    "const float GLOW_WEIGHT = 0.3; const float GLOW_BIAS = 0.0; const float GLOW_EDGE0 = 0.0; const float GLOW_EDGE1 = 0.06;\n"
-    "float sdSuperellipse(vec2 p, float n, float r) {\n"
-    "  vec2 a = abs(p);\n"
-    "  float num = pow(a.x, n) + pow(a.y, n) - pow(r, n);\n"
-    "  float den = n * sqrt(pow(a.x, 2.0 * n - 2.0) + pow(a.y, 2.0 * n - 2.0)) + 0.00001;\n"
-    "  return num / den;\n"
-    "}\n"
-    "float sdShape(vec2 p) {\n"
-    "  vec2 q = abs(p) - (u_size * 0.5 - vec2(u_radius));\n"
-    "  if (q.x > 0.0 && q.y > 0.0) return sdSuperellipse(q, POWER, u_radius);\n"
-    "  return max(q.x, q.y) - u_radius;\n"
-    "}\n"
-    "float f(float x) { return 1.0 - B * pow(C * 2.718281828459045, -D * x - A); }\n"
-    "void main() {\n"
-    "  vec2 p = v_local - u_size * 0.5;\n"
-    "  float sd = sdShape(p);\n"
-    "  float alpha = clamp(0.5 - sd * u_pixel, 0.0, 1.0);\n"
-    "  if (alpha <= 0.0) discard;\n"
-    "  float halfMin = 0.5 * min(u_size.x, u_size.y);\n"
-    "  float dist = max(-sd, 0.0) / halfMin;\n"
-    "  float bend = pow(clamp(f(dist), 0.0, 1.0), FPOW);\n"
-    "  vec2 g = vec2(sdShape(p + vec2(0.5, 0.0)) - sdShape(p - vec2(0.5, 0.0)),\n"
-    "                sdShape(p + vec2(0.0, 0.5)) - sdShape(p - vec2(0.0, 0.5)));\n"
-    "  float glen = length(g);\n"
-    "  vec2 n = glen > 0.0001 ? g / glen : vec2(0.0);\n"
-    "  float push = min((1.0 - bend) * halfMin * 0.9, 16.0);\n"
-    "  float zoom = mix(0.88, 1.0, clamp((0.5 * max(u_size.x, u_size.y) - 20.0) / 80.0, 0.0, 1.0));\n"
-    "  vec2 uv = v_screen + (v_screen - v_center) * (zoom - 1.0) - n * push * u_uvPerLocal;\n"
-    "  uv = clamp(uv, vec2(0.001), vec2(0.999));\n"
-    "  vec3 col = texture2D(u_texture, uv).rgb;\n"
-    "  float lum = dot(col, vec3(0.299, 0.587, 0.114));\n"
-    "  col = u_adapt > 0.0 ? col * (1.0 - 0.62 * smoothstep(0.28, 0.95, lum))\n"
-    "                      : mix(col, vec3(1.0), 0.55 * (1.0 - smoothstep(0.05, 0.6, lum)));\n"
-    "  col = mix(col, vec3(u_floorRG, u_floorB), u_floor);\n"
-    "  vec2 dir = vec2(p.x / max(u_size.x, 0.001), p.y / max(u_size.y, 0.001));\n"
-    "  float angle = atan(dir.y, dir.x + step(length(dir), 0.0001));\n"
-    "  col *= sin(angle - u_light) * GLOW_WEIGHT * (1.0 - smoothstep(GLOW_EDGE0, GLOW_EDGE1, dist)) + 1.0 + GLOW_BIAS;\n"
-    "  vec4 tint = vec4(u_tintRG, u_tintBA);\n"
-    "  col = mix(col, tint.rgb, tint.a) + u_look.y + (1.0 - bend) * 0.22;\n"
-    "  float rim = clamp(1.0 - (-sd * u_pixel) / 1.6, 0.0, 1.0);\n"
-    "  col += rim * u_look.x * (0.2 + 0.8 * abs(sin(angle - u_light)));\n"
-    "  gl_FragColor = vec4(col, alpha);\n"
-    "}\n";
-
 // Cocos owns the shader compilation path. On Windows the raw GL 2.0 shader entry points are
 // not exported to mods, while CCGLProgram goes through the game's own loader. The shader source
-// is still exactly the Afterflow source; only the wrapper differs.
+// is the same GLSL on every platform; only the wrapper differs.
 CCGLProgram* buildProgram(char const* vertex, char const* fragment, char const* label) {
     auto* program = new CCGLProgram();
     if (!program->initWithVertexShaderByteArray(vertex, fragment)) {
@@ -366,6 +250,9 @@ bool ensurePrograms() {
     g_lens.tintBA = g_lensProgram->getUniformLocationForName("u_tintBA");
     g_lens.look = g_lensProgram->getUniformLocationForName("u_look");
     g_lens.floor = g_lensProgram->getUniformLocationForName("u_floor");
+    g_lens.frost = g_lensProgram->getUniformLocationForName("u_frost");
+    g_lens.borderRG = g_lensProgram->getUniformLocationForName("u_borderRG");
+    g_lens.borderBA = g_lensProgram->getUniformLocationForName("u_borderBA");
     g_blurStep = g_blurProgram->getUniformLocationForName("u_blurStep");
     return true;
 }
@@ -631,6 +518,14 @@ void invalidate() {
     g_captureFailures = 0;
 }
 
+void setStyle(GlassStyle newStyle) {
+    g_style = newStyle;
+}
+
+GlassStyle style() {
+    return g_style;
+}
+
 void setSurfaceColor(ccColor3B colour) {
     g_surfaceColor = colour;
 }
@@ -886,6 +781,8 @@ void LiquidGlassPanel::draw() {
     g_lensProgram->setUniformLocationWith2f(g_lens.floorRG,
                 g_surfaceColor.r / 255.f, g_surfaceColor.g / 255.f);
     g_lensProgram->setUniformLocationWith1f(g_lens.floorB, g_surfaceColor.b / 255.f);
+    // One style for every surface of this panel until the theme changes.
+    g_lensProgram->setUniformLocationWith1f(g_lens.frost, g_style == GlassStyle::Frosted ? 1.f : 0.f);
 
     ccGLBindTexture2D(g_backdropTexture->getName());
     ccGLBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -938,6 +835,8 @@ void LiquidGlassPanel::draw() {
         g_lensProgram->setUniformLocationWith2f(g_lens.tintBA, shape.fill.b, shape.fill.a);
         g_lensProgram->setUniformLocationWith1f(g_lens.floor, std::clamp(shape.floor, 0.f, 1.f));
         g_lensProgram->setUniformLocationWith2f(g_lens.look, rim, lift);
+        g_lensProgram->setUniformLocationWith2f(g_lens.borderRG, shape.border.r, shape.border.g);
+        g_lensProgram->setUniformLocationWith2f(g_lens.borderBA, shape.border.b, shape.border.a);
         GLfloat const quad[8] = {x, y, x + w, y, x, y + h, x + w, y + h};
         // The pointers below are CPU memory, so no buffer object may be bound.
         glBindBuffer(GL_ARRAY_BUFFER, 0);

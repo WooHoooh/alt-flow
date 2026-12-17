@@ -1,11 +1,17 @@
 #pragma once
 
-// Reusable GPU Liquid Glass for any CCDrawNode.
+// Reusable GPU glass for any CCDrawNode: Liquid Glass and Frosted Glass.
 //
-// The implementation follows Afterflow's glass pipeline:
+// Both looks share the pipeline (adapted from Afterflow's glass pipeline and
+// OverShifted/LiquidGlass):
 //   1. one capture of the scene behind the panel (the panel is hidden meanwhile),
 //   2. two rounds of horizontal + vertical 13-tap separable Gaussian blur,
-//   3. every surface draws through the superellipse lens shader, sampling that backdrop.
+//   3. every surface draws through the glass shader, sampling that blurred backdrop.
+//
+// Liquid Glass refracts the backdrop through a superellipse lens at its rim, with the edge
+// glow and the crisp inner rim. Frosted Glass samples the blurred backdrop without
+// refraction and adds a soft milky wash, a top sheen, fine grain and a coloured rim.
+// GlassStyle picks the look at draw time; switching it reuses the same capture and programs.
 //
 // A LiquidGlassPanel is the glass layer of one CCDrawNode. It is inserted in the same parent
 // directly under the node, with the node's transform, so its rectangles are in the node's own
@@ -30,7 +36,15 @@ struct LiquidGlassShape {
     float floor = 0.f; // 0 = raw backdrop, 1 = the panel surface colour
 };
 
+// How glass surfaces are drawn.
+enum class GlassStyle { Liquid, Frosted };
+
 namespace glass {
+
+// Pick the glass look. The capture and blur are shared, so switching styles needs no new
+// capture. Liquid is the default.
+void setStyle(GlassStyle style);
+GlassStyle style();
 
 // True when both programs exist and a blurred backdrop is ready to sample.
 bool ready();

@@ -34,8 +34,15 @@ The names matter: the in-game update downloads `releases/latest/download/lumin.a
 
 Open the panel from the Alt Flow logo in the pause menu (drag it wherever you like) or F5 on PC. F7 turns the assist on or off on PC.
 
-## Panel theme
-In the mod's settings under **Panel**, set **Theme** to **Classic** or **Glass**. Classic is the original flat dark card. Glass blurs and bends the paused game behind the card, rows and tabs with a GPU shader; small switches and round buttons frost to the panel colour so their labels stay readable. The theme changes right away, even with the panel open, and is remembered after a restart.
+## Panel themes
+Pick the look on the **Theme** row inside the panel, under the tabs:
+- **Classic** - the original flat dark card.
+- **Frosted Glass** - translucent surfaces over a GPU blur of the paused game, with soft highlights, borders and rounded corners.
+- **Liquid Glass** - the same GPU blur, bent through a refractive lens at the edge of every surface (the refraction and distortion are unchanged).
+
+The change applies right away, even with the panel open. The choice is saved automatically and restored after a restart. Small switches and round buttons frost to the panel colour so their labels stay readable. The theme is not in the mod's settings and is not saved per level: it describes the panel, not how a level is played. If you used the old **Glass** setting, pick **Frosted Glass** or **Liquid Glass** once.
+
+The glass lens maths follows [OverShifted/LiquidGlass](https://github.com/OverShifted/LiquidGlass) (MIT); see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Level profiles
 Each level remembers its own gameplay settings. Open the panel in a level and use **Save** or **Reset level** on the Live page; edits also save by themselves when you close the panel, restart the level, finish it or leave it. **Reset level** deletes that level's profile and puts the default back, after a second tap. Levels without a profile use your default settings, which are what you have set outside a level. Levels are identified by their level ID and classic/platformer flag, not their name; levels saved on the device have their own ID space, and a level with no ID uses a hash of its level data. Profiles are kept in the mod's saved data.
@@ -46,6 +53,7 @@ The in-game updater reads your latest GitHub release. For it to offer an update,
 ## Checks you can run on a computer
 ```
 c++ -std=c++20 tests/assist_test.cpp && ./a.out     # prints: assist_test: ok
+c++ -std=c++20 tests/theme_test.cpp && ./a.out      # prints: theme_test: ok
 python3 tools/preflight.py
 python3 tools/check_package.py path/to/the/built.geode
 ```
