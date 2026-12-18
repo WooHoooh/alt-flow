@@ -9,6 +9,8 @@
 #include "theme_logic.hpp"
 
 #include <Geode/Geode.hpp>
+#include <Geode/cocos/sprite_nodes/CCSprite.h>
+#include <Geode/cocos/textures/CCTexture2D.h>
 #include <Geode/ui/GeodeUI.hpp>
 #include <Geode/ui/Notification.hpp>
 #include <Geode/ui/Popup.hpp>
