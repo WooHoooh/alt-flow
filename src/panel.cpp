@@ -39,6 +39,7 @@ constexpr float TOP = 242.f, BOTTOM = 48.f;    // content area
 constexpr float kColGap = 10.f;
 constexpr float kSpeedCardW = (W - 2.f * PAD - kColGap) / 2.f;
 constexpr float kGripX = 154.f;                // the drag dots in the header
+constexpr float kThemePillH = 28.f;            // taller than the old 26 so the three taps are easier
 constexpr float kThumbRadius = 6.f;
 
 // The build that is running. A phone cannot tell a new mod file from an old one any other way,
@@ -191,7 +192,7 @@ CCRect gripRect() { return {kGripX - 9.f, H - HEAD / 2.f - 10.f, 22.f, 20.f}; }
 CCRect tabsRect() { return {PAD, NAV_Y, W - 2.f * PAD, 38.f}; }
 float tabSlot() { return (tabsRect().size.width - 8.f) / 4.f; }
 float tabCenterX(int tab) { return tabsRect().getMinX() + 4.f + tabSlot() * (tab + .5f); }
-CCRect themePillRect() { return {W - PAD - 208.f, SUB_Y, 208.f, 26.f}; }
+CCRect themePillRect() { return {W - PAD - 208.f, SUB_Y, 208.f, kThemePillH}; }
 CCRect statusCardRect() { return {PAD, BOTTOM, 160.f, TOP - BOTTOM}; }
 CCRect showCpsRect() {
     auto c = statusCardRect();
@@ -327,6 +328,7 @@ protected:
     bool m_dragging = false;
     bool m_dragMoved = false;      // a press that has passed the wobble of a tap
     CCTouch* m_panTouch = nullptr; // the touch that owns the drag, so a second finger cannot end it
+    CCTouch* m_outsideTouch = nullptr; // a touch that started outside the rounded card
     CCPoint m_dragTouchStart{0.f, 0.f};
     CCPoint m_dragOffsetStart{0.f, 0.f};
     CCPoint m_dragPrev{0.f, 0.f};
@@ -414,6 +416,7 @@ protected:
         }
         m_dragging = false;
         m_panTouch = nullptr;
+        m_outsideTouch = nullptr;
         m_sliderTouch = nullptr;
         m_sliderIndex = -1;
         if (m_tut >= 0) finishTutorial();
@@ -428,18 +431,21 @@ protected:
         if (isGlass() && touch) aa::glass::pointer(touch->getLocation());
     }
 
-    // The popup is a full-screen layer and takes every touch before its menus. A press outside
+    // The popup is a full-screen layer and takes every touch before its menus. A release outside
     // the rounded card closes the panel; a press on a slider starts its drag; a press on empty
     // card space moves the card; a press on any other control is left to the CCMenu below.
     bool ccTouchBegan(CCTouch* touch, CCEvent* event) override {
         followTouch(touch);
         if (m_closing) return true;
-        if (m_dragging || m_sliderTouch) return true; // one finger owns the card or the slider
+        if (m_dragging || m_sliderTouch || m_outsideTouch) return true; // one finger owns the gesture
         if (!m_root) return Popup::ccTouchBegan(touch, event);
+        // A second finger must not drag or close the card while a menu button is held.
+        if (menuItemPressed()) return true;
         CCPoint local = m_root->convertToNodeSpace(touch->getLocation());
         if (!spatial::roundedRectContains(0.f, 0.f, W, H, kPanelRadius, local.x, local.y)) {
             if (m_tut < 0) {
-                close();
+                // Close when the finger lifts, not on touch-down, so a grazing touch can cancel.
+                m_outsideTouch = touch;
                 return true;
             }
             return Popup::ccTouchBegan(touch, event);
@@ -454,6 +460,7 @@ protected:
 
     void ccTouchMoved(CCTouch* touch, CCEvent* event) override {
         followTouch(touch);
+        if (touch == m_outsideTouch) return;
         if (touch == m_sliderTouch) {
             if (m_root) sliderUpdate(m_root->convertToNodeSpace(touch->getLocation()).x);
             return;
@@ -465,6 +472,11 @@ protected:
 
     void ccTouchEnded(CCTouch* touch, CCEvent* event) override {
         followTouch(touch);
+        if (touch == m_outsideTouch) {
+            m_outsideTouch = nullptr;
+            if (m_tut < 0) close();
+            return;
+        }
         if (touch == m_sliderTouch) {
             if (m_root) sliderUpdate(m_root->convertToNodeSpace(touch->getLocation()).x);
             sliderEnd();
@@ -476,6 +488,10 @@ protected:
     }
 
     void ccTouchCancelled(CCTouch* touch, CCEvent* event) override {
+        if (touch == m_outsideTouch) {
+            m_outsideTouch = nullptr;
+            return;
+        }
         if (touch == m_sliderTouch) {
             sliderEnd();
             return;
@@ -494,12 +510,16 @@ protected:
         return s > .01f ? s : 1.f;
     }
 
-    // Keep the whole card on screen, with a small margin, at any window size or aspect ratio.
+    // Keep the whole card on screen, inside the device safe area (away from notches and home
+    // bars), with a small margin, at any window size or aspect ratio.
     CCPoint clampPan(CCPoint offset) const {
         auto win = CCDirector::get()->getWinSize();
         constexpr float margin = 4.f;
-        float limitX = std::max(0.f, win.width * .5f - W * m_baseScale * .5f - margin);
-        float limitY = std::max(0.f, win.height * .5f - H * m_baseScale * .5f - margin);
+        CCRect safe = geode::utils::getSafeAreaRect();
+        float usableW = std::min(win.width, std::max(0.f, safe.size.width));
+        float usableH = std::min(win.height, std::max(0.f, safe.size.height));
+        float limitX = std::max(0.f, usableW * .5f - W * m_baseScale * .5f - margin);
+        float limitY = std::max(0.f, usableH * .5f - H * m_baseScale * .5f - margin);
         return {std::clamp(offset.x, -limitX, limitX), std::clamp(offset.y, -limitY, limitY)};
     }
 
@@ -543,6 +563,7 @@ protected:
     // Small wobbles are still a tap, so the card only starts moving after 5 points.
     bool dragBegin(CCPoint world) {
         if (m_tut >= 0 || m_closing || !m_root || !m_pan) return false;
+        if (menuItemPressed()) return false;
         CCPoint local = m_root->convertToNodeSpace(world);
         if (!spatial::roundedRectContains(0.f, 0.f, W, H, kPanelRadius, local.x, local.y)) return false;
         if (overControl(local)) return false;
@@ -608,6 +629,26 @@ protected:
             applyPan();
         }
     }
+
+    // True while any menu button in the panel or tutorial card is held down. A full rebuild
+    // replaces those nodes, so it must wait until the finger lifts.
+    static bool menuItemPressedIn(CCNode* node) {
+        if (!node) return false;
+        auto* children = node->getChildren();
+        if (!children) return false;
+        if (typeinfo_cast<CCMenu*>(node)) {
+            for (unsigned i = 0; i < children->count(); ++i) {
+                auto* item = typeinfo_cast<CCMenuItem*>(children->objectAtIndex(i));
+                if (item && item->isVisible() && item->isEnabled() && item->isSelected()) return true;
+            }
+        }
+        for (unsigned i = 0; i < children->count(); ++i) {
+            if (menuItemPressedIn(static_cast<CCNode*>(children->objectAtIndex(i)))) return true;
+        }
+        return false;
+    }
+
+    bool menuItemPressed() const { return menuItemPressedIn(m_root); }
 
     // Does this point in the card's own space sit on a slider row or a real menu item?
     // Hit areas come from the real menu items, so they stay right at every panel scale and font.
@@ -839,6 +880,12 @@ protected:
             sx = 1.f + .45f * squash;
             sy = 1.f - .75f * squash;
         }
+        // Hover and tap squash must not push the card outside the screen on a narrow display.
+        auto win = CCDirector::get()->getWinSize();
+        float fitX = std::max(1.f, (win.width - 8.f) / std::max(1.f, W * m_baseScale));
+        float fitY = std::max(1.f, (win.height - 8.f) / std::max(1.f, H * m_baseScale));
+        sx = std::min(sx, fitX);
+        sy = std::min(sy, fitY);
         m_root->setScale(m_baseScale * sx, m_baseScale * sy);
         m_root->setPosition({W / 2.f, H / 2.f + (m_spring - 1.f) * 40.f});
     }
@@ -879,7 +926,10 @@ protected:
         bool resized = !firstLayout &&
                        (std::abs(win.width - m_builtFor.width) > .5f || std::abs(win.height - m_builtFor.height) > .5f);
         m_builtFor = win;
-        m_baseScale = std::min({num("ui-panel-size") / 100.f, (win.width - 8.f) / W, (win.height - 8.f) / H});
+        // Floor the scale: a minimised or transitional window can report a tiny size, and a
+        // negative scale would flip the whole card.
+        m_baseScale = std::max(0.05f, std::min({num("ui-panel-size") / 100.f,
+                                                (win.width - 8.f) / W, (win.height - 8.f) / H}));
         // A new open or a rotated phone puts the card back where it was left; a tab change keeps it.
         if (firstLayout || resized) restorePan();
         applyCardSpring();
@@ -1049,9 +1099,9 @@ protected:
 
     // Page heading on the left; the three-way theme pill on the right.
     void subRail() {
-        float y = SUB_Y + 13.f;
         CCRect pill = themePillRect();
         m_noDrag.push_back(pill); // the theme pill is a control surface, not a drag handle
+        float y = pill.getMidY();
         m_draw->drawCircle({PAD + 5.f, y}, 5.5f, spatial::color(spatial::colorAccent(), .16f), 0,
                            {0.f, 0.f, 0.f, 0.f}, 16);
         m_draw->drawCircle({PAD + 5.f, y}, 2.4f, spatial::color(spatial::colorAccent()), 0,
@@ -1484,7 +1534,7 @@ protected:
         menu->setPosition({0.f, 0.f});
         card->addChild(menu, 10);
         bool last = m_tut == count - 1;
-        CCRect nextR{cs.width - 14.f - 48.f, 8.f, 48.f, 22.f};
+        CCRect nextR{cs.width - 14.f - 52.f, 6.f, 52.f, 26.f};
         button(nextR, [this, last](CCDrawNode* bd, CCNode* face) {
             auto sz = face->getContentSize();
             spatial::pill(bd, {0.f, 0.f, sz.width, sz.height}, spatial::color(spatial::colorAccent(), .98f));
@@ -1492,7 +1542,7 @@ protected:
                   {sz.width / 2.f, sz.height / 2.f}, {.5f, .5f}, face, sz.width - 8.f);
         }, [this] { goToStep(m_tut + 1); }, 1.08f, menu);
         if (!last) {
-            CCRect skipR{nextR.getMinX() - 6.f - 40.f, 8.f, 40.f, 22.f};
+            CCRect skipR{nextR.getMinX() - 6.f - 44.f, 6.f, 44.f, 26.f};
             button(skipR, [this](CCDrawNode* bd, CCNode* face) {
                 auto sz = face->getContentSize();
                 spatial::pill(bd, {0.f, 0.f, sz.width, sz.height}, spatial::color(spatial::colorCard(), .72f),
@@ -1598,7 +1648,9 @@ protected:
             if (live.active != m_seenActive || live.enabled != m_seenEnabled || aa::eventCount() != m_seenLog) m_dirty = true;
             else if (m_cpsLabel) m_cpsLabel->setString(cpsText(live).c_str());
         }
-        if (m_dirty) {
+        // Do not replace controls under a finger: keep a slider drag, a panel drag or a held
+        // menu button alive, and run the pending rebuild as soon as the touch ends.
+        if (m_dirty && !m_sliderTouch && !m_dragging && !menuItemPressed()) {
             m_dirty = false;
             build();
         }

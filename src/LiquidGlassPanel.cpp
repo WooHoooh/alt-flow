@@ -298,6 +298,38 @@ bool setBlurTextureParams(CCTexture2D* texture) {
     return true;
 }
 
+bool framebufferComplete() {
+    return glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+}
+
+// Save the GL state that raw full-screen quads ignore, and force it into a known state while
+// capture, blur and lens draws run. Scissor matters most: a scissor left on by another node
+// would crop the snapshot, the blur passes or the panel. Cocos caches part of this state, so
+// every exit path restores the values that were there before.
+struct GLStateGuard {
+    GLboolean scissor = GL_FALSE;
+    GLboolean depth = GL_FALSE;
+    GLboolean mask[4] = {GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE};
+    bool maskChanged = false;
+
+    GLStateGuard() {
+        scissor = glIsEnabled(GL_SCISSOR_TEST);
+        depth = glIsEnabled(GL_DEPTH_TEST);
+        glGetBooleanv(GL_COLOR_WRITEMASK, mask);
+        maskChanged = mask[0] != GL_TRUE || mask[1] != GL_TRUE || mask[2] != GL_TRUE || mask[3] != GL_TRUE;
+        if (scissor == GL_TRUE) glDisable(GL_SCISSOR_TEST);
+        if (depth == GL_TRUE) glDisable(GL_DEPTH_TEST);
+        if (maskChanged) glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    }
+    ~GLStateGuard() {
+        if (maskChanged) glColorMask(mask[0], mask[1], mask[2], mask[3]);
+        if (depth == GL_TRUE) glEnable(GL_DEPTH_TEST);
+        if (scissor == GL_TRUE) glEnable(GL_SCISSOR_TEST);
+    }
+    GLStateGuard(GLStateGuard const&) = delete;
+    GLStateGuard& operator=(GLStateGuard const&) = delete;
+};
+
 // One Dual Kawase pass. `source` is sampled into a new texture of the given point size.
 // u_texel comes from the real source texture pixel size, so the tap offsets stay exact at any
 // content scale or capture cap. Every pass binds its own framebuffer and ends it before return.
@@ -322,6 +354,11 @@ CCRenderTexture* blurPass(CCTexture2D* source, int width, int height, float mode
     int sourceHeight = std::max(1, static_cast<int>(source->getPixelsHigh()));
 
     target->begin();
+    if (!framebufferComplete()) {
+        target->end();
+        geode::log::warn("Liquid Glass: a blur framebuffer is incomplete");
+        return nullptr;
+    }
     g_blurProgram->use();
     g_blurProgram->setUniformLocationWith2f(g_blur.texel,
                 1.f / static_cast<float>(sourceWidth), 1.f / static_cast<float>(sourceHeight));
@@ -364,6 +401,11 @@ void captureBackdrop(CCNode* hidden) {
         geode::log::warn("Liquid Glass: {}", why);
     };
 
+    // Free the previous capture before allocating the new chain. A recapture then never holds
+    // two backdrop sets in GPU memory at once, which matters on low-memory phones.
+    freeBackdrop();
+    GLStateGuard glGuard;
+
     // The render texture covers the whole screen. CCRenderTexture multiplies its size by the
     // content scale, so cap the point size to keep the texture under 2048 pixels on the long
     // side. Its projection still fits the whole scene into that texture, so nothing is cropped.
@@ -379,9 +421,13 @@ void captureBackdrop(CCNode* hidden) {
         hidden->setVisible(false);
     }
     auto* snapshot = CCRenderTexture::create(width, height);
+    bool snapshotComplete = false;
     if (snapshot) {
         snapshot->beginWithClear(0.08f, 0.08f, 0.10f, 1.f);
-        scene->visit();
+        // CCRenderTexture::create only asserts on an incomplete framebuffer, and asserts are
+        // compiled out of the game. Check it here so an out-of-memory phone falls back flat.
+        snapshotComplete = framebufferComplete();
+        if (snapshotComplete) scene->visit();
         snapshot->end();
     }
     if (hidden) {
@@ -389,6 +435,10 @@ void captureBackdrop(CCNode* hidden) {
     }
     if (!snapshot) {
         fail("the scene capture could not allocate a render texture");
+        return;
+    }
+    if (!snapshotComplete) {
+        fail("the scene capture framebuffer is incomplete");
         return;
     }
     auto* snapshotTex = snapshot->getSprite() ? snapshot->getSprite()->getTexture() : nullptr;
@@ -799,6 +849,7 @@ void LiquidGlassPanel::draw() {
         m_flatNode->setVisible(false);
     }
 
+    GLStateGuard glGuard;
     g_lensProgram->use();
     // Cocos fills CC_MVPMatrix from the matrices it has already applied for this node. This is the
     // same built-in path the Windows-linked glass card used, so no matrix entry point is needed.
@@ -886,9 +937,10 @@ void LiquidGlassPanel::draw() {
         glVertexAttribPointer(kCCVertexAttrib_Position, 2, GL_FLOAT, GL_FALSE, 0, quad);
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     }
-    // `quad` lived on the stack. Disable the vertex arrays so the next node starts from a clean
-    // state instead of a stale pointer.
+    // `quad` lived on the stack. Disable the vertex arrays and drop the backdrop texture so
+    // the next node starts from a clean state instead of a stale pointer or binding.
     ccGLEnableVertexAttribs(0);
+    ccGLBindTexture2D(0);
 #if defined(GEODE_IS_ANDROID)
     // Only the Android loader exports g_uNumberOfDraws. The counter is a statistic, so the
     // desktop and Apple builds skip it instead of failing to link.

@@ -70,13 +70,26 @@ char const* customFontFile(FontKind kind) {
                                      : "afterflow-body.fnt"_spr;
 }
 
+char const* customPageFile(FontKind kind) {
+    return kind == FontKind::Display ? "afterflow-display.png"_spr
+                                     : "afterflow-body.png"_spr;
+}
+
 char const* fallbackFontFile(FontKind kind) {
     return kind == FontKind::Display ? "bigFont.fnt" : "chatFont.fnt";
+}
+
+// Cocos 2.2's CCLabelBMFont can assert or double-free the label when a .fnt file, or the PNG
+// page named inside it, is missing. Check both files before handing the custom font to Cocos.
+bool customFontInstalled(FontKind kind) {
+    return geode::cocos::fileExistsInSearchPaths(customFontFile(kind)) &&
+           geode::cocos::fileExistsInSearchPaths(customPageFile(kind));
 }
 
 struct FontCache {
     bool ready = false;
     bool custom = false;
+    bool fallback = false; // GD's own font file exists and can be used
     float lineHeight = 0.f;
 };
 
@@ -89,20 +102,25 @@ void ensureFont(FontKind kind) {
     FontCache& cache = cacheFor(kind);
     if (cache.ready) return;
     cache.ready = true;
+    cache.fallback = geode::cocos::fileExistsInSearchPaths(fallbackFontFile(kind));
 
-    if (auto* probe = CCLabelBMFont::create("Ag", customFontFile(kind))) {
-        float h = probe->getContentSize().height;
-        if (h > 1.f) {
-            cache.custom = true;
-            cache.lineHeight = h;
-            return;
+    if (customFontInstalled(kind)) {
+        if (auto* probe = CCLabelBMFont::create("Ag", customFontFile(kind))) {
+            float h = probe->getContentSize().height;
+            if (h > 1.f) {
+                cache.custom = true;
+                cache.lineHeight = h;
+                return;
+            }
         }
     }
     cache.custom = false;
     float fallbackHeight = kind == FontKind::Display ? 40.f : 30.f;
-    if (auto* probe = CCLabelBMFont::create("Ag", fallbackFontFile(kind))) {
-        float h = probe->getContentSize().height;
-        if (h > 1.f) fallbackHeight = h;
+    if (cache.fallback) {
+        if (auto* probe = CCLabelBMFont::create("Ag", fallbackFontFile(kind))) {
+            float h = probe->getContentSize().height;
+            if (h > 1.f) fallbackHeight = h;
+        }
     }
     cache.lineHeight = fallbackHeight;
 }
@@ -332,16 +350,18 @@ CCLabelBMFont* createLabel(std::string const& text, FontKind kind, float fontSiz
     if (cache.custom) {
         label = CCLabelBMFont::create(text.c_str(), customFontFile(kind));
         if (!label) {
-            // The font was there at startup but its atlas went away. Switch to the GD fallback
-            // for this and later labels.
+            // The font was checked at startup but failed now. Switch to the checked GD fallback
+            // for this and later labels instead of asking Cocos to parse a missing file again.
             cache.custom = false;
-            if (auto* probe = CCLabelBMFont::create("Ag", fallbackFontFile(kind))) {
-                float h = probe->getContentSize().height;
-                if (h > 1.f) cache.lineHeight = h;
+            if (cache.fallback) {
+                if (auto* probe = CCLabelBMFont::create("Ag", fallbackFontFile(kind))) {
+                    float h = probe->getContentSize().height;
+                    if (h > 1.f) cache.lineHeight = h;
+                }
             }
         }
     }
-    if (!label) {
+    if (!label && cache.fallback) {
         label = CCLabelBMFont::create(text.c_str(), fallbackFontFile(kind));
     }
     if (!label) return nullptr;
