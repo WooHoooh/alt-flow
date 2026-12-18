@@ -1,6 +1,6 @@
 # Alt Flow
 
-A Geode mod for Geometry Dash 2.2091 and 2.2081: spam the jump button fast enough and it takes over at a steady rate (ship, wave, ufo and swing can fly level, and a wave can climb or fall at the angle you pick). It has a spatial glass control panel with floating nav, cards, toggles and sliders. Targets Windows, macOS, iOS (JIT and JIT-less), Android 64-bit (ARM64) and Android 32-bit (ARMv7).
+A Geode mod for Geometry Dash 2.2091 and 2.2081: spam the jump button fast enough and it takes over at a steady rate (ship, wave, ufo and swing can fly level, and a wave can climb or fall at the angle you pick). Targets Windows, macOS, iOS (JIT and JIT-less), Android 64-bit (ARM64) and Android 32-bit (ARMv7).
 
 ## Get the .geode (GitHub Actions)
 1. Put these files in your repo, replacing the old ones. The workflows are `.github/workflows/multi-platform.yml` (build) and `.github/workflows/release.yml` (tag releases).
@@ -35,14 +35,14 @@ The names matter: the in-game update downloads `releases/latest/download/lumin.a
 Open the panel from the Alt Flow logo in the pause menu (drag it wherever you like) or F5 on PC. F7 turns the assist on or off on PC.
 
 ## Panel themes
-The panel has a new **Spatial Glass** layout: deep navy cards (`#0B1120` / `#0F172A`), teal accents (`#2DD4BF`), a floating pill tab bar, rounded cards, animated switches, slim sliders and white/slate Poppins typography. Pick the look in the **Theme** control inside the panel:
-- **Classic** - flat deep-navy spatial cards, with no background blur.
-- **Frosted Glass** - the same cards over one GPU blur of the paused game, with soft highlights and thin glass borders.
-- **Liquid Glass** (default for new installs) - the same GPU blur, with subtle edge refraction, light RGB dispersion near rounded edges and a top-left cut-glass highlight.
+Pick the look on the **Theme** row inside the panel, under the tabs:
+- **Classic** - the original flat dark card.
+- **Frosted Glass** - translucent surfaces over a GPU blur of the paused game, with soft highlights, borders and rounded corners.
+- **Liquid Glass** - the same GPU blur, bent through a refractive lens at the edge of every surface (the refraction and distortion are unchanged).
 
-Inner cards use lightweight dark fills, not extra blur passes. The change applies right away, even with the panel open. The choice is saved automatically and restored after a restart. The theme is not in the mod's settings and is not saved per level: it describes the panel, not how a level is played. Saved `classic`, `frosted` and `liquid` values keep their look; the old `glass` name and the old `ui-glass` switch map to Liquid Glass, and an unknown value falls back to Classic.
+The change applies right away, even with the panel open. The choice is saved automatically and restored after a restart. Small switches and round buttons frost to the panel colour so their labels stay readable. The theme is not in the mod's settings and is not saved per level: it describes the panel, not how a level is played. If you used the old **Glass** setting, pick **Frosted Glass** or **Liquid Glass** once.
 
-The glass look follows [OverShifted/LiquidGlass](https://github.com/OverShifted/LiquidGlass) (MIT). The panel uses Poppins Regular and SemiBold bitmap fonts under the SIL Open Font License 1.1 (`resources/OFL.txt`). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+The glass lens maths follows [OverShifted/LiquidGlass](https://github.com/OverShifted/LiquidGlass) (MIT); see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Level profiles
 Each level remembers its own gameplay settings. Open the panel in a level and use **Save** or **Reset level** on the Live page; edits also save by themselves when you close the panel, restart the level, finish it or leave it. **Reset level** deletes that level's profile and puts the default back, after a second tap. Levels without a profile use your default settings, which are what you have set outside a level. Levels are identified by their level ID and classic/platformer flag, not their name; levels saved on the device have their own ID space, and a level with no ID uses a hash of its level data. Profiles are kept in the mod's saved data.
@@ -54,7 +54,6 @@ The in-game updater reads your latest GitHub release. For it to offer an update,
 ```
 c++ -std=c++20 tests/assist_test.cpp && ./a.out     # prints: assist_test: ok
 c++ -std=c++20 tests/theme_test.cpp && ./a.out      # prints: theme_test: ok
-c++ -std=c++20 tests/ui_test.cpp && ./a.out         # prints: ui_test: ok
 python3 tools/preflight.py
 python3 tools/check_package.py path/to/the/built.geode
 ```

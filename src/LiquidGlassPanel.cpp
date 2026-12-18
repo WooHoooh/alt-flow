@@ -5,13 +5,11 @@
 //
 // Pipeline:
 //   1. capture the scene with the panel hidden into a render texture,
-//   2. blur it with a four-pass Dual Kawase chain: two downsamples (5 taps each) and two
-//      upsamples (9 taps each), ending at half the captured size with a 1/255 final dither,
-//   3. draw every surface with the glass shader. Liquid Glass refracts the backdrop gently at the
-//      rim through a superellipse lens, with RGB dispersion near lit rounded edges, the pointer
-//      edge light and a crisp top-left cut-glass rim; Frosted Glass samples the blurred backdrop
-//      without refraction or dispersion and adds a milky wash, top sheen, fine grain and the
-//      same directional rim.
+//   2. blur it with two rounds of horizontal + vertical separable Gaussian passes,
+//   3. draw every surface with the glass shader. Liquid Glass refracts the backdrop at the rim
+//      through a superellipse lens with the edge light and the inner rim; Frosted Glass samples
+//      the blurred backdrop without refraction and adds a milky wash, top sheen, fine grain
+//      and a coloured rim.
 //
 // Everything stays in GPU memory. Nothing is read back and nothing is written to disk.
 // Shaders compile through the game's CCGLProgram so a compile or link failure ends up in the
@@ -45,9 +43,10 @@ namespace {
 
 using namespace glass_shaders;
 
-// Dual Kawase chain: two 5-tap downsamples and two 9-tap upsamples. The last backdrop is at
-// half the captured size (a quarter of its pixels), which is plenty for blurred glass.
-constexpr int kBlurMinSize = 8;
+// A 13-tap kernel (six mirrored pairs and the centre) over 8 points, twice. The taps are in
+// points, not physical pixels, so the frost looks the same on a 1x desktop and a 3x phone.
+constexpr float kBlurRadius = 8.f;
+constexpr int kBlurRounds = 2;
 
 // A small, roughly square control (a switch, a round icon button, a pill) frosts to the panel
 // colour so its label stays readable. A row, a tab bar, a capsule or the card is a wide strip
@@ -61,12 +60,7 @@ bool compactSurface(CCRect const& rect) {
 
 CCGLProgram* g_lensProgram = nullptr;
 CCGLProgram* g_blurProgram = nullptr;
-
-struct BlurUniforms {
-    GLint texel = -1;  // 1 / source texture size in pixels
-    GLint mode = -1;   // 0 downsample, 1 upsample
-    GLint dither = -1; // 1 on the final upsample only
-} g_blur;
+GLint g_blurStep = -1;
 
 struct LensUniforms {
     GLint pixel = -1;
@@ -113,7 +107,7 @@ CCNode* g_captureScene = nullptr;
 CCSize g_captureSize{0.f, 0.f};
 unsigned int g_generation = 0;
 
-ccColor3B g_surfaceColor{11, 17, 32};
+ccColor3B g_surfaceColor{27, 24, 41};
 
 // The look picked by the panel's theme switcher; read when each shape is drawn.
 GlassStyle g_style = GlassStyle::Liquid;
@@ -180,7 +174,7 @@ bool programAlive(CCGLProgram* program, char const* probe) {
 }
 
 bool programsAlive() {
-    return programAlive(g_lensProgram, "u_size") && programAlive(g_blurProgram, "u_texel");
+    return programAlive(g_lensProgram, "u_size") && programAlive(g_blurProgram, "u_blurStep");
 }
 
 bool backdropAlive() {
@@ -217,10 +211,10 @@ void releaseProgram(CCGLProgram*& program, char const* probe) {
 }
 
 void releasePrograms() {
-    releaseProgram(g_blurProgram, "u_texel");
+    releaseProgram(g_blurProgram, "u_blurStep");
     releaseProgram(g_lensProgram, "u_size");
     g_lens = LensUniforms{};
-    g_blur = BlurUniforms{};
+    g_blurStep = -1;
 }
 
 bool ensurePrograms() {
@@ -259,9 +253,7 @@ bool ensurePrograms() {
     g_lens.frost = g_lensProgram->getUniformLocationForName("u_frost");
     g_lens.borderRG = g_lensProgram->getUniformLocationForName("u_borderRG");
     g_lens.borderBA = g_lensProgram->getUniformLocationForName("u_borderBA");
-    g_blur.texel = g_blurProgram->getUniformLocationForName("u_texel");
-    g_blur.mode = g_blurProgram->getUniformLocationForName("u_mode");
-    g_blur.dither = g_blurProgram->getUniformLocationForName("u_dither");
+    g_blurStep = g_blurProgram->getUniformLocationForName("u_blurStep");
     return true;
 }
 
@@ -286,84 +278,33 @@ void freeBackdrop() {
     ++g_generation;
 }
 
-// Linear filtering with clamp-to-edge on every texture the blur touches. The default wrap on a
-// fresh render texture is not guaranteed, and repeat at the screen edge would smear opposite
-// borders into the frost.
-bool setBlurTextureParams(CCTexture2D* texture) {
-    if (!texture) {
-        return false;
-    }
-    ccTexParams params{GL_LINEAR, GL_LINEAR, GL_CLAMP_TO_EDGE, GL_CLAMP_TO_EDGE};
-    texture->setTexParameters(&params);
-    return true;
-}
-
-bool framebufferComplete() {
-    return glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
-}
-
-// Save the GL state that raw full-screen quads ignore, and force it into a known state while
-// capture, blur and lens draws run. Scissor matters most: a scissor left on by another node
-// would crop the snapshot, the blur passes or the panel. Cocos caches part of this state, so
-// every exit path restores the values that were there before.
-struct GLStateGuard {
-    GLboolean scissor = GL_FALSE;
-    GLboolean depth = GL_FALSE;
-    GLboolean mask[4] = {GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE};
-    bool maskChanged = false;
-
-    GLStateGuard() {
-        scissor = glIsEnabled(GL_SCISSOR_TEST);
-        depth = glIsEnabled(GL_DEPTH_TEST);
-        glGetBooleanv(GL_COLOR_WRITEMASK, mask);
-        maskChanged = mask[0] != GL_TRUE || mask[1] != GL_TRUE || mask[2] != GL_TRUE || mask[3] != GL_TRUE;
-        if (scissor == GL_TRUE) glDisable(GL_SCISSOR_TEST);
-        if (depth == GL_TRUE) glDisable(GL_DEPTH_TEST);
-        if (maskChanged) glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-    }
-    ~GLStateGuard() {
-        if (maskChanged) glColorMask(mask[0], mask[1], mask[2], mask[3]);
-        if (depth == GL_TRUE) glEnable(GL_DEPTH_TEST);
-        if (scissor == GL_TRUE) glEnable(GL_SCISSOR_TEST);
-    }
-    GLStateGuard(GLStateGuard const&) = delete;
-    GLStateGuard& operator=(GLStateGuard const&) = delete;
-};
-
-// One Dual Kawase pass. `source` is sampled into a new texture of the given point size.
-// u_texel comes from the real source texture pixel size, so the tap offsets stay exact at any
-// content scale or capture cap. Every pass binds its own framebuffer and ends it before return.
-CCRenderTexture* blurPass(CCTexture2D* source, int width, int height, float mode, bool finalPass) {
+// One separable pass. `source` is sampled into a new texture of the given point size.
+CCRenderTexture* blurPass(CCTexture2D* source, float width, float height, float dirX, float dirY) {
     if (!source || !g_blurProgram) {
         return nullptr;
     }
-    int targetWidth = std::max(kBlurMinSize, width);
-    int targetHeight = std::max(kBlurMinSize, height);
-    auto* target = CCRenderTexture::create(targetWidth, targetHeight);
+    auto* target = CCRenderTexture::create(static_cast<int>(width), static_cast<int>(height));
     if (!target) {
         return nullptr;
     }
-    auto* sprite = target->getSprite();
-    auto* texture = sprite ? sprite->getTexture() : nullptr;
-    if (!texture || !setBlurTextureParams(texture)) {
+    auto* texture = target->getSprite()->getTexture();
+    if (!texture) {
         return nullptr;
     }
-    setBlurTextureParams(source);
+    source->setAntiAliasTexParameters();
+    texture->setAntiAliasTexParameters();
 
-    int sourceWidth = std::max(1, static_cast<int>(source->getPixelsWide()));
-    int sourceHeight = std::max(1, static_cast<int>(source->getPixelsHigh()));
+    float pixels = dirX != 0.f ? static_cast<float>(texture->getPixelsWide()) : static_cast<float>(texture->getPixelsHigh());
+    CCSize win = CCDirector::get()->getWinSize();
+    float points = dirX != 0.f ? win.width : win.height;
+    float texelsPerPoint = pixels / std::max(1.f, points);
+    float step = std::max(0.5f, (kBlurRadius / 6.f) * texelsPerPoint);
 
     target->begin();
-    if (!framebufferComplete()) {
-        target->end();
-        geode::log::warn("Liquid Glass: a blur framebuffer is incomplete");
-        return nullptr;
-    }
     g_blurProgram->use();
-    g_blurProgram->setUniformLocationWith2f(g_blur.texel,
-                1.f / static_cast<float>(sourceWidth), 1.f / static_cast<float>(sourceHeight));
-    g_blurProgram->setUniformLocationWith1f(g_blur.mode, mode);
-    g_blurProgram->setUniformLocationWith1f(g_blur.dither, finalPass ? 1.f : 0.f);
+    g_blurProgram->setUniformLocationWith2f(g_blurStep,
+                dirX * step / std::max(1.f, static_cast<float>(texture->getPixelsWide())),
+                dirY * step / std::max(1.f, static_cast<float>(texture->getPixelsHigh())));
     ccGLBindTexture2D(source->getName());
     ccGLBlendFunc(GL_ONE, GL_ZERO);
     ccGLEnableVertexAttribs(kCCVertexAttribFlag_Position | kCCVertexAttribFlag_TexCoords);
@@ -376,14 +317,8 @@ CCRenderTexture* blurPass(CCTexture2D* source, int width, int height, float mode
     glVertexAttribPointer(kCCVertexAttrib_TexCoords, 2, GL_FLOAT, GL_FALSE, 0, uvs);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     target->end();
-
-    // Leave the shared GL state as the rest of the panel expects it. The quad arrays above were
-    // on the stack, so disable the vertex arrays before returning: no later draw can read a
-    // stale pointer. The caller binds the next source texture itself, and clearing the binding
-    // here avoids leaving a blur target bound.
-    ccGLEnableVertexAttribs(0);
-    ccGLBindTexture2D(0);
     ccGLBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    texture->setAntiAliasTexParameters();
     return target;
 }
 
@@ -401,11 +336,6 @@ void captureBackdrop(CCNode* hidden) {
         geode::log::warn("Liquid Glass: {}", why);
     };
 
-    // Free the previous capture before allocating the new chain. A recapture then never holds
-    // two backdrop sets in GPU memory at once, which matters on low-memory phones.
-    freeBackdrop();
-    GLStateGuard glGuard;
-
     // The render texture covers the whole screen. CCRenderTexture multiplies its size by the
     // content scale, so cap the point size to keep the texture under 2048 pixels on the long
     // side. Its projection still fits the whole scene into that texture, so nothing is cropped.
@@ -421,13 +351,9 @@ void captureBackdrop(CCNode* hidden) {
         hidden->setVisible(false);
     }
     auto* snapshot = CCRenderTexture::create(width, height);
-    bool snapshotComplete = false;
     if (snapshot) {
         snapshot->beginWithClear(0.08f, 0.08f, 0.10f, 1.f);
-        // CCRenderTexture::create only asserts on an incomplete framebuffer, and asserts are
-        // compiled out of the game. Check it here so an out-of-memory phone falls back flat.
-        snapshotComplete = framebufferComplete();
-        if (snapshotComplete) scene->visit();
+        scene->visit();
         snapshot->end();
     }
     if (hidden) {
@@ -437,47 +363,34 @@ void captureBackdrop(CCNode* hidden) {
         fail("the scene capture could not allocate a render texture");
         return;
     }
-    if (!snapshotComplete) {
-        fail("the scene capture framebuffer is incomplete");
-        return;
-    }
-    auto* snapshotTex = snapshot->getSprite() ? snapshot->getSprite()->getTexture() : nullptr;
-    if (!snapshotTex || !setBlurTextureParams(snapshotTex)) {
-        fail("the scene capture produced no texture");
-        return;
-    }
 
-    // Dual Kawase chain, ending at half the captured point size:
-    //   snapshot -> half (down) -> quarter (down) -> half (up) -> half (up, final dither)
-    // All textures are created with linear filtering and clamp-to-edge. Failed allocations stop
-    // the chain and the normal capture backoff takes over. Only the final texture is retained
-    // by keepBackdrop; the intermediates are autoreleased by Cocos and freed with the frame's
-    // autorelease pool.
-    int halfWidth = std::max(kBlurMinSize, (width + 1) / 2);
-    int halfHeight = std::max(kBlurMinSize, (height + 1) / 2);
-    int quarterWidth = std::max(kBlurMinSize, (halfWidth + 1) / 2);
-    int quarterHeight = std::max(kBlurMinSize, (halfHeight + 1) / 2);
-
-    CCRenderTexture* down1 = blurPass(snapshotTex, halfWidth, halfHeight, 0.f, false);
-    CCRenderTexture* down2 = down1 && down1->getSprite()
-        ? blurPass(down1->getSprite()->getTexture(), quarterWidth, quarterHeight, 0.f, false)
-        : nullptr;
-    CCRenderTexture* up1 = down2 && down2->getSprite()
-        ? blurPass(down2->getSprite()->getTexture(), halfWidth, halfHeight, 1.f, false)
-        : nullptr;
-    CCRenderTexture* current = up1 && up1->getSprite()
-        ? blurPass(up1->getSprite()->getTexture(), halfWidth, halfHeight, 1.f, true)
-        : nullptr;
-    if (current) {
-        auto* texture = current->getSprite() ? current->getSprite()->getTexture() : nullptr;
-        if (texture && setBlurTextureParams(texture)) {
-            keepBackdrop(current);
-            g_captureScene = scene;
-            g_captureSize = win;
-            g_captureFailures = 0;
-        } else {
-            fail("the backdrop blur produced no texture");
+    // The blur textures are half the captured size, as in Afterflow: the capture is only ever
+    // seen blurred, so half resolution is enough and uses a quarter of the memory.
+    float blurWidth = std::max(8.f, width * 0.5f);
+    float blurHeight = std::max(8.f, height * 0.5f);
+    CCRenderTexture* current = snapshot;
+    for (int round = 0; round < kBlurRounds; ++round) {
+        auto* horizontal = current
+            ? blurPass(current->getSprite()->getTexture(), blurWidth, blurHeight, 1.f, 0.f)
+            : nullptr;
+        auto* vertical = horizontal
+            ? blurPass(horizontal->getSprite()->getTexture(), blurWidth, blurHeight, 0.f, 1.f)
+            : nullptr;
+        current = vertical;
+        if (!current) {
+            break;
         }
+    }
+    if (current) {
+        auto* texture = current->getSprite()->getTexture();
+        if (texture) {
+            ccTexParams params{GL_LINEAR, GL_LINEAR, GL_CLAMP_TO_EDGE, GL_CLAMP_TO_EDGE};
+            texture->setTexParameters(&params);
+        }
+        keepBackdrop(current);
+        g_captureScene = scene;
+        g_captureSize = win;
+        g_captureFailures = 0;
     } else {
         fail("the backdrop blur could not allocate a render texture");
     }
@@ -754,9 +667,7 @@ void LiquidGlassPanel::add(CCRect const& rect, float radius, ccColor4F fill, ccC
     shape.rect = rect;
     shape.radius = std::clamp(pill ? minSide * 0.5f : std::max(radius, 8.f), 1.f, minSide * 0.5f);
     shape.fill = fill;
-    // Wide surfaces keep the alpha the caller asked for (so the main panel can target 80% tint
-    // exactly); tiny controls get a little more body so their labels stay readable.
-    shape.fill.a = std::clamp(fill.a * (compact ? 1.35f : 1.f), 0.03f, 0.94f);
+    shape.fill.a = std::clamp(fill.a * (compact ? 1.35f : 1.08f), 0.03f, 0.94f);
     shape.border = border;
     // Small controls frost to the panel colour so their labels stay readable; rows, the tab bar
     // and the card show the blurred game through the glass.
@@ -802,7 +713,7 @@ void LiquidGlassPanel::rebuildFlat() {
         float w = shape.rect.size.width;
         float h = shape.rect.size.height;
         float r = std::clamp(shape.radius, 0.f, std::min(w, h) * .5f);
-        constexpr int kSeg = 8;
+        constexpr int kSeg = 5;
         CCPoint points[4 * (kSeg + 1)];
         int count = 0;
         auto arc = [&](float cx, float cy, float from) {
@@ -849,7 +760,6 @@ void LiquidGlassPanel::draw() {
         m_flatNode->setVisible(false);
     }
 
-    GLStateGuard glGuard;
     g_lensProgram->use();
     // Cocos fills CC_MVPMatrix from the matrices it has already applied for this node. This is the
     // same built-in path the Windows-linked glass card used, so no matrix entry point is needed.
@@ -901,14 +811,11 @@ void LiquidGlassPanel::draw() {
         float radius = std::clamp(shape.radius, 1.f, std::min(w, h) * .5f);
         bool control = compactSurface(shape.rect);
         float lift = control ? .03f : 0.f;
-        // Extra rim gain on hover or press. The shader builds the base crisp rim from the
-        // shape's own border alpha, so a thick card stays clean at rest and still brightens
-        // under the pointer.
-        float rimBoost = 0.f;
+        float rim = std::clamp(shape.border.a * .9f + (control ? .08f : 0.f), .05f, .4f);
 
         if (control && shape.rect.containsPoint(localPointer)) {
             lift += .045f;
-            rimBoost += .12f;
+            rim = std::min(rim + .12f, .5f);
         }
         if (&shape == pressed && g_press > .002f) {
             float grow = w * .10f * g_press;
@@ -918,7 +825,6 @@ void LiquidGlassPanel::draw() {
             y += squash * .5f;
             h -= squash;
             lift += .07f * g_press;
-            rimBoost += .08f * g_press;
             radius = std::min(radius, std::min(w, h) * .5f);
         }
 
@@ -928,7 +834,7 @@ void LiquidGlassPanel::draw() {
         g_lensProgram->setUniformLocationWith2f(g_lens.tintRG, shape.fill.r, shape.fill.g);
         g_lensProgram->setUniformLocationWith2f(g_lens.tintBA, shape.fill.b, shape.fill.a);
         g_lensProgram->setUniformLocationWith1f(g_lens.floor, std::clamp(shape.floor, 0.f, 1.f));
-        g_lensProgram->setUniformLocationWith2f(g_lens.look, rimBoost, lift);
+        g_lensProgram->setUniformLocationWith2f(g_lens.look, rim, lift);
         g_lensProgram->setUniformLocationWith2f(g_lens.borderRG, shape.border.r, shape.border.g);
         g_lensProgram->setUniformLocationWith2f(g_lens.borderBA, shape.border.b, shape.border.a);
         GLfloat const quad[8] = {x, y, x + w, y, x, y + h, x + w, y + h};
@@ -937,10 +843,6 @@ void LiquidGlassPanel::draw() {
         glVertexAttribPointer(kCCVertexAttrib_Position, 2, GL_FLOAT, GL_FALSE, 0, quad);
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     }
-    // `quad` lived on the stack. Disable the vertex arrays and drop the backdrop texture so
-    // the next node starts from a clean state instead of a stale pointer or binding.
-    ccGLEnableVertexAttribs(0);
-    ccGLBindTexture2D(0);
 #if defined(GEODE_IS_ANDROID)
     // Only the Android loader exports g_uNumberOfDraws. The counter is a statistic, so the
     // desktop and Apple builds skip it instead of failing to link.

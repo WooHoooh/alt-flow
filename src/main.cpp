@@ -497,8 +497,8 @@ void aa::toggleAssist() {
 
 // The theme is picked in the panel now and kept in the saved value "theme" (classic, frosted or
 // liquid). Older versions saved the old Liquid Glass switch as "ui-glass" or used the name "glass";
-// both map to Liquid Glass. A fresh install with no saved choice starts on Liquid Glass, and a
-// saved value that is not a current name falls back to Classic.
+// fold both into the saved value so the choice carries over. A saved value that is missing or not
+// a current name falls back to Classic.
 $on_mod(Loaded) {
     auto* mod = Mod::get();
     auto saved = mod->getSavedValue<std::string>("theme", "");

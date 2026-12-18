@@ -1,17 +1,15 @@
 # Third-party notices
 
 Alt Flow's GPU glass shaders and renderer adapt techniques and constants from the following
-project, and its panel uses fonts under the license below. Alt Flow is not affiliated with or
-endorsed by their authors.
+project. Alt Flow is not affiliated with or endorsed by its author.
 
 ## OverShifted/LiquidGlass
 
 - Source: https://github.com/OverShifted/LiquidGlass
 - Used for: the Liquid Glass lens maths (superellipse signed distance field, the
-  `f(x) = 1 - b(ce)^(-dx-a)` refraction curve and the edge glow constants) and as the
-  starting point for the Frosted Glass look in `src/GlassShaders.hpp` and
-  `src/LiquidGlassPanel.cpp`. The blur passes in Alt Flow use a Dual Kawase chain, not the
-  upstream blur kernel.
+  `f(x) = 1 - b(ce)^(-dx-a)` refraction curve, the edge glow constants and the 13-tap separable
+  blur kernel), and as the starting point for the Frosted Glass look in
+  `src/GlassShaders.hpp` and `src/LiquidGlassPanel.cpp`.
 
 ```
 MIT License
@@ -39,12 +37,3 @@ SOFTWARE.
 
 The GPU glass pipeline was also modelled on Afterflow's `glass::Batch` (see the comments in
 `src/LiquidGlassPanel.cpp`). No Afterflow source files are included in this repository.
-
-## Poppins bitmap fonts
-
-- Files: `resources/afterflow-body.fnt`, `resources/afterflow-body.png` (Poppins Regular)
-  and `resources/afterflow-display.fnt`, `resources/afterflow-display.png` (Poppins SemiBold).
-- Source: https://github.com/itfoundry/Poppins
-- License: SIL Open Font License, Version 1.1.
-- Copyright 2020 The Poppins Project Authors (https://github.com/itfoundry/Poppins).
-- The full license text is in `resources/OFL.txt` and is bundled with the mod.

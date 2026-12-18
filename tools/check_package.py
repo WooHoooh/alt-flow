@@ -42,16 +42,6 @@ PLATFORMS = [
     ("Android 32-bit (ARMv7)", ".android32.so"),
 ]
 
-# The panel's bundled Poppins fonts and their license, at the path Geode installs them to.
-# Geode copies resources.files entries to resources/<mod id>/ by basename.
-PANEL_RESOURCES = [
-    "resources/lumin.altflow/afterflow-body.fnt",
-    "resources/lumin.altflow/afterflow-body.png",
-    "resources/lumin.altflow/afterflow-display.fnt",
-    "resources/lumin.altflow/afterflow-display.png",
-    "resources/lumin.altflow/OFL.txt",
-]
-
 ELF_EXPECTED = {
     ".android64.so": (64, 183, "AArch64"),
     ".android32.so": (32, 40, "ARM32"),
@@ -217,14 +207,6 @@ def check(path):
     if not has_logo:
         print("::warning title=Alt Flow::No logo.png in the package - add your image to the repo "
               "as logo-source.webp (or .png/.jpg) and run again")
-
-    missing_resources = [name for name in PANEL_RESOURCES if name not in names]
-    if missing_resources:
-        missing_names = ", ".join(os.path.basename(name) for name in missing_resources)
-        problems.append(f"{path}: missing panel font or license resource ({missing_names})")
-        lines.append(f"- [MISSING] panel fonts and OFL license ({missing_names})")
-    else:
-        lines.append("- [ok] panel fonts and OFL license")
 
     lines += ["", "<details><summary>files</summary>", "", *[f"- {n}" for n in names], "", "</details>"]
     return lines, problems

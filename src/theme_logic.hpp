@@ -41,20 +41,14 @@ constexpr bool isGlassTheme(Theme theme) {
 // The value to store under "theme", with old saved values folded in.
 // `saved` is what saved.json holds under "theme" (maybe empty or an old name), and
 // `legacyGlass` is the old "ui-glass" switch. The result is always a current key.
-// A missing theme starts on Liquid Glass, whether it is a fresh install or an old install with
-// no saved theme (the old ui-glass switch is kept for the migration call, and both of its values
-// now land on the default). Unknown non-empty values stay on Classic so a damaged value never
-// forces a look the user did not pick.
 inline std::string migrateTheme(std::string_view saved, bool legacyGlass) {
     if (saved == "classic" || saved == "frosted" || saved == "liquid") return std::string(saved);
     if (saved == "glass") return "liquid";
     if (!saved.empty()) return "classic";
-    (void)legacyGlass;
-    return "liquid";
+    return legacyGlass ? "liquid" : "classic";
 }
 
-// The theme for a stored string. A missing string uses the default (Liquid); an unknown
-// non-empty string falls back to Classic.
+// The theme for a stored string. Unknown or missing strings fall back to Classic.
 inline Theme themeFromSaved(std::string_view saved) {
     return themeFromKey(migrateTheme(saved, false));
 }

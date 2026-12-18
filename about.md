@@ -5,14 +5,12 @@ Spam the jump button at or above **Trigger CPS** (default 8) and the assist take
 ## Control panel
 Open it with the **Alt Flow logo** in the pause menu (any device, including phones) or **F5** on PC. The logo is a small square you can **drag anywhere** on the pause screen; it stays where you leave it. Tap it to open the panel.
 
-The panel has a spatial glass layout: a floating pill tab bar, deep navy cards, teal accents, animated switches, slim sliders and clean Poppins typography.
-
 - **Live:** your CPS, what the assist is doing right now, and an activity feed of every takeover and hand-back.
-- **Speed:** drag the sliders for trigger CPS, hold % and the CPS for each gamemode; use the switches for go straight, quick start and match my speed.
+- **Speed:** trigger CPS, hold %, go straight, quick start, match my speed, and the CPS for each gamemode.
 - **Modes:** tap the gamemodes it should help in (ship, wave, UFO and swing by default).
 - **Wave:** ascending and descending wave spam, automatic or steered by you (see below).
 
-The **Theme** control inside the panel picks **Classic** (flat deep-navy cards), **Frosted Glass** (the cards over a GPU blur of the paused game) or **Liquid Glass** (the same blur with subtle edge refraction, light colour fringing near edges and a top-left glass highlight). New installs start on Liquid Glass. The change is immediate, applies while the panel is open, is saved automatically and comes back after a restart. The theme is not in the mod's settings and is not part of per-level profiles. Inner cards stay as lightweight dark fills to keep the panel fast.
+The **Theme** row inside the panel (under the tabs) picks **Classic**, the original flat card, **Frosted Glass**, translucent surfaces over a GPU blur of the paused game with soft highlights, borders and rounded corners, or **Liquid Glass**, which blurs and bends the game behind the card, rows and tabs through a refractive lens (small controls frost to the panel colour so their labels stay readable). The change is immediate, applies while the panel is open, and is saved automatically so it comes back after a restart. The theme is not in the mod's settings and is not part of per-level profiles; if you used the old Glass setting, pick Frosted Glass or Liquid Glass once.
 
 The switch at the top turns the assist on and off (F7 does too on PC). The first time you open the panel a short tour walks through the controls. Replay it any time with the **?** button or the **Replay tutorial** setting. **Recommended** on the Speed page puts every speed and mode back to the recommended setup. **Panel size** is in the mod's settings.
 
@@ -32,8 +30,6 @@ The switch at the top turns the assist on and off (F7 does too on PC). The first
 
 ## Platforms
 Geometry Dash 2.2091 (Geode v6) and 2.2081 (Geode v5), each for Windows, macOS (Apple Silicon and Intel), iOS (JIT and JIT-less), Android 64-bit (ARM64) and Android 32-bit (ARMv7).
-
-The panel uses Poppins Regular and SemiBold bitmap fonts under the SIL Open Font License 1.1 (see `resources/OFL.txt`). Glass shading adapts OverShifted/LiquidGlass (MIT); see `THIRD_PARTY_NOTICES.md`.
 
 If you used an older version, delete `alternate.altflow.geode` from your mods folder: this one is `lumin.altflow.geode`, and two copies would click at once.
 
