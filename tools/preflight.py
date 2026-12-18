@@ -76,10 +76,23 @@ def main(argv):
         elif not (root / rel).is_file():
             errors.append(f"mod.json lists {rel} but the file is missing")
 
+    required_resources = (
+        "resources/afterflow-body.fnt",
+        "resources/afterflow-body.png",
+        "resources/afterflow-display.fnt",
+        "resources/afterflow-display.png",
+        "resources/OFL.txt",
+    )
+    for rel in required_resources:
+        if rel not in resource_files:
+            errors.append(f"mod.json resources.files must include the panel font resource {rel}")
+
     settings = mod.get("settings", {})
     if not isinstance(settings, dict):
         errors.append("mod.json settings must be an object")
         settings = {}
+    if "theme" in settings:
+        errors.append("mod.json settings must not contain a theme setting; the theme is picked inside the panel")
     for key, setting in settings.items():
         if not isinstance(setting, dict):
             errors.append(f"mod.json setting {key!r} must be an object")

@@ -75,7 +75,7 @@ void testSaved() {
     check(aa::themeFromSaved("frosted") == aa::Theme::Frosted, "a saved frosted is Frosted");
     check(aa::themeFromSaved("liquid") == aa::Theme::Liquid, "a saved liquid is Liquid");
     check(aa::themeFromSaved("glass") == aa::Theme::Liquid, "a saved old glass is Liquid");
-    check(aa::themeFromSaved("") == aa::Theme::Classic, "a missing saved theme is Classic");
+    check(aa::themeFromSaved("") == aa::Theme::Liquid, "a fresh install with no saved theme is Liquid");
     check(aa::themeFromSaved("banana") == aa::Theme::Classic, "a garbage saved theme is Classic");
 }
 
@@ -90,7 +90,7 @@ void testMigrate() {
     check(same(aa::migrateTheme("glass", false), "liquid"), "the old glass name becomes liquid");
     check(same(aa::migrateTheme("glass", true), "liquid"), "the old glass name and switch both become liquid");
     check(same(aa::migrateTheme("", true), "liquid"), "the old ui-glass switch becomes liquid");
-    check(same(aa::migrateTheme("", false), "classic"), "no saved theme and no old switch is classic");
+    check(same(aa::migrateTheme("", false), "liquid"), "a fresh install defaults to liquid");
     check(same(aa::migrateTheme("banana", false), "classic"), "an unknown saved theme becomes classic");
     check(same(aa::migrateTheme("banana", true), "classic"), "an unknown saved theme is not treated as the old switch");
     check(same(aa::migrateTheme(" glass", true), "classic"), "a malformed glass name is not treated as the old switch");

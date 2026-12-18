@@ -5,12 +5,14 @@
 // Both looks share the pipeline (adapted from Afterflow's glass pipeline and
 // OverShifted/LiquidGlass):
 //   1. one capture of the scene behind the panel (the panel is hidden meanwhile),
-//   2. two rounds of horizontal + vertical 13-tap separable Gaussian blur,
+//   2. a four-pass Dual Kawase blur (two 5-tap downsamples, two 9-tap upsamples) ending at
+//      half the captured size, with a 1/255 dither on the last pass,
 //   3. every surface draws through the glass shader, sampling that blurred backdrop.
 //
-// Liquid Glass refracts the backdrop through a superellipse lens at its rim, with the edge
-// glow and the crisp inner rim. Frosted Glass samples the blurred backdrop without
-// refraction and adds a soft milky wash, a top sheen, fine grain and a coloured rim.
+// Liquid Glass refracts the backdrop gently through a superellipse lens at its rim, with RGB
+// dispersion near lit rounded edges, the pointer edge glow and a crisp directional top-left
+// cut-glass rim. Frosted Glass samples the blurred backdrop without refraction or dispersion
+// and adds a soft milky wash, a top sheen, fine grain and the same directional rim.
 // GlassStyle picks the look at draw time; switching it reuses the same capture and programs.
 //
 // A LiquidGlassPanel is the glass layer of one CCDrawNode. It is inserted in the same parent
@@ -73,7 +75,8 @@ void invalidate();
 void pointer(cocos2d::CCPoint screenPoint, bool down = false);
 void step(float dt);
 
-// The panel surface colour, used when a small control frosts the panel instead of the game.
+// The panel surface colour, used by the flat fallback and by `LiquidGlassPanel::add` when a
+// shape frosts to the panel colour instead of the game.
 void setSurfaceColor(cocos2d::ccColor3B colour);
 
 } // namespace glass

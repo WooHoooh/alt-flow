@@ -54,6 +54,12 @@ jobs:
           g++ -std=c++20 -Wall -Wextra -Werror tests/theme_test.cpp -o theme_test
           ./theme_test
 
+      - name: Check the spatial UI helpers
+        shell: bash
+        run: |
+          g++ -std=c++20 -Wall -Wextra -Werror tests/ui_test.cpp -o ui_test
+          ./ui_test
+
   # ------------------------------------------------------------------ 2.2091
   # The current target: Geode 6.x / GD 2.2091. Every platform is built from the same checkout and
   # the platform packages are merged into one package by the `package` job below.

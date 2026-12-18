@@ -8,9 +8,9 @@
     },
     "id": "lumin.altflow",
     "name": "Alt Flow",
-    "version": "v2.7.0",
+    "version": "v2.8.0",
     "developer": "Lumin",
-    "description": "Spam fast enough and it takes over, clicking at a steady rate you choose. Comes with a clean control panel.",
+    "description": "Spam fast enough and it takes over, clicking at a steady rate you choose. Comes with a clean spatial glass control panel.",
     "tags": [
         "cheat",
         "gameplay"
@@ -242,7 +242,12 @@
     "resources": {
         "files": [
             "logo.png",
-            "THIRD_PARTY_NOTICES.md"
+            "THIRD_PARTY_NOTICES.md",
+            "resources/afterflow-body.fnt",
+            "resources/afterflow-body.png",
+            "resources/afterflow-display.fnt",
+            "resources/afterflow-display.png",
+            "resources/OFL.txt"
         ]
     }
 }
