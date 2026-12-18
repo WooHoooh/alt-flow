@@ -42,8 +42,8 @@ The GPU glass pipeline was also modelled on Afterflow's `glass::Batch` (see the 
 
 - Source: https://github.com/ful1e5/Bibata_Cursor
 - Used for: the tutorial pointer. `resources/left_ptr.svg` is the unmodified
-  `svg/groups/modern/left_ptr.svg` cursor from the repository. `resources/cursor.png` is that
-  path rendered at 128 x 128 with the Bibata Modern Classic colours (black fill, white outline)
+  `svg/groups/modern/left_ptr.svg` cursor from the repository. `cursor.png` is that path rendered
+  at 128 x 128 with the Bibata Modern Classic colours (black fill, white outline)
   and the placeholder colours `#00FF00` / `#0000FF` replaced.
 - License: GNU General Public License v3.0; the full text is in
   `resources/Bibata_LICENSE.txt`.

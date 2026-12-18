@@ -1,3 +1,6 @@
+# v2.8.5
+- **Tutorial cursor included in the package.** v2.8.4 built the pointer code but left `cursor.png` out of the `.geode` file, so no pointer showed. The cursor image, the Bibata source SVG and its license are now listed in `mod.json` resources and packaged.
+
 # v2.8.4
 - **Tutorial cursor.** The tutorial now shows a pointer from Bibata Cursor (modern `left_ptr`) that points at the control the step talks about. It glides to each new highlight, bobs gently, and stays hidden on the first and last cards.
 - **Normal updates are back.** The mandatory downgrade notice from v2.8.3 is removed. The updater again checks GitHub for a newer release when **Check for updates** is on.

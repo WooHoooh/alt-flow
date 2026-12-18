@@ -8,7 +8,7 @@
     },
     "id": "lumin.altflow",
     "name": "Alt Flow",
-    "version": "v2.8.4",
+    "version": "v2.8.5",
     "developer": "Lumin",
     "description": "Spam fast enough and it takes over, clicking at a steady rate you choose. Comes with a clean control panel.",
     "tags": [
@@ -242,7 +242,10 @@
     "resources": {
         "files": [
             "logo.png",
-            "THIRD_PARTY_NOTICES.md"
+            "cursor.png",
+            "THIRD_PARTY_NOTICES.md",
+            "resources/left_ptr.svg",
+            "resources/Bibata_LICENSE.txt"
         ]
     }
 }
