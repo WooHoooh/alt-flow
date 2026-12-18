@@ -71,6 +71,26 @@ void testAssetChoice() {
     check(aa::update::assetName("") == "lumin.altflow.geode", "an unknown version gets the current package");
 }
 
+void testDowngrade() {
+    check(aa::update::downgradeUrl("2.2091") ==
+              "https://github.com/WooHoooh/alt-flow/releases/download/v2.7.0/lumin.altflow.geode",
+          "a 2.2091 game downgrades to the v2.7.0 package");
+    check(aa::update::downgradeUrl("2.2081") ==
+              "https://github.com/WooHoooh/alt-flow/releases/download/v2.7.0/lumin.altflow-2.2081.geode",
+          "a 2.2081 game downgrades to the v2.7.0 package");
+    check(aa::update::downgradeUrl("") ==
+              "https://github.com/WooHoooh/alt-flow/releases/download/v2.7.0/lumin.altflow.geode",
+          "an unknown game version downgrades to the current package");
+    check(std::string(aa::update::kDowngradeMessage).find("please downgrade") != std::string::npos,
+          "the downgrade notice asks the player to downgrade");
+    check(std::string(aa::update::kDowngradeMessage).find("Dismiss") == std::string::npos,
+          "the downgrade notice does not mention a Dismiss button");
+    check(aa::update::downgradeRestartText(1) == "Downgrade complete! Restarting in 1 second...",
+          "one second is singular on the downgrade screen");
+    check(aa::update::downgradeRestartText(3) == "Downgrade complete! Restarting in 3 seconds...",
+          "three seconds is plural on the downgrade screen");
+}
+
 void testWords() {
     check(aa::update::progressText(1.0 * 1048576, 2.0 * 1048576, 1048576) ==
               "Downloading: 50% (1.0 MB / 2.0 MB) @ 1.0 MB/s",
@@ -202,6 +222,7 @@ int main() {
     testVersions();
     testReleaseAnswer();
     testAssetChoice();
+    testDowngrade();
     testWords();
     testPackageValidation();
     if (g_failed) {

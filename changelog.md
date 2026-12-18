@@ -1,3 +1,7 @@
+# v2.8.3
+- **Mandatory downgrade notice.** When Geometry Dash opens, Alt Flow now shows a notice: "A recent update I did didn't go well, and please downgrade, so you could have a working Altflow." It has one button, **Downgrade**, and no Dismiss button.
+- **Downgrade installs the working old release.** Downgrade downloads the matching v2.7.0 package for Geometry Dash 2.2091 or 2.2081, shows the download progress with Downgrade wording, replaces the mod file safely, turns off automatic update checks so the game does not offer this helper again, and restarts Geometry Dash.
+
 # v2.8.2
 - **Back to the old panel.** The Spatial Glass panel from v2.8.0 and v2.8.1 is removed. The panel is back to the v2.7.0 look and layout, with **Classic**, **Frosted Glass** and **Liquid Glass** picked from the Theme row under the tabs.
 - **Everything else stays.** All tabs, settings, level profiles, the tutorial, panel dragging, both Geometry Dash targets and all five platforms are the same as v2.7.0.

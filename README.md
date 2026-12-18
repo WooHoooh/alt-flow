@@ -48,7 +48,7 @@ The glass lens maths follows [OverShifted/LiquidGlass](https://github.com/OverSh
 Each level remembers its own gameplay settings. Open the panel in a level and use **Save** or **Reset level** on the Live page; edits also save by themselves when you close the panel, restart the level, finish it or leave it. **Reset level** deletes that level's profile and puts the default back, after a second tap. Levels without a profile use your default settings, which are what you have set outside a level. Levels are identified by their level ID and classic/platformer flag, not their name; levels saved on the device have their own ID space, and a level with no ID uses a hash of its level data. Profiles are kept in the mod's saved data.
 
 ## Releases and the updater
-The in-game updater reads your latest GitHub release. For it to offer an update, publish a release whose tag is newer than the installed version (for example `v2.0.1`) and attach the files `lumin.altflow.geode` and `lumin.altflow-2.2081.geode` to it. `src/updater.cpp` stands alone: delete that file and the mod builds without the updater.
+This build shows a mandatory downgrade notice when Geometry Dash opens. Its only button, **Downgrade**, downloads the matching v2.7.0 package from the `v2.7.0` GitHub release, shows progress, replaces the mod file, turns off automatic update checks and restarts the game. `src/updater.cpp` stands alone: delete that file and the mod builds without it.
 
 ## Checks you can run on a computer
 ```

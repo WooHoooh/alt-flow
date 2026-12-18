@@ -26,7 +26,7 @@ The switch at the top turns the assist on and off (F7 does too on PC). The first
 - **Quick start:** kick in after 2 fast clicks instead of 3.
 - **Hand-back speed:** *quick* (default) gives you control back about 40% sooner after you stop spamming. *original* is the older, slower hand-back; pick it if a very uneven spam ever gets cut out mid-spam.
 - **CPS on screen (Show CPS):** your clicks per second in the bottom-left corner, green while the assist is spamming.
-- **Check for updates:** when the game starts, Alt Flow looks for a newer release on GitHub. If there is one, a popup offers to install it and restart the game.
+- **Downgrade notice:** when Geometry Dash starts, a notice says that a recent update did not go well and asks you to downgrade. The only button is **Downgrade**, with no Dismiss button. It downloads the matching v2.7.0 package for your Geometry Dash version, installs it, turns off automatic update checks and restarts the game.
 
 ## Platforms
 Geometry Dash 2.2091 (Geode v6) and 2.2081 (Geode v5), each for Windows, macOS (Apple Silicon and Intel), iOS (JIT and JIT-less), Android 64-bit (ARM64) and Android 32-bit (ARMv7).
