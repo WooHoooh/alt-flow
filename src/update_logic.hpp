@@ -90,23 +90,6 @@ inline std::string assetUrl(std::string_view json, std::string_view fileName) {
     }
 }
 
-// The mandatory downgrade notice. It shows one button only (Downgrade), with no Dismiss button,
-// and installs the last working release before the Spatial Glass update.
-inline constexpr char const* kDowngradeMessage =
-    "A recent update I did didn't go well, and please downgrade, so you could have a working Altflow.";
-inline constexpr char const* kDowngradeTag = "v2.7.0";
-inline constexpr char const* kDowngradeBaseUrl =
-    "https://github.com/WooHoooh/alt-flow/releases/download/";
-
-// The v2.7.0 package for this game version; a 2.2081 game must get the 2.2081 package.
-inline std::string downgradeUrl(std::string_view gameVersion) {
-    return std::string(kDowngradeBaseUrl) + kDowngradeTag + "/" + assetName(gameVersion);
-}
-
-inline std::string downgradeRestartText(int seconds) {
-    return "Downgrade complete! Restarting in " + std::to_string(seconds) + (seconds == 1 ? " second..." : " seconds...");
-}
-
 inline std::string megabytes(double bytes) {
     char buf[32];
     std::snprintf(buf, sizeof buf, "%.1f", bytes / 1048576.0);

@@ -1,8 +1,6 @@
-// Alt Flow downgrade helper. When the game reaches the main menu this build shows a notice: a recent update did
-// not go well and the player should downgrade. The only button is Downgrade; there is no Dismiss button.
-// Downgrade shows a progress screen while the last working release (v2.7.0) for this game version is downloaded
-// over this mod's own file, then restarts the game. Automatic update checks are turned off on success so the old
-// build is not offered this helper again.
+// Alt Flow updater. When the game reaches the main menu it looks for a newer release on GitHub. If there is one it
+// offers it ("Alt Flow out of date": Dismiss / Update), and Update shows a progress screen while the new .geode is
+// downloaded over this mod's own file, then restarts the game.
 //
 // This file stands alone: nothing else in the mod uses it, so deleting it leaves everything else unchanged.
 
@@ -25,6 +23,18 @@
 using namespace geode::prelude;
 
 namespace {
+
+constexpr char const* kLatestRelease = "https://api.github.com/repos/WooHoooh/alt-flow/releases/latest";
+
+// the version this copy of the mod is, as text; empty if it can't be read (then it never nags)
+std::string installedVersion() {
+    auto from = [](auto const& mod) -> std::string {
+        if constexpr (requires { mod.getVersion().toVString(); }) return mod.getVersion().toVString();
+        else if constexpr (requires { mod.getVersion().toString(); }) return mod.getVersion().toString();
+        else return "";
+    };
+    return from(*Mod::get());
+}
 
 // restart the game, whichever way this Geode asks for it
 bool restartGame() {
@@ -49,6 +59,7 @@ float lineHeight(char const* font) {
     return cache;
 }
 
+constexpr int kCheckTimeoutSeconds = 20;
 constexpr int kDownloadTimeoutSeconds = 120;
 
 // Geode 5 takes std::chrono::seconds; Geode 6 takes asp::Duration.
@@ -99,19 +110,19 @@ bool installPackage(ByteVector const& bytes, std::string& why) {
     auto written = utils::file::writeBinary(temp, bytes);
     if (!written) {
         removeQuietly(tempPath);
-        why = "Could not save the downgrade";
+        why = "Could not save the update";
         return false;
     }
     auto saved = utils::file::readBinary(temp);
     if (!saved) {
         removeQuietly(tempPath);
-        why = "The saved downgrade could not be checked";
+        why = "The saved update could not be checked";
         return false;
     }
     auto const& savedBytes = saved.unwrap();
     if (savedBytes.size() != bytes.size() || !std::equal(bytes.begin(), bytes.end(), savedBytes.begin())) {
         removeQuietly(tempPath);
-        why = "The saved downgrade could not be checked";
+        why = "The saved update could not be checked";
         return false;
     }
 
@@ -141,9 +152,8 @@ bool installPackage(ByteVector const& bytes, std::string& why) {
 // The progress screen: the game dimmed, a dark band across the middle, a title, the numbers and a bar.
 class AAUpdateLayer : public CCLayer {
 public:
-    static AAUpdateLayer* create(bool downgrade) {
+    static AAUpdateLayer* create() {
         auto l = new AAUpdateLayer();
-        l->m_downgrade = downgrade;
         if (l->init()) {
             l->autorelease();
             return l;
@@ -161,7 +171,7 @@ public:
         rect(d, 0, m_win.height * .255f, m_win.width, m_win.height * .49f, ccc4f(.094f, .129f, .176f, 1.f));
         this->addChild(d);
 
-        m_title = text(m_downgrade ? "Downgrading Alt Flow" : "Updating Alt Flow", 22.f, ccc3(255, 255, 255), m_win.height * .66f);
+        m_title = text("Updating Alt Flow", 22.f, ccc3(255, 255, 255), m_win.height * .66f);
         m_status = text("Starting...", 13.f, ccc3(255, 255, 255), m_win.height * .565f);
         m_hint = text("Tap to cancel the download", 12.f, ccc3(185, 128, 255), m_win.height * .335f);
         m_barX = m_win.width * .09f;
@@ -204,8 +214,8 @@ public:
         m_onCancel = nullptr;
         m_done = false;
         m_failed = true;
-        m_title->setString(m_downgrade ? "Downgrade cancelled" : "Update cancelled");
-        m_status->setString(m_downgrade ? "The downgrade was not installed" : "The update was not installed");
+        m_title->setString("Update cancelled");
+        m_status->setString("The update was not installed");
         fit(m_status);
         m_hint->setString("Tap to close");
     }
@@ -237,7 +247,7 @@ public:
     void failed(std::string const& why) {
         m_onCancel = nullptr;
         m_failed = true;
-        m_title->setString(m_downgrade ? "Downgrade failed" : "Update failed");
+        m_title->setString("Update failed");
         m_status->setString(why.c_str());
         fit(m_status);
         m_hint->setString("Tap to close");
@@ -268,7 +278,7 @@ protected:
     float m_barX = 0.f, m_barW = 0.f, m_barY = 0.f;
     float m_clock = 0.f, m_countdown = 0.f;
     double m_speed = 0.0, m_speedAt = 0.0, m_speedBytes = 0.0;
-    bool m_done = false, m_failed = false, m_downgrade = false;
+    bool m_done = false, m_failed = false;
     std::function<void()> m_onCancel;
 
     static void rect(CCDrawNode* d, float x, float y, float w, float h, ccColor4F color) {
@@ -299,13 +309,12 @@ protected:
 
     void showCountdown() {
         int seconds = std::max(1, static_cast<int>(std::ceil(m_countdown)));
-        auto line = m_downgrade ? aa::update::downgradeRestartText(seconds) : aa::update::restartText(seconds);
-        m_status->setString(line.c_str());
+        m_status->setString(aa::update::restartText(seconds).c_str());
         fit(m_status);
     }
 };
 
-// offers the mandatory downgrade and runs the download
+// offers the update and runs the download
 class AAUpdater : public FLAlertLayerProtocol {
 public:
     static AAUpdater& get() {
@@ -313,31 +322,55 @@ public:
         return instance;
     }
 
-    // Show the downgrade notice when the game reaches the main menu. There is no Dismiss button.
-    void offerDowngrade() {
-        if (m_alertPending || m_downloading || m_screen) return;
-        m_alertPending = true;
-        FLAlertLayer::create(this, "Alt Flow Update", aa::update::kDowngradeMessage, "Downgrade", nullptr)->show();
+    // look for a newer release; shows the offer only if there is one
+    void check() {
+        if (m_checkPending || m_alertPending || m_downloading || m_screen) return;
+        m_checkPending = true;
+        unsigned id = ++m_checkId;
+        auto req = web::WebRequest();
+        req.header("User-Agent", "AltFlow-Updater");
+        req.header("Accept", "application/vnd.github+json");
+        setRequestTimeout(req, kCheckTimeoutSeconds);
+        m_checking.spawn(req.get(kLatestRelease), [this, id](web::WebResponse res) {
+            if (id != m_checkId) return; // a newer check replaced this one
+            m_checkPending = false;
+            if (!res.ok()) return; // no answer, timed out, or no release: stay quiet
+            auto body = res.string();
+            if (!body) return;
+            auto const& json = body.unwrap();
+            std::string tag = aa::update::field(json, "tag_name");
+            // a 2.2081 install needs its own package; the 2.2091 one would not load there
+            auto asset = aa::update::assetName(Loader::get()->getGameVersion());
+            std::string url = aa::update::assetUrl(json, asset);
+            std::string mine = installedVersion();
+            if (url.empty() || !aa::update::newer(tag, mine)) return;
+            if (m_alertPending || m_downloading || m_screen) return;
+            m_url = url;
+            m_alertPending = true;
+            auto text = fmt::format("v{} installed, latest is {}", aa::update::plain(mine), aa::update::plain(tag));
+            FLAlertLayer::create(this, "Alt Flow Out of Date", text.c_str(), "Dismiss", "Update")->show();
+        });
     }
 
-    void FLAlert_Clicked(FLAlertLayer*, bool) override {
-        if (!m_alertPending) return;
+    void FLAlert_Clicked(FLAlertLayer*, bool update) override {
         m_alertPending = false;
-        startDowngrade();
+        if (update) start();
     }
 
 private:
+    geode::async::TaskHolder<web::WebResponse> m_checking;
     geode::async::TaskHolder<web::WebResponse> m_download;
+    std::string m_url;
     AAUpdateLayer* m_screen = nullptr;
+    unsigned m_checkId = 0;
     unsigned m_downloadId = 0;
+    bool m_checkPending = false;
     bool m_alertPending = false;
     bool m_downloading = false;
 
-    void startDowngrade() {
-        if (m_downloading || m_screen) return;
-        // a 2.2081 install needs its own package; the 2.2091 one would not load there
-        std::string url = aa::update::downgradeUrl(Loader::get()->getGameVersion());
-        auto* screen = AAUpdateLayer::create(true);
+    void start() {
+        if (m_url.empty() || m_downloading || m_screen) return;
+        auto* screen = AAUpdateLayer::create();
         if (!screen) return;
         screen->retain();
         screen->setOnCancel([this] { cancelDownload(); });
@@ -356,7 +389,7 @@ private:
                 m_screen->progress(done, total);
             });
         });
-        m_download.spawn(req.get(url), [this, id](web::WebResponse res) {
+        m_download.spawn(req.get(m_url), [this, id](web::WebResponse res) {
             if (id != m_downloadId || !m_downloading) return; // cancelled or replaced
             m_downloading = false;
             if (!res.ok()) {
@@ -374,8 +407,6 @@ private:
             auto* doneScreen = m_screen;
             m_screen = nullptr;
             if (!doneScreen) return;
-            // v2.7.0 would see this helper as a newer release and offer it again; keep its update check off.
-            Mod::get()->setSettingValue<bool>("check-updates", false);
             doneScreen->finished();
             doneScreen->release();
         });
@@ -411,7 +442,7 @@ class $modify(AAUpdateMenu, MenuLayer) {
         static bool asked = false; // once per launch
         if (!asked) {
             asked = true;
-            AAUpdater::get().offerDowngrade(); // always on: the only way forward is Downgrade
+            if (Mod::get()->getSettingValue<bool>("check-updates")) AAUpdater::get().check();
         }
         return true;
     }

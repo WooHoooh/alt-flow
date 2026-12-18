@@ -1,3 +1,8 @@
+# v2.8.4
+- **Tutorial cursor.** The tutorial now shows a pointer from Bibata Cursor (modern `left_ptr`) that points at the control the step talks about. It glides to each new highlight, bobs gently, and stays hidden on the first and last cards.
+- **Normal updates are back.** The mandatory downgrade notice from v2.8.3 is removed. The updater again checks GitHub for a newer release when **Check for updates** is on.
+- **Bibata credit.** The cursor is rendered from Bibata Cursor (GPL-3.0); see `THIRD_PARTY_NOTICES.md`. The source SVG and its license are packaged with the mod.
+
 # v2.8.3
 - **Mandatory downgrade notice.** When Geometry Dash opens, Alt Flow now shows a notice: "A recent update I did didn't go well, and please downgrade, so you could have a working Altflow." It has one button, **Downgrade**, and no Dismiss button.
 - **Downgrade installs the working old release.** Downgrade downloads the matching v2.7.0 package for Geometry Dash 2.2091 or 2.2081, shows the download progress with Downgrade wording, replaces the mod file safely, turns off automatic update checks so the game does not offer this helper again, and restarts Geometry Dash.

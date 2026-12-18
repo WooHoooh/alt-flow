@@ -12,7 +12,7 @@ Open it with the **Alt Flow logo** in the pause menu (any device, including phon
 
 The **Theme** row inside the panel (under the tabs) picks **Classic**, the original flat card, **Frosted Glass**, translucent surfaces over a GPU blur of the paused game with soft highlights, borders and rounded corners, or **Liquid Glass**, which blurs and bends the game behind the card, rows and tabs through a refractive lens (small controls frost to the panel colour so their labels stay readable). The change is immediate, applies while the panel is open, and is saved automatically so it comes back after a restart. The theme is not in the mod's settings and is not part of per-level profiles; if you used the old Glass setting, pick Frosted Glass or Liquid Glass once.
 
-The switch at the top turns the assist on and off (F7 does too on PC). The first time you open the panel a short tour walks through the controls. Replay it any time with the **?** button or the **Replay tutorial** setting. **Recommended** on the Speed page puts every speed and mode back to the recommended setup. **Panel size** is in the mod's settings.
+The switch at the top turns the assist on and off (F7 does too on PC). The first time you open the panel a short tour walks through the controls, and a pointer shows the control each step talks about. Replay it any time with the **?** button or the **Replay tutorial** setting. **Recommended** on the Speed page puts every speed and mode back to the recommended setup. **Panel size** is in the mod's settings.
 
 ## Wave: automatic or controllable
 - **Controllable wave (off by default = normal):** turn it on and *you* steer the wave directly while the assist keeps your CPS steady. The wave follows the hold share of your own clicks over the last click: about even taps fly **level**, hold each click longer to **climb**, shorter to **fall**, and the slope grows in proportion all the way to a full climb (keep holding) or a full fall (let go). It responds while your finger is still down, and hands back when your finger rests in one state. **Wave angle** is not used here; it belongs to the automatic Up and Down paths.
@@ -26,7 +26,7 @@ The switch at the top turns the assist on and off (F7 does too on PC). The first
 - **Quick start:** kick in after 2 fast clicks instead of 3.
 - **Hand-back speed:** *quick* (default) gives you control back about 40% sooner after you stop spamming. *original* is the older, slower hand-back; pick it if a very uneven spam ever gets cut out mid-spam.
 - **CPS on screen (Show CPS):** your clicks per second in the bottom-left corner, green while the assist is spamming.
-- **Downgrade notice:** when Geometry Dash starts, a notice says that a recent update did not go well and asks you to downgrade. The only button is **Downgrade**, with no Dismiss button. It downloads the matching v2.7.0 package for your Geometry Dash version, installs it, turns off automatic update checks and restarts the game.
+- **Check for updates:** when the game starts, Alt Flow looks for a newer release on GitHub. If there is one, a popup offers to install it and restart the game.
 
 ## Platforms
 Geometry Dash 2.2091 (Geode v6) and 2.2081 (Geode v5), each for Windows, macOS (Apple Silicon and Intel), iOS (JIT and JIT-less), Android 64-bit (ARM64) and Android 32-bit (ARMv7).

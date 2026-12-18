@@ -378,6 +378,7 @@ protected:
     CCRect m_spot{W / 2, H / 2, 0, 0};
     CCRect m_spotGoal{W / 2, H / 2, 0, 0};
     CCDrawNode* m_tutShade = nullptr;
+    CCSprite* m_tutCursor = nullptr; // the Bibata pointer that points at the highlighted control
 
     bool init() override {
         if (!Popup::init(W, H)) return false;
@@ -748,6 +749,7 @@ protected:
         m_root->removeAllChildren();
         m_noDrag.clear();
         m_tutShade = nullptr;
+        m_tutCursor = nullptr;
         m_cpsLabel = nullptr;
         auto win = CCDirector::get()->getWinSize();
         bool firstLayout = m_builtFor.width <= .5f;
@@ -1184,6 +1186,17 @@ protected:
         m_tutShade = drawNode();
         layer->addChild(m_tutShade);
 
+        // the Bibata cursor points at the lit control; it is hidden on the steps with no target
+        m_tutCursor = nullptr;
+        if (auto cursor = CCSprite::create("cursor.png"_spr)) {
+            if (auto texture = cursor->getTexture()) texture->setAntiAliasTexParameters();
+            cursor->setAnchorPoint({.178f, .791f}); // the arrow tip
+            cursor->setScale(30.f / cursor->getContentSize().width);
+            cursor->setVisible(false);
+            layer->addChild(cursor, 4);
+            m_tutCursor = cursor;
+        }
+
         CCSize cs{206, 92};
         auto origin = cardOrigin(grow(step.target, step.target.size.width > 0 ? 4 : 0), cs);
         auto card = CCNode::create();
@@ -1253,6 +1266,28 @@ protected:
             float pulse = .5f + .5f * std::sin(m_tutTime * 4.f);
             roundRect(m_tutShade, grow(s, 4), 10, {0, 0, 0, 0}, 1.f, c4(cAccent(), .12f + .18f * pulse));
             roundRect(m_tutShade, grow(s, 1.5f), 8, {0, 0, 0, 0}, 1.5f, c4(cAccent()));
+        }
+        if (m_tutCursor) {
+            bool point = s.size.width >= 2.f && s.size.height >= 2.f;
+            m_tutCursor->setVisible(point);
+            if (point) {
+                // the arrow points at the target from a free corner, so its body does not cover it
+                constexpr float bodyW = 21.f, bodyH = 28.f, gap = 6.f, edge = 3.f;
+                CCPoint tip{s.getMaxX() + gap, s.getMinY() - gap};
+                if (tip.x + bodyW > W - edge) tip.x = s.getMinX() - bodyW - gap;
+                if (tip.x < edge || tip.y - bodyH < edge) {
+                    tip = {s.getMaxX() + gap, s.getMaxY() + gap};
+                    if (tip.x + bodyW > W - edge) tip.x = s.getMinX() - bodyW - gap;
+                }
+                if (tip.x < edge || tip.x + bodyW > W - edge || tip.y > H - edge) {
+                    tip.x = std::clamp(s.getMidX() - bodyW / 2, edge, W - edge - bodyW);
+                    tip.y = s.getMinY() - gap;
+                }
+                tip.x = std::clamp(tip.x, edge, W - edge - bodyW);
+                tip.y = std::clamp(tip.y, edge + bodyH, H - edge);
+                float bob = std::sin(m_tutTime * 5.f);
+                m_tutCursor->setPosition({tip.x + bob * 1.2f, tip.y + bob * 1.6f});
+            }
         }
     }
 
