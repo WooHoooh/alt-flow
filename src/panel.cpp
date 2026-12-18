@@ -1278,7 +1278,7 @@ protected:
                 CCPoint tip{s.getMaxX() + gap, s.getMinY() - gap};
                 if (tip.x + bodyW > W - edge) tip.x = s.getMinX() - bodyW - gap;
                 if (tip.x < edge || tip.y - bodyH < edge) {
-                    tip = {s.getMaxX() + gap, s.getMaxY() + gap};
+                    tip = CCPoint{s.getMaxX() + gap, s.getMaxY() + gap};
                     if (tip.x + bodyW > W - edge) tip.x = s.getMinX() - bodyW - gap;
                 }
                 if (tip.x < edge || tip.x + bodyW > W - edge || tip.y > H - edge) {
