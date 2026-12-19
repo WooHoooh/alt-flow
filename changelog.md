@@ -1,3 +1,8 @@
+# v2.8.8
+- **Fixed: the tutorial pointer pointed the wrong way on some steps.** The arrow now flips to match its corner, so its tip always points at the highlighted control.
+- **Fixed: the tutorial pointer hid behind the card text.** The pointer now draws above the tutorial card and picks the corner with the least overlap with the card.
+- **The update offer says "Alt Flow is Outdated".** It now shows for any older version, including short old version numbers like v2.7 or v1.
+
 # v2.8.7
 - **Update check details in the Geode log.** The updater now logs the installed version, the latest GitHub tag, the chosen package and any failure. This makes a silent check easy to diagnose.
 

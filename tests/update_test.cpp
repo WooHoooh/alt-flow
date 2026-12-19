@@ -48,6 +48,9 @@ void testVersions() {
     check(aa::update::newer("v2.1.0-beta.1", "v2.0.9"), "a beta tag still compares its numbers");
     check(!aa::update::newer("not a version", "v2.0.1"), "nonsense never nags");
     check(!aa::update::newer("v2.0.2", ""), "an unreadable installed version never nags");
+    check(aa::update::newer("v2.8.8", "v2.7.0"), "an old release is outdated");
+    check(aa::update::newer("v2.8.8", "v2.7"), "a two-part old version is outdated");
+    check(aa::update::newer("v2.8.8", "v1"), "a one-part old version is outdated");
     check(aa::update::plain("v2.0.2") == "2.0.2", "the v is dropped for showing");
 }
 

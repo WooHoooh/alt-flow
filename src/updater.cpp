@@ -363,8 +363,8 @@ public:
             m_url = url;
             m_alertPending = true;
             log::info("Alt Flow update available: '{}' -> '{}'", mine, tag);
-            auto text = fmt::format("v{} installed, latest is {}", aa::update::plain(mine), aa::update::plain(tag));
-            FLAlertLayer::create(this, "Alt Flow Out of Date", text.c_str(), "Dismiss", "Update")->show();
+            auto text = fmt::format("Alt Flow is outdated. v{} installed, latest is {}", aa::update::plain(mine), aa::update::plain(tag));
+            FLAlertLayer::create(this, "Alt Flow is Outdated", text.c_str(), "Dismiss", "Update")->show();
         });
     }
 

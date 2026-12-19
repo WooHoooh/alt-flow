@@ -11,12 +11,15 @@
 
 namespace aa::update {
 
-// "v2.0.1", "2.0.1" or "2.0.1-beta.1" -> 2, 0, 1. False if it doesn't look like a version.
+// "v2.0.1", "2.0.1", "v2.0", "v1" or "2.0.1-beta.1" -> 2, 0, 1. Missing parts are zero.
+// False if it doesn't look like a version.
 inline bool parseVersion(std::string_view s, int (&out)[3]) {
+    out[0] = out[1] = out[2] = 0;
+    while (!s.empty() && (s[0] == ' ' || s[0] == '\t')) s.remove_prefix(1);
     if (!s.empty() && (s[0] == 'v' || s[0] == 'V')) s.remove_prefix(1);
+    if (s.empty() || s[0] < '0' || s[0] > '9') return false;
     size_t at = 0;
     for (int part = 0; part < 3; ++part) {
-        if (at >= s.size() || s[at] < '0' || s[at] > '9') return false;
         long long n = 0;
         while (at < s.size() && s[at] >= '0' && s[at] <= '9') {
             n = n * 10 + (s[at] - '0');
@@ -24,10 +27,10 @@ inline bool parseVersion(std::string_view s, int (&out)[3]) {
             ++at;
         }
         out[part] = static_cast<int>(n);
-        if (part < 2) {
-            if (at >= s.size() || s[at] != '.') return false;
-            ++at;
-        }
+        if (part == 2 || at >= s.size()) return true; // a shorter version like v1 or v2.0 is fine
+        if (s[at] != '.') return true;                // a suffix after the number, like v2.0-beta
+        ++at;
+        if (at >= s.size()) return true;              // a trailing dot adds nothing
     }
     return true;
 }

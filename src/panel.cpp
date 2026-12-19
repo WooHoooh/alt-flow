@@ -381,6 +381,7 @@ protected:
     CCRect m_spotGoal{W / 2, H / 2, 0, 0};
     CCDrawNode* m_tutShade = nullptr;
     CCSprite* m_tutCursor = nullptr; // the Bibata pointer that points at the highlighted control
+    CCRect m_tutCard{W / 2, H / 2, 0, 0}; // the tutorial card, so the pointer stays clear of it when it can
 
     bool init() override {
         if (!Popup::init(W, H)) return false;
@@ -1192,15 +1193,19 @@ protected:
         m_tutCursor = nullptr;
         if (auto cursor = CCSprite::create("cursor.png"_spr)) {
             if (auto texture = cursor->getTexture()) texture->setAntiAliasTexParameters();
-            cursor->setAnchorPoint({.178f, .791f}); // the arrow tip
-            cursor->setScale(30.f / cursor->getContentSize().width);
+            auto size = cursor->getContentSize();
+            // the arrow tip in cursor.png is at pixel (28, 8) from its top-left corner
+            float w = std::max(1.f, size.width), h = std::max(1.f, size.height);
+            cursor->setAnchorPoint({28.f / w, (h - 8.f) / h});
+            cursor->setScale(30.f / w);
             cursor->setVisible(false);
-            layer->addChild(cursor, 4);
+            layer->addChild(cursor, 6); // above the tutorial card (z 5), so text never hides it
             m_tutCursor = cursor;
         }
 
         CCSize cs{206, 92};
         auto origin = cardOrigin(grow(step.target, step.target.size.width > 0 ? 4 : 0), cs);
+        m_tutCard = {origin.x, origin.y, cs.width, cs.height};
         auto card = CCNode::create();
         card->setContentSize(cs);
         card->setAnchorPoint({.5f, .5f});
@@ -1269,28 +1274,78 @@ protected:
             roundRect(m_tutShade, grow(s, 4), 10, {0, 0, 0, 0}, 1.f, c4(cAccent(), .12f + .18f * pulse));
             roundRect(m_tutShade, grow(s, 1.5f), 8, {0, 0, 0, 0}, 1.5f, c4(cAccent()));
         }
-        if (m_tutCursor) {
-            bool point = s.size.width >= 2.f && s.size.height >= 2.f;
-            m_tutCursor->setVisible(point);
-            if (point) {
-                // the arrow points at the target from a free corner, so its body does not cover it
-                constexpr float bodyW = 21.f, bodyH = 28.f, gap = 6.f, edge = 3.f;
-                CCPoint tip{s.getMaxX() + gap, s.getMinY() - gap};
-                if (tip.x + bodyW > W - edge) tip.x = s.getMinX() - bodyW - gap;
-                if (tip.x < edge || tip.y - bodyH < edge) {
-                    tip = CCPoint{s.getMaxX() + gap, s.getMaxY() + gap};
-                    if (tip.x + bodyW > W - edge) tip.x = s.getMinX() - bodyW - gap;
-                }
-                if (tip.x < edge || tip.x + bodyW > W - edge || tip.y > H - edge) {
-                    tip.x = std::clamp(s.getMidX() - bodyW / 2, edge, W - edge - bodyW);
-                    tip.y = s.getMinY() - gap;
-                }
-                tip.x = std::clamp(tip.x, edge, W - edge - bodyW);
-                tip.y = std::clamp(tip.y, edge + bodyH, H - edge);
-                float bob = std::sin(m_tutTime * 5.f);
-                m_tutCursor->setPosition({tip.x + bob * 1.2f, tip.y + bob * 1.6f});
+        placeTutorialCursor(s);
+    }
+
+    // Put the Bibata arrow at a corner of the lit control. The sprite is mirrored to match
+    // the corner, so its tip always points at the control. The arrow sits above the tutorial
+    // card and picks the corner with the least overlap with the card.
+    void placeTutorialCursor(CCRect const& s) {
+        if (!m_tutCursor) return;
+        bool hasTarget = m_spotGoal.size.width >= 2.f && m_spotGoal.size.height >= 2.f;
+        bool point = hasTarget && s.size.width >= 2.f && s.size.height >= 2.f;
+        m_tutCursor->setVisible(point);
+        if (!point) return;
+
+        constexpr float gap = 5.f, edge = 2.f;
+        // arrow body around its tip, in panel units for a 30-unit-wide pointer
+        constexpr float right = 20.f, left = 3.f, down = 27.f, up = 1.f;
+        static constexpr bool kFlipX[4] = {false, true, false, true};
+        static constexpr bool kFlipY[4] = {false, false, true, true};
+
+        auto bodyOf = [&](CCPoint tip, bool fx, bool fy) {
+            float x0 = fx ? tip.x - right : tip.x - left;
+            float x1 = fx ? tip.x + left : tip.x + right;
+            float y0 = fy ? tip.y - up : tip.y - down;
+            float y1 = fy ? tip.y + down : tip.y + up;
+            return CCRect{x0, y0, x1 - x0, y1 - y0};
+        };
+        auto fitX = [&](CCPoint& tip, bool fx, bool fy) {
+            auto b = bodyOf(tip, fx, fy);
+            if (b.getMinX() < edge) tip.x += edge - b.getMinX();
+            else if (b.getMaxX() > W - edge) tip.x -= b.getMaxX() - (W - edge);
+        };
+        auto overlap = [](CCRect a, CCRect b) {
+            float w = std::min(a.getMaxX(), b.getMaxX()) - std::max(a.getMinX(), b.getMinX());
+            float h = std::min(a.getMaxY(), b.getMaxY()) - std::max(a.getMinY(), b.getMinY());
+            return (w > 0.f && h > 0.f) ? w * h : 0.f;
+        };
+        auto cornerTip = [&](CCRect const& r, int corner) {
+            if (corner == 0) return CCPoint{r.getMaxX() + gap, r.getMinY() - gap}; // below right
+            if (corner == 1) return CCPoint{r.getMinX() - gap, r.getMinY() - gap}; // below left
+            if (corner == 2) return CCPoint{r.getMaxX() + gap, r.getMaxY() + gap}; // above right
+            return CCPoint{r.getMinX() - gap, r.getMaxY() + gap};                   // above left
+        };
+
+        // Choose the corner from the settled spotlight so the choice does not flicker
+        // while the spotlight glides between steps.
+        int best = 0;
+        float bestScore = 1e30f;
+        for (int i = 0; i < 4; ++i) {
+            bool fx = kFlipX[i], fy = kFlipY[i];
+            CCPoint tip = cornerTip(m_spotGoal, i);
+            fitX(tip, fx, fy);
+            auto b = bodyOf(tip, fx, fy);
+            if (b.getMinY() < edge || b.getMaxY() > H - edge || b.getMinX() < edge - .5f || b.getMaxX() > W - edge + .5f) continue;
+            float score = overlap(b, m_tutCard) * 4.f + overlap(b, m_spotGoal) * 1.5f + i * .01f;
+            if (score < bestScore) {
+                bestScore = score;
+                best = i;
             }
         }
+
+        bool fx = kFlipX[best], fy = kFlipY[best];
+        CCPoint tip = cornerTip(s, best);
+        fitX(tip, fx, fy);
+        // Keep the arrow inside the card vertically too while the spotlight glides.
+        auto b = bodyOf(tip, fx, fy);
+        if (b.getMinY() < edge) tip.y += edge - b.getMinY();
+        if (b.getMaxY() > H - edge) tip.y -= b.getMaxY() - (H - edge);
+        float scale = 30.f / std::max(1.f, m_tutCursor->getContentSize().width);
+        m_tutCursor->setScaleX(fx ? -scale : scale);
+        m_tutCursor->setScaleY(fy ? -scale : scale);
+        float bob = std::sin(m_tutTime * 5.f);
+        m_tutCursor->setPosition({tip.x + bob * 1.2f, tip.y + bob * 1.6f});
     }
 
     void update(float dt) override {
