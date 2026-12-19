@@ -1,3 +1,6 @@
+# v2.8.7
+- **Update check details in the Geode log.** The updater now logs the installed version, the latest GitHub tag, the chosen package and any failure. This makes a silent check easy to diagnose.
+
 # v2.8.6
 - **Fixed: the in-game update check could stay off.** The v2.8.3 downgrade helper turned **Check for updates** off when it installed v2.7.0. After the normal updater came back in v2.8.4, that saved off value made it stay quiet when the game opened. Alt Flow now turns the check back on one time after updating to v2.8.6; after that the setting works as you set it.
 

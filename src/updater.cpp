@@ -331,22 +331,38 @@ public:
         req.header("User-Agent", "AltFlow-Updater");
         req.header("Accept", "application/vnd.github+json");
         setRequestTimeout(req, kCheckTimeoutSeconds);
-        m_checking.spawn(req.get(kLatestRelease), [this, id](web::WebResponse res) {
+        std::string mine = installedVersion();
+        std::string game = Loader::get()->getGameVersion();
+        log::info("Alt Flow update check: installed '{}', game '{}'", mine, game);
+        m_checking.spawn(req.get(kLatestRelease), [this, id, mine, game](web::WebResponse res) {
             if (id != m_checkId) return; // a newer check replaced this one
             m_checkPending = false;
-            if (!res.ok()) return; // no answer, timed out, or no release: stay quiet
+            if (!res.ok()) { // no answer, timed out, or no release: stay quiet
+                log::warn("Alt Flow update check failed (code {})", res.code());
+                return;
+            }
             auto body = res.string();
-            if (!body) return;
+            if (!body) {
+                log::warn("Alt Flow update check returned no text");
+                return;
+            }
             auto const& json = body.unwrap();
             std::string tag = aa::update::field(json, "tag_name");
             // a 2.2081 install needs its own package; the 2.2091 one would not load there
-            auto asset = aa::update::assetName(Loader::get()->getGameVersion());
+            auto asset = aa::update::assetName(game);
             std::string url = aa::update::assetUrl(json, asset);
-            std::string mine = installedVersion();
-            if (url.empty() || !aa::update::newer(tag, mine)) return;
+            if (url.empty()) {
+                log::warn("Alt Flow update check: latest tag '{}' has no {} asset", tag, asset);
+                return;
+            }
+            if (!aa::update::newer(tag, mine)) {
+                log::info("Alt Flow is up to date: installed '{}', latest '{}'", mine, tag);
+                return;
+            }
             if (m_alertPending || m_downloading || m_screen) return;
             m_url = url;
             m_alertPending = true;
+            log::info("Alt Flow update available: '{}' -> '{}'", mine, tag);
             auto text = fmt::format("v{} installed, latest is {}", aa::update::plain(mine), aa::update::plain(tag));
             FLAlertLayer::create(this, "Alt Flow Out of Date", text.c_str(), "Dismiss", "Update")->show();
         });
