@@ -8,7 +8,7 @@
     },
     "id": "lumin.altflow",
     "name": "Alt Flow",
-    "version": "v2.10.0",
+    "version": "v2.11.0",
     "developer": "Lumin",
     "description": "Spam fast enough and it takes over, clicking at a steady rate you choose. Comes with a clean control panel.",
     "tags": [
@@ -53,6 +53,23 @@
             "name": "Replay tutorial",
             "description": "Turn on to see the short tour again the next time you open the panel.",
             "default": false
+        },
+        "language": {
+            "type": "string",
+            "name": "Language",
+            "description": "Language of the panel, tutorial, notifications, CPS label and update progress screen. English uses Geometry Dash's own fonts; other languages use the bundled Noto Sans font. The update offer popup and Geode's own settings stay in English.",
+            "default": "English",
+            "one-of": [
+                "English",
+                "Portuguese (Brazil)",
+                "Spanish",
+                "Russian",
+                "German",
+                "French",
+                "Italian",
+                "Polish",
+                "Turkish"
+            ]
         },
         "check-updates": {
             "type": "bool",
@@ -245,7 +262,12 @@
             "cursor.png",
             "THIRD_PARTY_NOTICES.md",
             "resources/left_ptr.svg",
-            "resources/Bibata_LICENSE.txt"
+            "resources/Bibata_LICENSE.txt",
+            "resources/altflow-body.fnt",
+            "resources/altflow-body.png",
+            "resources/altflow-display.fnt",
+            "resources/altflow-display.png",
+            "resources/NotoSans_LICENSE.txt"
         ]
     }
 }

@@ -5,6 +5,7 @@
 // This file stands alone: nothing else in the mod uses it, so deleting it leaves everything else unchanged.
 
 #include "update_logic.hpp"
+#include "shared.hpp"
 
 #include <Geode/Geode.hpp>
 #include <Geode/modify/MenuLayer.hpp>
@@ -51,12 +52,18 @@ bool restartGame() {
 }
 
 float lineHeight(char const* font) {
+    static std::string cachedFont;
     static float cache = 0.f;
-    if (cache <= 0.f) {
+    if (cache <= 0.f || cachedFont != font) {
+        cachedFont = font;
         cache = CCLabelBMFont::create("Ag", font)->getContentSize().height;
         if (cache <= 1.f) cache = 40.f;
     }
     return cache;
+}
+
+std::string errorWord(aa::TextId id) {
+    return aa::text(aa::currentLanguage(), id);
 }
 
 constexpr int kCheckTimeoutSeconds = 20;
@@ -95,7 +102,7 @@ void removeQuietly(std::filesystem::path const& path) {
 bool installPackage(ByteVector const& bytes, std::string& why) {
     auto package = Mod::get()->getPackagePath();
     if (package.empty()) {
-        why = "Could not find the installed mod file";
+        why = errorWord(aa::TextId::UpdErrFindMod);
         return false;
     }
     auto temp = package;
@@ -110,19 +117,19 @@ bool installPackage(ByteVector const& bytes, std::string& why) {
     auto written = utils::file::writeBinary(temp, bytes);
     if (!written) {
         removeQuietly(tempPath);
-        why = "Could not save the update";
+        why = errorWord(aa::TextId::UpdErrSave);
         return false;
     }
     auto saved = utils::file::readBinary(temp);
     if (!saved) {
         removeQuietly(tempPath);
-        why = "The saved update could not be checked";
+        why = errorWord(aa::TextId::UpdErrSavedCheck);
         return false;
     }
     auto const& savedBytes = saved.unwrap();
     if (savedBytes.size() != bytes.size() || !std::equal(bytes.begin(), bytes.end(), savedBytes.begin())) {
         removeQuietly(tempPath);
-        why = "The saved update could not be checked";
+        why = errorWord(aa::TextId::UpdErrSavedCheck);
         return false;
     }
 
@@ -134,7 +141,7 @@ bool installPackage(ByteVector const& bytes, std::string& why) {
     std::filesystem::rename(packagePath, backupPath, ec);
     if (ec) {
         removeQuietly(tempPath);
-        why = "Could not replace the old mod file";
+        why = errorWord(aa::TextId::UpdErrReplace);
         return false;
     }
     std::filesystem::rename(tempPath, packagePath, ec);
@@ -142,7 +149,7 @@ bool installPackage(ByteVector const& bytes, std::string& why) {
         std::error_code restoreError;
         std::filesystem::rename(backupPath, packagePath, restoreError);
         removeQuietly(tempPath);
-        why = restoreError ? "Could not put the old mod file back" : "Could not replace the old mod file";
+        why = errorWord(restoreError ? aa::TextId::UpdErrRestore : aa::TextId::UpdErrReplace);
         return false;
     }
     removeQuietly(backupPath);
@@ -164,6 +171,7 @@ public:
 
     bool init() override {
         if (!CCLayer::init()) return false;
+        m_lang = aa::currentLanguage();
         m_win = CCDirector::get()->getWinSize();
         auto d = CCDrawNode::create();
         d->setBlendFunc({GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA});
@@ -171,9 +179,9 @@ public:
         rect(d, 0, m_win.height * .255f, m_win.width, m_win.height * .49f, ccc4f(.094f, .129f, .176f, 1.f));
         this->addChild(d);
 
-        m_title = text("Updating Alt Flow", 22.f, ccc3(255, 255, 255), m_win.height * .66f);
-        m_status = text("Starting...", 13.f, ccc3(255, 255, 255), m_win.height * .565f);
-        m_hint = text("Tap to cancel the download", 12.f, ccc3(185, 128, 255), m_win.height * .335f);
+        m_title = text(t(aa::TextId::UpdTitle), 22.f, ccc3(255, 255, 255), m_win.height * .66f);
+        m_status = text(t(aa::TextId::UpdStarting), 13.f, ccc3(255, 255, 255), m_win.height * .565f);
+        m_hint = text(t(aa::TextId::UpdTapCancel), 12.f, ccc3(185, 128, 255), m_win.height * .335f);
         m_barX = m_win.width * .09f;
         m_barW = m_win.width * .82f;
         m_barY = m_win.height * .44f;
@@ -214,10 +222,10 @@ public:
         m_onCancel = nullptr;
         m_done = false;
         m_failed = true;
-        m_title->setString("Update cancelled");
-        m_status->setString("The update was not installed");
+        m_title->setString(t(aa::TextId::UpdCancelledTitle));
+        m_status->setString(t(aa::TextId::UpdCancelledStatus));
         fit(m_status);
-        m_hint->setString("Tap to close");
+        m_hint->setString(t(aa::TextId::UpdTapClose));
     }
 
     // the download made progress
@@ -229,7 +237,16 @@ public:
             m_speedAt = now;
             m_speedBytes = done;
         }
-        m_status->setString(aa::update::progressText(done, total, m_speed).c_str());
+        std::string words;
+        if (total > 0) {
+            char pct[16];
+            std::snprintf(pct, sizeof pct, "%.0f%%", 100.0 * (done < total ? done : total) / total);
+            words = fmt::format(fmt::runtime(t(aa::TextId::UpdProgressWithTotal)), pct, aa::update::megabytes(done), aa::update::megabytes(total), aa::update::megabytes(m_speed));
+        }
+        else {
+            words = fmt::format(fmt::runtime(t(aa::TextId::UpdProgressNoTotal)), aa::update::megabytes(done), aa::update::megabytes(m_speed));
+        }
+        m_status->setString(words.c_str());
         fit(m_status);
         drawBar(total > 0 ? static_cast<float>(std::min(1.0, done / total)) : 0.f);
     }
@@ -240,17 +257,17 @@ public:
         m_done = true;
         m_countdown = 3.f;
         drawBar(1.f);
-        m_hint->setString("The game will reopen");
+        m_hint->setString(t(aa::TextId::UpdReopen));
         showCountdown();
     }
 
     void failed(std::string const& why) {
         m_onCancel = nullptr;
         m_failed = true;
-        m_title->setString("Update failed");
+        m_title->setString(t(aa::TextId::UpdFailedTitle));
         m_status->setString(why.c_str());
         fit(m_status);
-        m_hint->setString("Tap to close");
+        m_hint->setString(t(aa::TextId::UpdTapClose));
     }
 
     void update(float dt) override {
@@ -260,7 +277,7 @@ public:
         if (m_countdown <= 0.f) {
             m_done = false;
             if (!restartGame()) {
-                m_status->setString("Restart the game to finish the update");
+                m_status->setString(t(aa::TextId::UpdRestartHint));
                 m_hint->setString("");
                 m_failed = true;
             }
@@ -270,6 +287,7 @@ public:
     }
 
 protected:
+    aa::Lang m_lang = aa::Lang::English;
     CCSize m_win;
     CCLabelBMFont* m_title = nullptr;
     CCLabelBMFont* m_status = nullptr;
@@ -286,9 +304,14 @@ protected:
         d->drawPolygon(pts, 4, color, 0, color);
     }
 
+    char const* t(aa::TextId id) const {
+        return aa::text(m_lang, id);
+    }
+
     CCLabelBMFont* text(char const* s, float size, ccColor3B color, float y) {
-        auto l = CCLabelBMFont::create(s, "bigFont.fnt");
-        l->setScale(size / lineHeight("bigFont.fnt"));
+        char const* font = aa::fontFor(m_lang, true);
+        auto l = CCLabelBMFont::create(s, font);
+        l->setScale(size / lineHeight(font));
         l->setColor(color);
         l->setPosition(CCPoint(m_win.width / 2, y));
         this->addChild(l, 2);
@@ -297,7 +320,7 @@ protected:
 
     // never wider than the screen
     void fit(CCLabelBMFont* l) {
-        float want = (l == m_title ? 22.f : 13.f) / lineHeight("bigFont.fnt");
+        float want = (l == m_title ? 22.f : 13.f) / lineHeight(aa::fontFor(m_lang, true));
         limitNodeWidth(l, m_win.width * .9f, want, .02f);
     }
 
@@ -309,7 +332,8 @@ protected:
 
     void showCountdown() {
         int seconds = std::max(1, static_cast<int>(std::ceil(m_countdown)));
-        m_status->setString(aa::update::restartText(seconds).c_str());
+        if (seconds == 1) m_status->setString(t(aa::TextId::UpdRestartOne));
+        else m_status->setString(fmt::format(fmt::runtime(t(aa::TextId::UpdRestartMany)), seconds).c_str());
         fit(m_status);
     }
 };
@@ -417,15 +441,15 @@ private:
             if (id != m_downloadId || !m_downloading) return; // cancelled or replaced
             m_downloading = false;
             if (!res.ok()) {
-                if (res.code() == 0) return end("The download failed or timed out");
-                return end("The download failed (code " + std::to_string(res.code()) + ")");
+                if (res.code() == 0) return end(errorWord(aa::TextId::UpdErrTimeout));
+                return end(fmt::format(fmt::runtime(errorWord(aa::TextId::UpdErrCode)), res.code()));
             }
             auto const& bytes = res.data();
-            if (!aa::update::isModPackage(bytes)) return end("The download was not a mod file");
+            if (!aa::update::isModPackage(bytes)) return end(errorWord(aa::TextId::UpdErrNotMod));
             auto archive = utils::file::Unzip::create(bytes);
             if (!archive || !archive.unwrap().hasEntry("mod.json")) return end("The download was not a mod file");
             auto manifest = archive.unwrap().extract("mod.json");
-            if (!manifest || manifest.unwrap().empty()) return end("The download was not a mod file");
+            if (!manifest || manifest.unwrap().empty()) return end(errorWord(aa::TextId::UpdErrNotMod));
             std::string why;
             if (!installPackage(bytes, why)) return end(why);
             auto* doneScreen = m_screen;

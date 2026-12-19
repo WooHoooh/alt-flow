@@ -26,6 +26,8 @@ using namespace geode::prelude;
 
 namespace {
 
+using T = aa::TextId;
+
 // ---- layout, in panel units (the card is scaled to fit the screen) ----
 constexpr float W = 396.f, H = 304.f, PAD = 18.f;
 constexpr float HEAD = 48.f, FOOT = 30.f;
@@ -46,13 +48,16 @@ std::string versionOf(T const& mod) {
 std::string runningVersion() { return versionOf(*Mod::get()); }
 
 constexpr char const* kModes[] = {"cube", "ship", "ball", "ufo", "wave", "robot", "spider", "swing"};
-constexpr char const* kModeNames[] = {"Cube", "Ship", "Ball", "UFO", "Wave", "Robot", "Spider", "Swing"};
-constexpr char const* kTabs[] = {"Live", "Speed", "Modes", "Wave", "Saved"};
+constexpr aa::TextId kModeIds[] = {T::ModeCube, T::ModeShip, T::ModeBall, T::ModeUfo, T::ModeWave, T::ModeRobot, T::ModeSpider, T::ModeSwing};
+constexpr aa::TextId kTabIds[] = {T::TabLive, T::TabSpeed, T::TabModes, T::TabWave, T::TabSaved};
 constexpr int kTabCount = 5;
+
+aa::Lang g_lang = aa::Lang::English; // the picked language; loaded again on every rebuild
+char const* tr(aa::TextId id) { return aa::text(g_lang, id); }
 
 struct Stepper {
     char const* key;
-    char const* name;
+    aa::TextId name;
     int min, max, step;
     char const* unit;
 };
@@ -129,12 +134,15 @@ bool isMobile() {
 enum class FontKind { Display, Body };
 
 char const* fontFile(FontKind kind) {
-    return kind == FontKind::Display ? "bigFont.fnt" : "chatFont.fnt";
+    return aa::fontFor(g_lang, kind == FontKind::Display);
 }
 
 float lineHeightOf(FontKind kind) {
-    static float cache[2] = {0.f, 0.f};
-    float& h = cache[kind == FontKind::Display ? 0 : 1];
+    static float cache[aa::kLangCount][2] = {};
+    int lang = static_cast<int>(g_lang);
+    int slot = kind == FontKind::Display ? 0 : 1;
+    if (lang < 0 || lang >= aa::kLangCount) lang = 0;
+    float& h = cache[lang][slot];
     if (h <= 0.f) {
         h = CCLabelBMFont::create("Ag", fontFile(kind))->getContentSize().height;
         if (h <= 1.f) h = 40.f; // never divide by nothing
@@ -277,32 +285,29 @@ constexpr char const* kPresetKeys[] = {
 struct TutorialStep {
     int tab;
     CCRect target; // zero size: no spotlight, card in the middle
-    char const* title;
-    char const* text;
-    char const* mobileText; // nullptr: same as text
+    aa::TextId title;
+    aa::TextId text;
+    aa::TextId mobileText; // T::None: same as text
 };
 
 std::vector<TutorialStep> const& tutorialSteps() {
     static std::vector<TutorialStep> const steps = {
-        {0, {}, "Quick tour", "Spam fast enough and the\nassist takes over at a steady\nspeed. Here's how it works.", nullptr},
-        {0, masterRect(), "On / off", "Turns the assist on or off.\nF7 does it too.", "Turns the assist on or off."},
-        {0, helpRect(), "Replay", "Tap ? any time to watch\nthis tour again.", nullptr},
-        {0, gripRect(), "Move the panel",
-         "After the tour, grab the dots\nor any empty part of the card\nto move the panel.", nullptr},
-        {0, tabsRect(), "Five pages", "Live, Speed, Modes, Wave\nand Saved. Tap one to switch\npages.", nullptr},
-        {0, statusCardRect(), "Live", "Your CPS while you play. It\nturns green and shows the\nassist's speed when it's on.", nullptr},
-        {0, {activityRect().getMinX(), TOP - 62, activityRect().size.width, 62}, "Activity",
-         "Every takeover and hand-back\nshows up here, with how long\nit lasted and its clicks.", nullptr},
-        {1, speedRow(0, 0), "Trigger CPS", "Spam this fast or faster and\nit takes over. Stop and you\nget control back.", nullptr},
-        {1, speedRow(0, 2), "Go straight", "Ship, wave, UFO and swing\nhold your starting height,\nso you fly flat.", nullptr},
-        {1, join(speedRow(1, 0), speedRow(1, 1)), "CPS by mode", "How fast it clicks in each\nmode. Higher wave CPS makes\na tighter zigzag.", nullptr},
-        {1, resetRect(), "Recommended", "Puts every speed and mode\nback to the recommended\nsetup.", nullptr},
-        {2, join(tileRect(0), tileRect(3)), "Modes", "Tap a gamemode to let the\nassist help there. Ship, wave,\nUFO and swing start on.", nullptr},
-        {3, controlRowRect(), "Controllable wave", "On: your own clicks steer the\nwave directly. Off: the Wave\npath below rules.", nullptr},
-        {3, join(pathTileRect(0), pathTileRect(2)), "Wave path", "Level keeps the wave flat. Up\nand Down tilt it, like climbing\nor falling wave spam.", nullptr},
-        {3, angleRowRect(), "Angle", "How steeply the automatic Up\nand Down paths tilt the wave.", nullptr},
-        {0, {}, "You're set", "Open this with F5 or the Alt\nFlow button in the pause menu,\nthen spam a ship section.",
-         "Open this with the Alt Flow\nbutton in the pause menu, then\nspam a ship section."},
+        {0, {}, T::TutQuickTourTitle, T::TutQuickTourText, T::None},
+        {0, masterRect(), T::TutOnOffTitle, T::TutOnOffText, T::TutOnOffMobile},
+        {0, helpRect(), T::TutReplayTitle, T::TutReplayText, T::None},
+        {0, gripRect(), T::TutMoveTitle, T::TutMoveText, T::None},
+        {0, tabsRect(), T::TutPagesTitle, T::TutPagesText, T::None},
+        {0, statusCardRect(), T::TutLiveTitle, T::TutLiveText, T::None},
+        {0, {activityRect().getMinX(), TOP - 62, activityRect().size.width, 62}, T::TutActivityTitle, T::TutActivityText, T::None},
+        {1, speedRow(0, 0), T::TutTriggerTitle, T::TutTriggerText, T::None},
+        {1, speedRow(0, 2), T::TutStraightTitle, T::TutStraightText, T::None},
+        {1, join(speedRow(1, 0), speedRow(1, 1)), T::TutCpsModeTitle, T::TutCpsModeText, T::None},
+        {1, resetRect(), T::TutRecommendedTitle, T::TutRecommendedText, T::None},
+        {2, join(tileRect(0), tileRect(3)), T::TutModesTitle, T::TutModesText, T::None},
+        {3, controlRowRect(), T::TutWaveControlTitle, T::TutWaveControlText, T::None},
+        {3, join(pathTileRect(0), pathTileRect(2)), T::TutWavePathTitle, T::TutWavePathText, T::None},
+        {3, angleRowRect(), T::TutAngleTitle, T::TutAngleText, T::None},
+        {0, {}, T::TutDoneTitle, T::TutDoneText, T::TutDoneMobile},
     };
     return steps;
 }
@@ -679,12 +684,16 @@ protected:
         }, action);
     }
 
+    void ghostButton(CCRect r, aa::TextId id, std::function<void()> action) {
+        ghostButton(r, tr(id), action);
+    }
+
     // name on the left, a - value + capsule on the right. Disabled rows stay visible but
     // their +/- buttons do not accept taps, for example Wave angle when it does not apply.
     void stepperRow(CCRect r, Stepper const& s, bool enabled = true) {
         m_noDrag.push_back(r); // the whole row is a setting, so a press on it belongs to the value
         surface(m_draw, r, 8, surfaceCard());
-        label(s.name, FontKind::Body, 11.f, cSub(), {r.getMinX() + 10, r.getMidY()}, {0.f, .5f}, nullptr, r.size.width - 112);
+        label(tr(s.name), FontKind::Body, 11.f, cSub(), {r.getMinX() + 10, r.getMidY()}, {0.f, .5f}, nullptr, r.size.width - 112);
         int v = num(s.key);
         CCRect cap{r.getMaxX() - 94, r.getMinY() + 3, 88, r.size.height - 6};
         surface(m_draw, cap, cap.size.height / 2, surfaceInset());
@@ -765,6 +774,7 @@ protected:
     }
 
     void build() {
+        g_lang = aa::currentLanguage();
         loadSavedTheme();
         m_root->removeAllChildren();
         m_noDrag.clear();
@@ -883,8 +893,8 @@ protected:
             auto sz = face->getContentSize();
             surface(d, {0, 0, sz.width, sz.height}, sz.height / 2, on ? c4(cAccent()) : surfaceInset());
             d->drawCircle({on ? sz.width - 13 : 13, sz.height / 2}, 8.5f, on ? ccc4f(1.f, 1.f, 1.f, 1.f) : c4(cMute()), 0, {0, 0, 0, 0}, 18);
-            label(on ? "On" : "Off", FontKind::Display, 10.f, on ? ccc3(255, 255, 255) : cSub(),
-                  {on ? 18.f : sz.width - 19, sz.height / 2}, {.5f, .5f}, face);
+            label(tr(on ? T::On : T::Off), FontKind::Display, 10.f, on ? ccc3(255, 255, 255) : cSub(),
+                  {on ? 18.f : sz.width - 19, sz.height / 2}, {.5f, .5f}, face, 44.f);
         }, [] { aa::toggleAssist(); }, 1.06f);
 
         button(helpRect(), [this](CCDrawNode* d, CCNode* face) {
@@ -928,7 +938,7 @@ protected:
         for (int i = 0; i < kTabCount; ++i) {
             button({r.getMinX() + 3 + slot * i, r.getMinY(), slot, r.size.height}, [this, i](CCDrawNode*, CCNode* face) {
                 auto sz = face->getContentSize();
-                label(kTabs[i], FontKind::Display, 11.f, i == m_tab ? ccc3(255, 255, 255) : cSub(), sz / 2, {.5f, .5f}, face);
+                label(tr(kTabIds[i]), FontKind::Display, 11.f, i == m_tab ? ccc3(255, 255, 255) : cSub(), sz / 2, {.5f, .5f}, face, sz.width - 4);
             }, [this, i] {
                 m_pillFrom = tabCenterX(m_tab);
                 m_tab = i;
@@ -941,10 +951,10 @@ protected:
     // The theme switcher: three segments inside the panel. A tap saves the choice at once and
     // rebuilds the open panel, so the look changes on the spot and survives a restart.
     void themeSwitcher() {
-        static char const* const names[aa::kThemeCount] = {"Classic", "Frosted", "Liquid"};
+        static constexpr aa::TextId names[aa::kThemeCount] = {T::ThemeClassic, T::ThemeFrosted, T::ThemeLiquid};
         CCRect r = themeRowRect();
         surface(m_draw, r, 8, surfaceCard());
-        label("Theme", FontKind::Body, 10.5f, cSub(), {r.getMinX() + 10, r.getMidY()}, {0.f, .5f});
+        label(tr(T::Theme), FontKind::Body, 10.5f, cSub(), {r.getMinX() + 10, r.getMidY()}, {0.f, .5f});
 
         constexpr float gap = 4.f, segW = 76.f, segH = 18.f;
         float total = aa::kThemeCount * segW + (aa::kThemeCount - 1) * gap;
@@ -956,7 +966,7 @@ protected:
             button(seg, [this, i, on](CCDrawNode* d, CCNode* face) {
                 auto sz = face->getContentSize();
                 if (on) roundRect(d, {0, 0, sz.width, sz.height}, 6, c4(cAccent()));
-                label(names[i], FontKind::Display, 9.5f, on ? ccc3(255, 255, 255) : cSub(), sz / 2, {.5f, .5f}, face, sz.width - 6);
+                label(tr(names[i]), FontKind::Display, 9.5f, on ? ccc3(255, 255, 255) : cSub(), sz / 2, {.5f, .5f}, face, sz.width - 6);
             }, [theme] { saveTheme(theme); }, 1.f);
         }
     }
@@ -971,37 +981,37 @@ protected:
         CCPoint dot{card.getMinX() + 16, card.getMaxY() - 16};
         if (live.active) m_draw->drawCircle(dot, 7.5f, c4(cGood(), .18f), 0, {0, 0, 0, 0}, 20);
         m_draw->drawCircle(dot, 3.5f, c4(tone), 0, {0, 0, 0, 0}, 16);
-        label(!live.enabled ? "Off" : live.active ? "Spamming" : "Watching", FontKind::Body, 11.f, cSub(), {dot.x + 11, dot.y});
+        label(!live.enabled ? tr(T::Off) : live.active ? tr(T::Spamming) : tr(T::Watching), FontKind::Body, 11.f, cSub(), {dot.x + 11, dot.y});
 
         m_cpsLabel = label(cpsText(live), FontKind::Display, 36.f, live.active ? cGood() : cText(), {card.getMidX(), card.getMaxY() - 52},
                            {.5f, .5f}, nullptr, card.size.width - 24);
-        std::string caption = live.active ? "Assist CPS" : "Your CPS";
+        std::string caption = live.active ? tr(T::AssistCps) : tr(T::YourCps);
         // only when what it really sends is far from what you set (so a problem can't hide)
-        if (live.active && live.sent > 0.0 && std::abs(live.sent - live.cps) > std::max(2.0, live.cps * 0.2)) caption = fmt::format("Assist CPS, sending {:.0f}", live.sent);
+        if (live.active && live.sent > 0.0 && std::abs(live.sent - live.cps) > std::max(2.0, live.cps * 0.2)) caption = fmt::format(fmt::runtime(tr(T::AssistCpsSending)), live.sent);
         label(caption, FontKind::Body, 10.f, cMute(), {card.getMidX(), card.getMaxY() - 76}, {.5f, .5f}, nullptr, card.size.width - 16);
         m_draw->drawSegment({card.getMinX() + 14, card.getMaxY() - 87}, {card.getMaxX() - 14, card.getMaxY() - 87}, .5f, hairline(.08f));
 
         std::string a, b;
-        if (!live.enabled) a = "Assist is off", b = "Tap On in the corner";
-        else if (live.active) a = titleCase(live.mode), b = live.path ? live.path : live.straight ? "Flying straight" : "Steady rhythm";
-        else if (live.inLevel && !live.modeOn) a = fmt::format("{} is off", titleCase(live.mode)), b = "Turn it on in Modes";
-        else a = fmt::format("Spam {}+ CPS", num("trigger-cps")), b = "to hand it over";
+        if (!live.enabled) a = tr(T::AssistOff), b = tr(T::TapOnCorner);
+        else if (live.active) a = aa::modeKeyText(g_lang, live.mode), b = live.path ? live.path : live.straight ? tr(T::FlyingStraight) : tr(T::SteadyRhythm);
+        else if (live.inLevel && !live.modeOn) a = fmt::format(fmt::runtime(tr(T::ModeIsOff)), aa::modeKeyText(g_lang, live.mode)), b = tr(T::TurnItOnInModes);
+        else a = fmt::format(fmt::runtime(tr(T::SpamCps)), num("trigger-cps")), b = tr(T::ToHandItOver);
         label(a, FontKind::Body, 11.f, cText(), {card.getMidX(), card.getMaxY() - 99}, {.5f, .5f}, nullptr, card.size.width - 20);
         label(b, FontKind::Body, 10.f, cMute(), {card.getMidX(), card.getMaxY() - 110}, {.5f, .5f}, nullptr, card.size.width - 20);
 
-        switchRow(showCpsRect(), "CPS on screen", "show-cps");
+        switchRow(showCpsRect(), tr(T::CpsOnScreen), "show-cps");
 
         // activity
         CCRect feed = activityRect();
         surface(m_draw, feed, 10, surfaceCard());
-        label("Activity", FontKind::Display, 12.f, cText(), {feed.getMinX() + 14, feed.getMaxY() - 17});
-        ghostButton({feed.getMaxX() - 56, feed.getMaxY() - 27, 46, 20}, "Clear", [] { aa::clearLog(); });
+        label(tr(T::Activity), FontKind::Display, 12.f, cText(), {feed.getMinX() + 14, feed.getMaxY() - 17});
+        ghostButton({feed.getMaxX() - 56, feed.getMaxY() - 27, 46, 20}, T::Clear, [] { aa::clearLog(); });
         m_draw->drawSegment({feed.getMinX() + 12, feed.getMaxY() - 34}, {feed.getMaxX() - 12, feed.getMaxY() - 34}, .5f, hairline(.08f));
 
         auto& log = aa::eventLog();
         if (log.empty()) {
-            label("Nothing yet", FontKind::Body, 11.f, cSub(), {feed.getMidX(), feed.getMidY() - 4}, {.5f, .5f});
-            label("Spam a ship section to see it work.", FontKind::Body, 10.f, cMute(), {feed.getMidX(), feed.getMidY() - 18}, {.5f, .5f}, nullptr,
+            label(tr(T::NothingYet), FontKind::Body, 11.f, cSub(), {feed.getMidX(), feed.getMidY() - 4}, {.5f, .5f});
+            label(tr(T::SpamShipSection), FontKind::Body, 10.f, cMute(), {feed.getMidX(), feed.getMidY() - 18}, {.5f, .5f}, nullptr,
                   feed.size.width - 24);
         }
         int row = 0;
@@ -1030,25 +1040,25 @@ protected:
 
     void speedTab() {
         static Stepper const behavior[] = {
-            {"trigger-cps", "Trigger CPS", 3, 30, 1, ""},
-            {"hold-percent", "Hold", 10, 90, 5, "%"},
+            {"trigger-cps", T::TriggerCps, 3, 30, 1, ""},
+            {"hold-percent", T::Hold, 10, 90, 5, "%"},
         };
         static Stepper const byMode[] = {
-            {"cps-ship", "Ship", 2, 60, 1, ""},
-            {"cps-wave", "Wave", 2, 60, 1, ""},
-            {"cps-ufo", "UFO", 2, 60, 1, ""},
-            {"cps-swing", "Swing", 2, 60, 1, ""},
-            {"target-cps", "Other modes", 2, 60, 1, ""}, // cube, ball, robot, spider
+            {"cps-ship", T::ModeShip, 2, 60, 1, ""},
+            {"cps-wave", T::ModeWave, 2, 60, 1, ""},
+            {"cps-ufo", T::ModeUfo, 2, 60, 1, ""},
+            {"cps-swing", T::ModeSwing, 2, 60, 1, ""},
+            {"target-cps", T::OtherModes, 2, 60, 1, ""}, // cube, ball, robot, spider
         };
-        label("Behavior", FontKind::Body, 9.f, cMute(), {PAD + 2, TOP - 7});
-        label("CPS by mode", FontKind::Body, 9.f, cMute(), {PAD + kColW + GAP + 2, TOP - 7});
+        label(tr(T::Behavior), FontKind::Body, 9.f, cMute(), {PAD + 2, TOP - 7});
+        label(tr(T::CpsByMode), FontKind::Body, 9.f, cMute(), {PAD + kColW + GAP + 2, TOP - 7});
 
         stepperRow(speedRow(0, 0), behavior[0]);
         stepperRow(speedRow(0, 1), behavior[1]);
-        switchRow(speedRow(0, 2), "Go straight", "go-straight");
-        switchRow(speedRow(0, 3), "Quick start", "quick-start");
+        switchRow(speedRow(0, 2), tr(T::GoStraight), "go-straight");
+        switchRow(speedRow(0, 3), tr(T::QuickStart), "quick-start");
         bool match = mod()->getSettingValue<std::string>("rhythm") == "match your speed";
-        switchRow(speedRow(0, 4), "Match my speed", match, [match] {
+        switchRow(speedRow(0, 4), tr(T::MatchMySpeed), match, [match] {
             mod()->setSettingValue<std::string>("rhythm", match ? "fixed" : "match your speed");
         });
         for (int i = 0; i < 5; ++i) stepperRow(speedRow(1, i), byMode[i]);
@@ -1072,20 +1082,20 @@ protected:
                 icon->setScale(i == 5 || i == 6 ? .5f : .62f); // robot and spider are tall
                 icon->setPosition({sz.width / 2, sz.height / 2 + 7});
                 face->addChild(icon, 2);
-                label(kModeNames[i], FontKind::Body, 10.5f, on ? cText() : cSub(), {sz.width / 2, 10}, {.5f, .5f}, face);
+                label(aa::modeText(g_lang, i), FontKind::Body, 10.5f, on ? cText() : cSub(), {sz.width / 2, 10}, {.5f, .5f}, face, sz.width - 4);
             }, [key, on] { mod()->setSettingValue<bool>(key, !on); }, 1.05f);
         }
     }
 
     void waveTab() {
         static char const* const keys[] = {"straight", "up", "down"};
-        static char const* const names[] = {"Level", "Up", "Down"};
+        static constexpr aa::TextId names[] = {T::PathLevel, T::PathUp, T::PathDown};
         std::string path = mod()->getSettingValue<std::string>("wave-path");
         int angle = num("wave-angle");
         bool control = flag("wave-control");
 
         // on: your clicks steer the wave directly. off (normal): the automatic wave path below
-        switchRow(controlRowRect(), "Controllable wave", "wave-control");
+        switchRow(controlRowRect(), tr(T::ControllableWave), "wave-control");
 
         for (int i = 0; i < 3; ++i) {
             bool on = !control && path == keys[i];
@@ -1093,14 +1103,14 @@ protected:
                 auto sz = face->getContentSize();
                 surface(d, {0, 0, sz.width, sz.height}, 9, on ? c4(cAccent(), isGlass() ? .26f : .16f) : surfaceCard(), 1.f, on ? c4(cAccent(), .9f) : edgeLine());
                 drawTrail(d, {sz.width / 2, 35}, 60.f, i == 1 ? 1 : i == 2 ? -1 : 0, static_cast<float>(angle), on ? c4(cAccentSoft()) : c4(cSub()), 24.f);
-                label(names[i], FontKind::Body, 10.5f, on ? cText() : cSub(), {sz.width / 2, 9}, {.5f, .5f}, face);
+                label(tr(names[i]), FontKind::Body, 10.5f, on ? cText() : cSub(), {sz.width / 2, 9}, {.5f, .5f}, face, sz.width - 6);
             }, [i] {
                 mod()->setSettingValue<std::string>("wave-path", keys[i]);
                 mod()->setSettingValue<bool>("wave-control", false); // picking an automatic path means automatic
             }, 1.05f);
         }
 
-        static Stepper const angleStep = {"wave-angle", "Angle (degrees)", 5, 35, 5, ""};
+        static Stepper const angleStep = {"wave-angle", T::AngleDegrees, 5, 35, 5, ""};
         bool angleActive = !(control || path == "straight");
         stepperRow(angleRowRect(), angleStep, angleActive);
         if (!angleActive) { // the angle only tilts the automatic Up and Down paths
@@ -1119,14 +1129,14 @@ protected:
         int pages = std::max(1, static_cast<int>((list.size() + perPage - 1) / perPage));
         m_savedPage = std::clamp(m_savedPage, 0, pages - 1);
         bool hasAny = !list.empty();
-        label(fmt::format("Saved levels ({})", list.size()), FontKind::Body, 10.5f, cSub(), {PAD + 2, TOP - 8}, {0.f, .5f});
+        label(fmt::format(fmt::runtime(tr(T::SavedLevels)), list.size()), FontKind::Body, 10.5f, cSub(), {PAD + 2, TOP - 8}, {0.f, .5f});
 
         bool armClear = m_savedArm > 0.f && m_savedArmClear;
         button({W - PAD - 68, TOP - 18, 68, 20}, [this, armClear, hasAny](CCDrawNode* d, CCNode* face) {
             auto sz = face->getContentSize();
             if (armClear) roundRect(d, {0, 0, sz.width, sz.height}, sz.height / 2, c4(cAccent()));
             else surface(d, {0, 0, sz.width, sz.height}, sz.height / 2, surfaceCard());
-            label(armClear ? "Sure?" : "Clear all", FontKind::Body, 9.5f,
+            label(tr(armClear ? T::Sure : T::ClearAll), FontKind::Body, 9.5f,
                   armClear ? ccc3(255, 255, 255) : hasAny ? cAccentSoft() : cMute(), sz / 2, {.5f, .5f}, face, sz.width - 8);
         }, [this, hasAny] {
             if (!hasAny) return;
@@ -1134,14 +1144,14 @@ protected:
                 auto count = aa::clearSavedLevelProfiles();
                 disarmSaved();
                 m_savedPage = 0;
-                if (count > 0) Notification::create("All saved levels cleared", NotificationIcon::Success, .9f)->show();
-                else Notification::create("No saved levels to clear", NotificationIcon::Info, .9f)->show();
+                if (count > 0) aa::toast(T::NotifAllCleared, aa::ToastKind::Success, .9f);
+                else aa::toast(T::NotifNothingToClear, aa::ToastKind::Info, .9f);
                 return;
             }
             m_savedArm = 2.5f;
             m_savedArmKey.clear();
             m_savedArmClear = true;
-            Notification::create("Tap Clear all again to delete every saved level", NotificationIcon::Info, 1.2f)->show();
+            aa::toast(T::NotifTapClearAll, aa::ToastKind::Info, 1.2f);
         }, 1.04f, nullptr, hasAny);
 
         if (pages > 1) {
@@ -1166,8 +1176,8 @@ protected:
         }
 
         if (!hasAny) {
-            label("No saved levels yet", FontKind::Display, 13.f, cText(), {W / 2, TOP - 60}, {.5f, .5f});
-            label("Change a setting in a level and it saves here.", FontKind::Body, 10.f, cMute(), {W / 2, TOP - 80}, {.5f, .5f}, nullptr,
+            label(tr(T::NoSavedLevels), FontKind::Display, 13.f, cText(), {W / 2, TOP - 60}, {.5f, .5f}, nullptr, W - 2 * PAD - 20);
+            label(tr(T::ChangeSettingToSave), FontKind::Body, 10.f, cMute(), {W / 2, TOP - 80}, {.5f, .5f}, nullptr,
                   W - 2 * PAD - 40);
             return;
         }
@@ -1182,52 +1192,50 @@ protected:
             label(profile.name.empty() ? profile.key : profile.name, FontKind::Body, 10.5f, cText(),
                   {r.getMinX() + 10, r.getMidY()}, {0.f, .5f}, nullptr, r.size.width - 130);
             CCRect del{r.getMaxX() - 48, r.getMinY() + 1.5f, 42, r.size.height - 3};
-            label(fmt::format("{} CPS", profile.trigger), FontKind::Body, 9.f, cMute(), {del.getMinX() - 8, r.getMidY()}, {1.f, .5f},
+            label(fmt::format(fmt::runtime(tr(T::SavedCps)), profile.trigger), FontKind::Body, 9.f, cMute(), {del.getMinX() - 8, r.getMidY()}, {1.f, .5f},
                   nullptr, 58.f);
             bool armed = m_savedArm > 0.f && !m_savedArmClear && m_savedArmKey == profile.key;
             button(del, [this, armed](CCDrawNode* d, CCNode* face) {
                 auto sz = face->getContentSize();
                 if (armed) roundRect(d, {0, 0, sz.width, sz.height}, sz.height / 2, c4(cAccent()));
                 else surface(d, {0, 0, sz.width, sz.height}, sz.height / 2, surfaceInset());
-                label(armed ? "Sure?" : "Delete", FontKind::Body, 9.f, armed ? ccc3(255, 255, 255) : cAccentSoft(), sz / 2,
+                label(tr(armed ? T::Sure : T::Delete), FontKind::Body, 9.f, armed ? ccc3(255, 255, 255) : cAccentSoft(), sz / 2,
                       {.5f, .5f}, face, sz.width - 6);
             }, [this, key = profile.key] {
                 if (m_savedArm > 0.f && !m_savedArmClear && m_savedArmKey == key) {
                     bool removed = aa::deleteSavedLevelProfile(key);
                     disarmSaved();
-                    if (removed) Notification::create("Saved level deleted", NotificationIcon::Success, .9f)->show();
-                    else Notification::create("Could not delete this level", NotificationIcon::Warning, 1.2f)->show();
+                    if (removed) aa::toast(T::NotifSavedDeleted, aa::ToastKind::Success, .9f);
+                    else aa::toast(T::NotifCouldNotDelete, aa::ToastKind::Warning, 1.2f);
                     return;
                 }
                 m_savedArm = 2.5f;
                 m_savedArmKey = key;
                 m_savedArmClear = false;
-                Notification::create("Tap Delete again to remove this saved level", NotificationIcon::Info, 1.2f)->show();
+                aa::toast(T::NotifTapDelete, aa::ToastKind::Info, 1.2f);
             }, 1.05f);
         }
     }
 
     void footer() {
         m_draw->drawSegment({PAD, FOOT}, {W - PAD, FOOT}, .5f, hairline(.07f));
-        static char const* const hints[] = {
-            isMobile() ? "Open this from the pause menu" : "F5 opens this, F7 turns it on or off",
-            "Speeds are clicks per second.",
-            "It only takes over in the modes you pick.",
-            "Hold longer to climb, shorter to fall.",
-            "Saved levels stay on this device.",
+        aa::TextId hints[] = {
+            isMobile() ? T::HintMobile : T::HintPc,
+            T::HintSpeed,
+            T::HintModes,
+            T::HintWave,
+            T::HintSaved,
         };
-        std::string hint = hints[m_tab];
+        std::string hint = tr(hints[m_tab]);
         if (m_tab == 3) { // the Wave page says which way it is set to steer
-            hint = mod()->getSettingValue<bool>("wave-control")
-                       ? "You steer directly: hold longer to climb, shorter to fall."
-                       : "Level holds your height, Up and Down lean from it.";
+            hint = tr(mod()->getSettingValue<bool>("wave-control") ? T::HintWaveControl : T::HintWaveAuto);
         }
         if (m_tab == 0 && aa::liveView().active) {
-            hint = "Stop spamming or hold the button to take control back.";
+            hint = tr(T::HintActive);
         }
         bool levelButtons = m_tab == 0 && aa::levelProfileAvailable();
         if (levelButtons) {
-            hint = "Saved for this level.";
+            hint = tr(T::HintSavedForLevel);
         }
         else if (m_tab == 0) {
             auto version = runningVersion();
@@ -1239,30 +1247,30 @@ protected:
         float right = (m_tab == 1 ? resetRect().getMinX() : levelButtons ? levelSaveRect().getMinX() : settingsRect().getMinX()) - 10;
         label(hint, FontKind::Body, 10.f, cMute(), {PAD + 1, 15}, {0.f, .5f}, nullptr, right - PAD);
         if (m_tab == 1) {
-            ghostButton(resetRect(), "Recommended", [] {
+            ghostButton(resetRect(), T::Recommended, [] {
                 for (auto key : kPresetKeys) {
                     if (auto setting = mod()->getSetting(key)) setting->reset();
                 }
-                Notification::create("Recommended settings applied", NotificationIcon::Success, .8f)->show();
+                aa::toast(T::NotifRecommendedApplied, aa::ToastKind::Success, .8f);
             });
         }
         if (levelButtons) {
-            ghostButton(levelSaveRect(), "Save", [] {
-                if (aa::saveLevelProfileNow()) Notification::create("Level profile saved", NotificationIcon::Success, .8f)->show();
-                else Notification::create("Could not save this level", NotificationIcon::Warning, 1.2f)->show();
+            ghostButton(levelSaveRect(), T::Save, [] {
+                if (aa::saveLevelProfileNow()) aa::toast(T::NotifLevelSaved, aa::ToastKind::Success, .8f);
+                else aa::toast(T::NotifCouldNotSave, aa::ToastKind::Warning, 1.2f);
             });
-            ghostButton(levelResetRect(), m_resetArm > 0.f ? "Sure?" : "Reset level", [this] {
+            ghostButton(levelResetRect(), tr(m_resetArm > 0.f ? T::Sure : T::ResetLevel), [this] {
                 if (m_resetArm <= 0.f) {
                     m_resetArm = 2.5f;
-                    Notification::create("Tap Reset level again to use the default", NotificationIcon::Info, 1.2f)->show();
+                    aa::toast(T::NotifTapReset, aa::ToastKind::Info, 1.2f);
                     return;
                 }
                 m_resetArm = 0.f;
-                if (aa::resetLevelProfileToDefault()) Notification::create("Level reset to default", NotificationIcon::Success, .8f)->show();
-                else Notification::create("Could not reset this level", NotificationIcon::Warning, 1.2f)->show();
+                if (aa::resetLevelProfileToDefault()) aa::toast(T::NotifLevelReset, aa::ToastKind::Success, .8f);
+                else aa::toast(T::NotifCouldNotReset, aa::ToastKind::Warning, 1.2f);
             });
         }
-        ghostButton(settingsRect(), "All settings", [] { openSettingsPopup(mod()); });
+        ghostButton(settingsRect(), T::AllSettings, [] { openSettingsPopup(mod()); });
     }
 
     // ---- tutorial ----
@@ -1360,8 +1368,8 @@ protected:
         auto rim = drawNode();
         card->addChild(rim, 1);
         if (isGlass()) roundRect(rim, {1, cs.height - 14, cs.width - 2, 13}, {10, 10, 0, 0}, hairline(.055f)); // the same lit edge, in miniature
-        label(step.title, FontKind::Display, 13.f, cText(), {14, cs.height - 16}, {0.f, .5f}, card, cs.width - 28);
-        label(isMobile() && step.mobileText ? step.mobileText : step.text, FontKind::Body, 10.5f, cSub(), {14, cs.height - 28}, {0.f, 1.f}, card,
+        label(tr(step.title), FontKind::Display, 13.f, cText(), {14, cs.height - 16}, {0.f, .5f}, card, cs.width - 28);
+        label(tr(isMobile() && step.mobileText != T::None ? step.mobileText : step.text), FontKind::Body, 10.5f, cSub(), {14, cs.height - 28}, {0.f, 1.f}, card,
               cs.width - 28);
 
         int count = static_cast<int>(steps.size());
@@ -1374,13 +1382,13 @@ protected:
         button({cs.width - 14 - 46, 6, 46, 20}, [this, last](CCDrawNode* bd, CCNode* face) {
             auto sz = face->getContentSize();
             roundRect(bd, {0, 0, sz.width, sz.height}, sz.height / 2, c4(cAccent()));
-            label(last ? "Done" : "Next", FontKind::Display, 10.f, ccc3(255, 255, 255), sz / 2, {.5f, .5f}, face);
+            label(tr(last ? T::TutDone : T::TutNext), FontKind::Display, 10.f, ccc3(255, 255, 255), sz / 2, {.5f, .5f}, face, sz.width - 4);
         }, [this] { goToStep(m_tut + 1); }, 1.08f, menu);
         if (!last) {
             button({cs.width - 14 - 46 - 6 - 38, 6, 38, 20}, [this](CCDrawNode* bd, CCNode* face) {
                 auto sz = face->getContentSize();
                 surface(bd, {0, 0, sz.width, sz.height}, sz.height / 2, surfaceInset());
-                label("Skip", FontKind::Body, 10.5f, cSub(), sz / 2, {.5f, .5f}, face);
+                label(tr(T::TutSkip), FontKind::Body, 10.5f, cSub(), sz / 2, {.5f, .5f}, face, sz.width - 4);
             }, [this] { finishTutorial(); }, 1.08f, menu);
         }
 
@@ -1618,11 +1626,14 @@ protected:
         stepPan(dt);
         if (m_tut >= 0) tutorialFrame(dt);
         m_clock += dt;
-        if (!m_dirty && m_tab == 0 && m_clock >= .1f) {
+        if (!m_dirty && m_clock >= .1f) {
             m_clock = 0.f;
-            auto live = aa::liveView();
-            if (live.active != m_seenActive || live.enabled != m_seenEnabled || aa::eventCount() != m_seenLog) m_dirty = true;
-            else if (m_cpsLabel) m_cpsLabel->setString(cpsText(live).c_str());
+            if (aa::currentLanguage() != g_lang) m_dirty = true; // the Language setting changed
+            else if (m_tab == 0) {
+                auto live = aa::liveView();
+                if (live.active != m_seenActive || live.enabled != m_seenEnabled || aa::eventCount() != m_seenLog) m_dirty = true;
+                else if (m_cpsLabel) m_cpsLabel->setString(cpsText(live).c_str());
+            }
         }
         if (m_dirty) {
             m_dirty = false;

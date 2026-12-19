@@ -84,8 +84,9 @@ std::deque<std::string> g_log;
 unsigned g_logCount = 0;
 
 template <class... Args>
-void note(fmt::format_string<Args...> f, Args&&... args) {
-    g_log.push_back(fmt::format(f, std::forward<Args>(args)...));
+void note(aa::TextId id, Args&&... args) {
+    auto lang = aa::currentLanguage();
+    g_log.push_back(fmt::format(fmt::runtime(aa::text(lang, id)), std::forward<Args>(args)...));
     if (g_log.size() > 40) g_log.pop_front();
     ++g_logCount;
 }
@@ -195,9 +196,9 @@ void loadLevelProfiles() {
     if (!raw.empty() && !ok) {
         if (raw.size() <= aa::ProfileStore::kMaxText) {
             mod->setSavedValue<std::string>("level-profiles-v1-backup", raw);
-            note("level profiles could not be read - a backup was kept");
+            note(aa::TextId::LogProfilesReadFailed);
         }
-        else note("level profiles were too large to read - started fresh");
+        else note(aa::TextId::LogProfilesTooLarge);
     }
     if (!g_profiles.hasDefaults()) {
         g_profiles.setDefaults(captureProfileValues());
@@ -246,8 +247,8 @@ bool profileFlush(void* owner, bool force) {
     if (!g_profiles.put({g_profileKey, g_profileName, values})) {
         if (!g_profileWarnedFull) {
             g_profileWarnedFull = true;
-            note("too many level profiles - this level was not saved");
-            Notification::create("Alt Flow: level profile limit reached", NotificationIcon::Warning, 2.f)->show();
+            note(aa::TextId::LogTooManyProfiles);
+            aa::toast(aa::TextId::NotifProfileLimit, aa::ToastKind::Warning, 2.f);
         }
         return false;
     }
@@ -329,12 +330,12 @@ void clearAssistState() {
     g_sent.reset(now());
 }
 
-void stop(GJBaseGameLayer* layer, char const* why) {
+void stop(GJBaseGameLayer* layer, std::string const& why) {
     if (!g_active) return;
     g_active = false;
     g_ctl.pause(); // the steered pulse train starts fresh next time
     g_stoppedAt = now();
-    note("handed back{} - {:.1f}s - {} clicks", why, now() - g_since, g_clicks);
+    note(aa::TextId::LogHandedBack, why, now() - g_since, g_clicks);
     if (g_down != g_userHeld) send(layer, g_userHeld);
 }
 
@@ -438,7 +439,7 @@ aa::LiveView aa::liveView() {
         if (g_active) {
             int dir = waveDir(pl->m_player1);
             v.straight = flyingLevel(m, dir);
-            if (dir != 0) v.path = dir > 0 ? "Climbing" : "Falling";
+            if (dir != 0) v.path = aa::text(aa::currentLanguage(), dir > 0 ? aa::TextId::PathClimbing : aa::TextId::PathFalling);
         }
     }
     return v;
@@ -539,8 +540,12 @@ void aa::toggleAssist() {
     bool on = !Mod::get()->getSettingValue<bool>("enabled");
     Mod::get()->setSettingValue<bool>("enabled", on);
     g_cfg.enabled = on;
-    note("assist {}", on ? "on" : "off");
-    Notification::create(on ? "Alt Flow on" : "Alt Flow off", NotificationIcon::Info, .8f)->show();
+    note(on ? aa::TextId::LogAssistOn : aa::TextId::LogAssistOff);
+    aa::toast(on ? aa::TextId::NotifAltFlowOn : aa::TextId::NotifAltFlowOff, aa::ToastKind::Info, .8f);
+}
+
+aa::Lang aa::currentLanguage() {
+    return aa::langFromKey(Mod::get()->getSettingValue<std::string>("language"));
 }
 
 // The theme is picked in the panel now and kept in the saved value "theme" (classic, frosted or
@@ -620,8 +625,10 @@ class $modify(AAGameLayer, GJBaseGameLayer) {
                 g_clicks = 1;
                 g_lastMode = mode;
                 bool level = !steer && tilt == 0 && g_cfg.straight && flyingMode(mode);
-                note("took over at {:.0f} cps - {}{}", g_detector.rate(needed), kModeKeys[mode],
-                     steer ? ", steering" : tilt > 0 ? ", climbing" : tilt < 0 ? ", falling" : level ? ", flying straight" : "");
+                auto lang = aa::currentLanguage();
+                auto suffix = steer ? aa::TextId::LogSteering : tilt > 0 ? aa::TextId::LogClimbing : tilt < 0 ? aa::TextId::LogFalling
+                            : level ? aa::TextId::LogFlyingStraight : aa::TextId::None;
+                note(aa::TextId::LogTookOver, g_detector.rate(needed), aa::modeText(lang, static_cast<int>(mode)), aa::text(lang, suffix));
                 return GJBaseGameLayer::handleButton(down, button, isPlayer1);
             }
         }
@@ -644,12 +651,13 @@ class $modify(AAGameLayer, GJBaseGameLayer) {
             if (tick != g_lastTick) { // once per tick (half-tick calls share one)
                 g_lastTick = tick;
                 Mode mode = modeOf(pl->m_player1);
-                if (!g_cfg.enabled) stop(this, " - switched off");
-                else if (!g_cfg.modeOn[mode]) stop(this, fmt::format(" - {} is off", kModeKeys[mode]).c_str());
+                auto lang = aa::currentLanguage();
+                if (!g_cfg.enabled) stop(this, aa::text(lang, aa::TextId::LogSwitchedOff));
+                else if (!g_cfg.modeOn[mode]) stop(this, fmt::format(fmt::runtime(aa::text(lang, aa::TextId::LogModeOff)), aa::modeText(lang, static_cast<int>(mode))));
                 else {
                     g_cps = cpsFor(mode);
                     if (mode != g_lastMode) {
-                        note("{} -> {} - {:.0f} cps", kModeKeys[g_lastMode], kModeKeys[mode], g_cps);
+                        note(aa::TextId::LogModeSwitch, aa::modeText(lang, g_lastMode), aa::modeText(lang, static_cast<int>(mode)), g_cps);
                         g_lastMode = mode;
                     }
                     bool steer = mode == Wave && g_cfg.waveControl;
@@ -676,6 +684,7 @@ class $modify(AAPlayLayer, PlayLayer) {
         int labelCps = 0;
         int labelOff = 0;                // 0 none, 1 assist off, 2 mode off
         bool labelLevel = false;
+        aa::Lang labelLang = aa::Lang::English; // language the label font was built for
     };
 
     // The level setup: take this level's profile and add the CPS label. Some builds do not call
@@ -688,10 +697,12 @@ class $modify(AAPlayLayer, PlayLayer) {
         readSettings();
         // the mod used to be called alternate.altflow: if that copy is still installed too, both would click at once
         if (auto old = Loader::get()->getLoadedMod("alternate.altflow"); old && old->isOrWillBeEnabled()) {
-            note("the old copy (alternate.altflow) is still on: delete it, or two assists click at once");
-            Notification::create("Alt Flow: delete the old alternate.altflow, two copies click at once", NotificationIcon::Warning, 4.f)->show();
+            note(aa::TextId::LogOldCopy);
+            aa::toast(aa::TextId::NotifOldCopy, aa::ToastKind::Warning, 4.f);
         }
-        auto label = CCLabelBMFont::create("0 cps", "bigFont.fnt");
+        auto lang = aa::currentLanguage();
+        auto label = CCLabelBMFont::create(fmt::format(fmt::runtime(aa::text(lang, aa::TextId::HudCps)), 0, "").c_str(), aa::fontFor(lang, true));
+        m_fields->labelLang = lang;
         label->setScale(.4f);
         label->setAnchorPoint({0.f, 0.f});
         label->setPosition({6.f, 6.f});
@@ -717,6 +728,12 @@ class $modify(AAPlayLayer, PlayLayer) {
         int shown = g_active ? 1 : 0;
         int dir = 0, off = 0, cps = 0;
         bool level = false;
+        auto lang = aa::currentLanguage();
+        if (m_fields->labelLang != lang) {
+            m_fields->labelLang = lang;
+            aa::setLabelFont(label, aa::fontFor(lang, true));
+            m_fields->labelMode = -1; // rebuild the text with the new font and words
+        }
         if (g_active) {
             Mode mode = modeOf(m_player1);
             dir = waveDir(m_player1);
@@ -730,12 +747,12 @@ class $modify(AAPlayLayer, PlayLayer) {
         }
         if (m_fields->labelMode != shown || m_fields->labelDir != dir || m_fields->labelLevel != level || m_fields->labelCps != cps || m_fields->labelOff != off) {
             if (shown) {
-                auto path = dir > 0 ? "climbing" : dir < 0 ? "falling" : level ? "straight" : "assist";
-                label->setString(fmt::format("{} {} cps", path, cps).c_str());
+                auto pathId = dir > 0 ? aa::TextId::HudClimbing : dir < 0 ? aa::TextId::HudFalling : level ? aa::TextId::HudStraight : aa::TextId::HudAssist;
+                label->setString(fmt::format(fmt::runtime(aa::text(lang, pathId)), cps).c_str());
             }
             else {
-                auto suffix = off == 1 ? "  (assist off)" : off == 2 ? "  (not this mode)" : "";
-                label->setString(fmt::format("{} cps{}", cps, suffix).c_str());
+                auto suffixId = off == 1 ? aa::TextId::HudOffAssist : off == 2 ? aa::TextId::HudOffMode : aa::TextId::None;
+                label->setString(fmt::format(fmt::runtime(aa::text(lang, aa::TextId::HudCps)), cps, aa::text(lang, suffixId)).c_str());
             }
             m_fields->labelMode = shown;
             m_fields->labelDir = dir;
@@ -755,14 +772,14 @@ class $modify(AAPlayLayer, PlayLayer) {
 
     void resetLevel() {
         profileFlush(this, false); // keep the last settings before the attempt starts again
-        if (g_active) note("handed back - restart - {} clicks", g_clicks);
+        if (g_active) note(aa::TextId::LogRestart, g_clicks);
         clearAssistState();
         PlayLayer::resetLevel();
     }
 
     void levelComplete() {
         profileFlush(this, false); // the level is over: save its settings before the end screen
-        if (g_active) note("handed back - complete - {} clicks", g_clicks);
+        if (g_active) note(aa::TextId::LogComplete, g_clicks);
         clearAssistState();
         PlayLayer::levelComplete();
     }

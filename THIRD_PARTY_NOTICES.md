@@ -38,6 +38,16 @@ SOFTWARE.
 The GPU glass pipeline was also modelled on Afterflow's `glass::Batch` (see the comments in
 `src/LiquidGlassPanel.cpp`). No Afterflow source files are included in this repository.
 
+## Noto Sans
+
+- Source: https://github.com/notofonts/noto-fonts (Noto Sans Regular and Noto Sans SemiBold)
+- Used for: the bundled bitmap fonts `resources/altflow-body.fnt` / `.png` (Regular) and
+  `resources/altflow-display.fnt` / `.png` (SemiBold). They carry accented Latin, Latin
+  Extended-A, Cyrillic and Turkish letters for every language other than English, and were
+  rendered to AngelCode BMFont atlases at 48 px with Pillow. English keeps Geometry Dash's own
+  fonts and does not use them.
+- License: SIL Open Font License 1.1; the full text is in `resources/NotoSans_LICENSE.txt`.
+
 ## ful1e5/Bibata_Cursor
 
 - Source: https://github.com/ful1e5/Bibata_Cursor

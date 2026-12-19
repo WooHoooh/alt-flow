@@ -2,9 +2,12 @@
 
 // What the game half (main.cpp) and the control panel (panel.cpp) share.
 
+#include "localization.hpp"
+
 #include <cstddef>
 #include <deque>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace aa {
@@ -29,6 +32,24 @@ void clearLog();
 void toggleAssist();
 void togglePanel();
 bool panelOpen(); // the control panel is on screen (the draggable pause button ignores touches then)
+
+// The language picked in the mod's Language setting (main.cpp reads the setting).
+Lang currentLanguage();
+
+// A short message shown in Geode's notification style. English uses Geode's own font;
+// other languages swap in the bundled Noto Sans font so accents and Cyrillic draw cleanly.
+enum class ToastKind { Info, Success, Warning };
+void toast(TextId id, ToastKind kind, float seconds);
+
+// Put a bitmap font on a label whatever its Geode version calls the setter.
+// Geode 6 uses geode::Label::setFont; Geode 5 uses CCLabelBMFont's font file setter.
+template <class LabelT>
+inline void setLabelFont(LabelT* label, char const* font) {
+    if (!label || !font) return;
+    if constexpr (requires { label->setFont(font); }) label->setFont(font);
+    else if constexpr (requires { label->setFntFile(font); }) label->setFntFile(font);
+    else if constexpr (requires { label->setFNTFile(font); }) label->setFNTFile(font);
+}
 
 // Per-level profiles (main.cpp). A level keeps its own gameplay settings; a level without one
 // uses the default. The panel calls these when it saves, resets or closes.

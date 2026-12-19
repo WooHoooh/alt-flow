@@ -1,3 +1,10 @@
+# v2.11.0
+- **Nine languages.** A new **Language** setting under **General** translates Alt Flow into Portuguese (Brazil), Spanish, Russian, German, French, Italian, Polish and Turkish. English stays the default.
+- **What is translated.** The whole control panel (tabs, Live status and activity feed, Speed, Modes, Wave, Saved levels, hints, theme names and buttons), every tutorial step, Geode notifications, event-log lines, the CPS label in the level and the updater's download progress, errors and restart countdown. Switch modes, logs and saved values stay unchanged, so profiles and settings carry over.
+- **Bundled Noto Sans fonts.** English keeps Geometry Dash's own fonts and the original look. Other languages use bundled Noto Sans Regular and SemiBold bitmap fonts with Latin accents, Latin Extended-A and Cyrillic, so translated text draws cleanly instead of showing blank glyphs. The fonts are under the SIL Open Font License 1.1 (see `THIRD_PARTY_NOTICES.md`).
+- **What stays English.** The update offer popup (Dismiss / Update), the release notes and Geode's own settings window stay in English, because Geometry Dash's alert layer and settings labels use ASCII-only fonts.
+- **Panel updates at once.** Changing the language rebuilds the open panel within a moment and resets its font measurements; the CPS label switches its font on the next frame. The tutorial keeps its short three-line layout in every language.
+
 # v2.10.0
 - **Saved levels page.** A new **Saved** tab lists every level that has its own saved settings, with its trigger CPS. Delete one level with two taps on **Delete**, or clear every saved level with two taps on **Clear all**. Deleting the level you are in resets it to the default settings; the default stays as you set it.
 - **Release notes in the update offer.** The update popup now shows what is new in the new version, from the GitHub release notes. Long notes scroll. If a release has no notes, the popup still shows the version numbers.

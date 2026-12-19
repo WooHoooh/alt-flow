@@ -47,6 +47,11 @@ The glass lens maths follows [OverShifted/LiquidGlass](https://github.com/OverSh
 ## Level profiles
 Each level remembers its own gameplay settings. Open the panel in a level and use **Save** or **Reset level** on the Live page; edits also save by themselves when you close the panel, restart the level, finish it or leave it. **Reset level** deletes that level's profile and puts the default back, after a second tap. Levels without a profile use your default settings, which are what you have set outside a level. Levels are identified by their level ID and classic/platformer flag, not their name; levels saved on the device have their own ID space, and a level with no ID uses a hash of its level data. Profiles are kept in the mod's saved data. The **Saved** tab in the panel lists every saved level with its trigger CPS. Delete one with two taps on **Delete**, or remove every saved level with two taps on **Clear all**. Deleting the level you are in resets it to the default settings; the default stays as you set it.
 
+## Languages
+Pick the language in the mod's **Language** setting under **General**: English, Portuguese (Brazil), Spanish, Russian, German, French, Italian, Polish or Turkish. The panel, tutorial, notifications, CPS label and update progress screen use it. The change is picked up the next time the panel looks at its settings (open panel rebuilds itself within 0.1 s; a closed panel uses it when opened again).
+
+English is the default and keeps Geometry Dash's own fonts, so its look is unchanged. Other languages use the bundled Noto Sans bitmap fonts, which carry accents, Cyrillic and Turkish letters. The update offer popup (Dismiss / Update) and Geode's own settings window stay in English because Geometry Dash's alert layer and settings labels use ASCII-only fonts. If a saved profile name or level name has letters outside Latin, Latin Extended-A and Cyrillic, those letters fall back to blanks in the bundled font.
+
 ## Releases and the updater
 The in-game updater reads your latest GitHub release. For it to offer an update, publish a release whose tag is newer than the installed version (for example `v2.0.1`) and attach the files `lumin.altflow.geode` and `lumin.altflow-2.2081.geode` to it. The update popup shows the changelog part of the release body as short notes above Dismiss and Update; long notes scroll. `src/updater.cpp` stands alone: delete that file and the mod builds without the updater.
 
@@ -56,6 +61,7 @@ The tutorial pointer is rendered from [Bibata Cursor](https://github.com/ful1e5/
 ```
 c++ -std=c++20 tests/assist_test.cpp && ./a.out     # prints: assist_test: ok
 c++ -std=c++20 tests/theme_test.cpp && ./a.out      # prints: theme_test: ok
+c++ -std=c++20 tests/localization_test.cpp -o localization_test && ./localization_test
 python3 tools/preflight.py
 python3 tools/check_package.py path/to/the/built.geode
 ```
