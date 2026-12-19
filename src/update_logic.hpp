@@ -51,6 +51,37 @@ inline std::string plain(std::string_view version) {
     return std::string(version);
 }
 
+namespace detail {
+
+inline int hexValue(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
+inline void appendUtf8(std::string& out, unsigned cp) {
+    if (cp <= 0x7Fu) out += static_cast<char>(cp);
+    else if (cp <= 0x7FFu) {
+        out += static_cast<char>(0xC0u | (cp >> 6));
+        out += static_cast<char>(0x80u | (cp & 0x3Fu));
+    }
+    else if (cp <= 0xFFFFu) {
+        out += static_cast<char>(0xE0u | (cp >> 12));
+        out += static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu));
+        out += static_cast<char>(0x80u | (cp & 0x3Fu));
+    }
+    else if (cp <= 0x10FFFFu) {
+        out += static_cast<char>(0xF0u | (cp >> 18));
+        out += static_cast<char>(0x80u | ((cp >> 12) & 0x3Fu));
+        out += static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu));
+        out += static_cast<char>(0x80u | (cp & 0x3Fu));
+    }
+    else out += '?';
+}
+
+} // namespace detail
+
 // The text value of "key": "value" in a JSON document, starting the search at `from`. Empty if absent.
 // (GitHub's release JSON is plain enough that this is all that's needed, and it doesn't depend on a JSON library.)
 inline std::string field(std::string_view json, std::string_view key, size_t from = 0, size_t* after = nullptr) {
@@ -72,6 +103,174 @@ inline std::string field(std::string_view json, std::string_view key, size_t fro
         at = json.find(needle, at + needle.size());
     }
     return "";
+}
+
+// The decoded text value of "key": "value" in a JSON document. JSON escapes (newlines, quotes,
+// backslashes, \uXXXX and surrogate pairs) are decoded. Empty if the field is missing or broken.
+inline std::string stringField(std::string_view json, std::string_view key, size_t from = 0) {
+    std::string needle = "\"" + std::string(key) + "\"";
+    size_t at = json.find(needle, from);
+    while (at != std::string_view::npos) {
+        size_t i = at + needle.size();
+        while (i < json.size() && (json[i] == ' ' || json[i] == '\n' || json[i] == '\r' || json[i] == '\t')) ++i;
+        if (i < json.size() && json[i] == ':') {
+            ++i;
+            while (i < json.size() && (json[i] == ' ' || json[i] == '\n' || json[i] == '\r' || json[i] == '\t')) ++i;
+            if (i < json.size() && json[i] == '"') {
+                ++i;
+                std::string out;
+                while (i < json.size()) {
+                    char c = json[i++];
+                    if (c == '"') return out;
+                    if (c != '\\') {
+                        out += c;
+                        continue;
+                    }
+                    if (i >= json.size()) return "";
+                    char esc = json[i++];
+                    if (esc == '"' || esc == '\\' || esc == '/') out += esc;
+                    else if (esc == 'b') out += '\b';
+                    else if (esc == 'f') out += '\f';
+                    else if (esc == 'n') out += '\n';
+                    else if (esc == 'r') out += '\r';
+                    else if (esc == 't') out += '\t';
+                    else if (esc == 'u') {
+                        auto readHex4 = [&](size_t pos, unsigned& value) {
+                            if (pos + 4 > json.size()) return false;
+                            value = 0;
+                            for (int k = 0; k < 4; ++k) {
+                                int h = detail::hexValue(json[pos + static_cast<size_t>(k)]);
+                                if (h < 0) return false;
+                                value = value * 16u + static_cast<unsigned>(h);
+                            }
+                            return true;
+                        };
+                        unsigned cp = 0;
+                        if (!readHex4(i, cp)) return out;
+                        i += 4;
+                        if (cp >= 0xD800u && cp <= 0xDBFFu && i + 6 <= json.size() && json[i] == '\\' && json[i + 1] == 'u') {
+                            unsigned low = 0;
+                            if (readHex4(i + 2, low) && low >= 0xDC00u && low <= 0xDFFFu) {
+                                cp = 0x10000u + ((cp - 0xD800u) << 10) + (low - 0xDC00u);
+                                i += 6;
+                            }
+                            else cp = 0xFFFDu;
+                        }
+                        else if (cp >= 0xD800u && cp <= 0xDFFFu) cp = 0xFFFDu;
+                        detail::appendUtf8(out, cp);
+                    }
+                }
+                return ""; // a string that never closes is not usable
+            }
+        }
+        at = json.find(needle, at + needle.size());
+    }
+    return "";
+}
+
+// The short release notes from GitHub's Markdown release body: the changelog lines before the
+// packages and install lists, with Markdown marks removed. Empty if the release has no notes.
+inline std::string releaseNotes(std::string_view body, std::size_t maxChars = 560) {
+    auto asciiLower = [](std::string_view text) {
+        std::string out;
+        out.reserve(text.size());
+        for (char c : text) out += (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c;
+        return out;
+    };
+    auto cleanLine = [&](std::string_view raw) {
+        bool bullet = raw.size() >= 2 && (raw[0] == '-' || raw[0] == '*' || raw[0] == '+') && raw[1] == ' ';
+        if (bullet) raw.remove_prefix(2);
+        while (!raw.empty() && (raw.front() == ' ' || raw.front() == '\t' || raw.front() == '#')) raw.remove_prefix(1);
+        std::string linked;
+        for (std::size_t i = 0; i < raw.size();) {
+            if (raw[i] == '[') {
+                auto close = raw.find(']', i + 1);
+                if (close != std::string_view::npos && close + 1 < raw.size() && raw[close + 1] == '(') {
+                    auto paren = raw.find(')', close + 2);
+                    if (paren != std::string_view::npos) {
+                        linked.append(raw.substr(i + 1, close - i - 1));
+                        i = paren + 1;
+                        continue;
+                    }
+                }
+            }
+            linked += raw[i++];
+        }
+        std::string text;
+        for (std::size_t i = 0; i < linked.size();) {
+            if (i + 1 < linked.size() && ((linked[i] == '*' && linked[i + 1] == '*') || (linked[i] == '_' && linked[i + 1] == '_'))) {
+                i += 2;
+                continue;
+            }
+            if (linked[i] == '`') {
+                ++i;
+                continue;
+            }
+            text += linked[i++];
+        }
+        std::string out;
+        bool space = false;
+        for (char c : text) {
+            if (c == ' ' || c == '\t') {
+                if (!out.empty()) space = true;
+            }
+            else {
+                if (space) out += ' ';
+                space = false;
+                out += c;
+            }
+        }
+        if (bullet && !out.empty()) return "- " + out;
+        return out;
+    };
+
+    std::string out;
+    bool haveNotes = false;
+    std::size_t at = 0;
+    while (at <= body.size() && out.size() <= maxChars) {
+        auto end = body.find('\n', at);
+        if (end == std::string_view::npos) end = body.size();
+        std::string_view raw = body.substr(at, end - at);
+        at = end + 1;
+        while (!raw.empty() && (raw.back() == '\r' || raw.back() == ' ' || raw.back() == '\t')) raw.remove_suffix(1);
+        while (!raw.empty() && (raw.front() == ' ' || raw.front() == '\t')) raw.remove_prefix(1);
+        if (raw.empty()) continue;
+        std::string lower = asciiLower(raw);
+        if (lower == "**packages**" || lower == "**install**" || lower == "packages" || lower == "install") break;
+        bool bullet = raw.size() >= 2 && (raw[0] == '-' || raw[0] == '*' || raw[0] == '+') && raw[1] == ' ';
+        if (!haveNotes && !bullet) {
+            if (raw[0] == '#' || (raw.size() >= 4 && raw.starts_with("**") && raw.ends_with("**"))) continue;
+        }
+        std::string line = cleanLine(raw);
+        if (line.empty()) continue;
+        if (!out.empty()) out += '\n';
+        out += line;
+        haveNotes = true;
+    }
+    if (out.empty()) return "";
+    if (out.size() > maxChars) {
+        constexpr std::string_view dots = "...";
+        if (maxChars <= dots.size()) return std::string(dots.substr(0, maxChars));
+        std::size_t cut = maxChars - dots.size();
+        while (cut > 0 && cut < out.size() && (static_cast<unsigned char>(out[cut]) & 0xC0u) == 0x80u) --cut;
+        auto soft = out.rfind('\n', cut);
+        if (soft == std::string::npos || soft < cut / 2) soft = out.rfind(' ', cut);
+        if (soft != std::string::npos && soft >= cut / 2) cut = soft;
+        while (cut > 0 && (out[cut - 1] == ' ' || out[cut - 1] == '\n')) --cut;
+        out.resize(cut);
+        out += dots;
+    }
+    return out;
+}
+
+// The update offer: version numbers, plus the release notes when the release has them.
+inline std::string offerText(std::string_view installed, std::string_view latest, std::string_view notes) {
+    std::string out = "v" + plain(installed) + " installed. Latest is v" + plain(latest) + ".";
+    if (!notes.empty()) {
+        out += "\n\nWhat's new:\n";
+        out += notes;
+    }
+    return out;
 }
 
 // The release file for this game version. GD 2.2081 runs the Geode 5 build of the mod, which is a

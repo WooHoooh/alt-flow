@@ -1,3 +1,7 @@
+# v2.10.0
+- **Saved levels page.** A new **Saved** tab lists every level that has its own saved settings, with its trigger CPS. Delete one level with two taps on **Delete**, or clear every saved level with two taps on **Clear all**. Deleting the level you are in resets it to the default settings; the default stays as you set it.
+- **Release notes in the update offer.** The update popup now shows what is new in the new version, from the GitHub release notes. Long notes scroll. If a release has no notes, the popup still shows the version numbers.
+
 # v2.9.0
 - **Motion blur on the tutorial cursor.** As the pointer glides to the next control, a soft trail of fading copies follows behind it and matches its direction. The trail fades away when the pointer rests.
 

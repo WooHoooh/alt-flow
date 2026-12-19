@@ -74,6 +74,34 @@ void testAssetChoice() {
     check(aa::update::assetName("") == "lumin.altflow.geode", "an unknown version gets the current package");
 }
 
+void testReleaseNotes() {
+    constexpr char const* withBody = R"JSON({
+      "tag_name": "v2.10.0",
+      "body": "**Alt Flow v2.10.0**\n\n- **Saved levels page.** See and delete saved levels.\n- **Update offer.** Shows what's new.\n\n**packages**\n- `lumin.altflow.geode` - GD 2.2091"
+    })JSON";
+    auto decoded = aa::update::stringField(withBody, "body");
+    check(decoded.find("\n\n- **Saved levels page.**") != std::string::npos, "the release body is decoded from JSON");
+    auto notes = aa::update::releaseNotes(decoded);
+    check(notes == "- Saved levels page. See and delete saved levels.\n- Update offer. Shows what's new.",
+          "release notes are cleaned and stop before the package list");
+    auto offer = aa::update::offerText("v2.9.0", "v2.10.0", notes);
+    check(offer == "v2.9.0 installed. Latest is v2.10.0.\n\nWhat's new:\n" + notes,
+          "the update offer shows the version numbers and the notes");
+    check(aa::update::offerText("v2.9.0", "v2.10.0", "") == "v2.9.0 installed. Latest is v2.10.0.",
+          "an update offer without notes still shows the versions");
+    check(aa::update::releaseNotes("**Alt Flow v2**\n\n**packages**\n- x").empty(),
+          "a release with no notes gives no notes");
+
+    auto escaped = aa::update::stringField(R"({"body": "Line\n\"quoted\" \\ \u00e9 \uD83D\uDE00"})", "body");
+    check(escaped == "Line\n\"quoted\" \\ \xC3\xA9 \xF0\x9F\x98\x80",
+          "JSON escapes and unicode are decoded");
+    check(aa::update::releaseNotes("- **Bold** and `code` and [link](https://example.com)  spaces") ==
+              "- Bold and code and link spaces",
+          "markdown marks are removed and spaces collapse");
+    auto cut = aa::update::releaseNotes("- " + std::string(700, 'a'), 60);
+    check(cut.size() <= 60 && cut.ends_with("..."), "long notes are cut cleanly with three dots");
+}
+
 void testWords() {
     check(aa::update::progressText(1.0 * 1048576, 2.0 * 1048576, 1048576) ==
               "Downloading: 50% (1.0 MB / 2.0 MB) @ 1.0 MB/s",
@@ -205,6 +233,7 @@ int main() {
     testVersions();
     testReleaseAnswer();
     testAssetChoice();
+    testReleaseNotes();
     testWords();
     testPackageValidation();
     if (g_failed) {

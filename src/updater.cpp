@@ -363,8 +363,16 @@ public:
             m_url = url;
             m_alertPending = true;
             log::info("Alt Flow update available: '{}' -> '{}'", mine, tag);
-            auto text = fmt::format("Alt Flow is outdated. v{} installed, latest is {}", aa::update::plain(mine), aa::update::plain(tag));
-            FLAlertLayer::create(this, "Alt Flow is Outdated", text.c_str(), "Dismiss", "Update")->show();
+            auto notesBody = aa::update::stringField(json, "body");
+            auto notes = aa::update::releaseNotes(notesBody);
+            auto text = aa::update::offerText(mine, tag, notes);
+            if (notes.empty()) {
+                FLAlertLayer::create(this, "Alt Flow is Outdated", text.c_str(), "Dismiss", "Update")->show();
+            }
+            else {
+                // long notes scroll instead of running off the screen
+                FLAlertLayer::create(this, "Alt Flow is Outdated", text.c_str(), "Dismiss", "Update", 330.f, true, 185.f, 1.f)->show();
+            }
         });
     }
 

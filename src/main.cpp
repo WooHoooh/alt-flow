@@ -487,6 +487,54 @@ void aa::refreshDefaultProfile() {
     saveLevelProfiles();
 }
 
+std::vector<aa::SavedLevelProfile> aa::savedLevelProfiles() {
+    if (!g_profilesLoaded) loadLevelProfiles();
+    std::vector<SavedLevelProfile> out;
+    out.reserve(g_profiles.size());
+    for (auto const& [key, profile] : g_profiles.levels()) out.push_back({key, profile.name, profile.values.trigger});
+    auto lower = [](std::string s) {
+        for (char& c : s) {
+            if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+        }
+        return s;
+    };
+    std::sort(out.begin(), out.end(), [&](SavedLevelProfile const& a, SavedLevelProfile const& b) {
+        std::string an = lower(a.name), bn = lower(b.name);
+        if (an != bn) return an < bn;
+        return a.key < b.key;
+    });
+    return out;
+}
+
+bool aa::deleteSavedLevelProfile(std::string const& key) {
+    if (!g_profilesLoaded) loadLevelProfiles();
+    if (!g_profileOwner) {
+        if (auto pl = PlayLayer::get(); pl && pl->m_level) profileBegin(pl->m_level, pl);
+    }
+    if (!g_profiles.remove(key)) return false;
+    saveLevelProfiles();
+    if (g_profileOwner && key == g_profileKey) {
+        applyProfileValues(g_profiles.defaults());
+        g_profileSaved = g_profiles.defaults();
+    }
+    return true;
+}
+
+std::size_t aa::clearSavedLevelProfiles() {
+    if (!g_profilesLoaded) loadLevelProfiles();
+    if (!g_profileOwner) {
+        if (auto pl = PlayLayer::get(); pl && pl->m_level) profileBegin(pl->m_level, pl);
+    }
+    std::size_t removed = g_profiles.clearLevels();
+    if (removed == 0) return 0;
+    saveLevelProfiles();
+    if (g_profileOwner) {
+        applyProfileValues(g_profiles.defaults());
+        g_profileSaved = g_profiles.defaults();
+    }
+    return removed;
+}
+
 void aa::toggleAssist() {
     bool on = !Mod::get()->getSettingValue<bool>("enabled");
     Mod::get()->setSettingValue<bool>("enabled", on);

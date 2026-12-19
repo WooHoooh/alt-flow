@@ -47,7 +47,8 @@ std::string runningVersion() { return versionOf(*Mod::get()); }
 
 constexpr char const* kModes[] = {"cube", "ship", "ball", "ufo", "wave", "robot", "spider", "swing"};
 constexpr char const* kModeNames[] = {"Cube", "Ship", "Ball", "UFO", "Wave", "Robot", "Spider", "Swing"};
-constexpr char const* kTabs[] = {"Live", "Speed", "Modes", "Wave"};
+constexpr char const* kTabs[] = {"Live", "Speed", "Modes", "Wave", "Saved"};
+constexpr int kTabCount = 5;
 
 struct Stepper {
     char const* key;
@@ -243,7 +244,7 @@ CCRect closeRect() { return {W - PAD - 24, H - HEAD / 2 - 12, 24, 24}; }
 CCRect resetPosRect() { return {masterRect().getMinX() - 8 - 22, H - HEAD / 2 - 11, 22, 22}; }
 CCRect gripRect() { return {kGripX - 6, H - HEAD / 2 - 8, 18, 16}; }
 CCRect tabsRect() { return {PAD, H - HEAD - 8 - 26, W - 2 * PAD, 26}; }
-float tabSlot() { return (tabsRect().size.width - 6) / 4; }
+float tabSlot() { return (tabsRect().size.width - 6) / kTabCount; }
 float tabCenterX(int tab) { return tabsRect().getMinX() + 3 + tabSlot() * (tab + .5f); }
 // The theme row sits in the band between the tabs and the content, so the content rects stay put.
 CCRect themeRowRect() { return {PAD, TOP + 6, W - 2 * PAD, 22}; }
@@ -261,6 +262,7 @@ CCRect pathTileRect(int i) {
     return {PAD + i * (w + 8), TOP - 6 - 22 - 8 - h, w, h};
 }
 CCRect angleRowRect() { return {PAD, TOP - 6 - 22 - 8 - 54 - 8 - 22, W - 2 * PAD, 22}; }
+CCRect savedRowRect(int i) { return {PAD, TOP - 24 - 21 - i * 24, W - 2 * PAD, 21}; }
 CCRect settingsRect() { return {W - PAD - 82, 5, 82, 20}; }
 CCRect resetRect() { return {W - PAD - 82 - 8 - 112, 5, 112, 20}; }
 CCRect levelResetRect() { return {W - PAD - 82 - 8 - 74, 5, 74, 20}; }
@@ -287,7 +289,7 @@ std::vector<TutorialStep> const& tutorialSteps() {
         {0, helpRect(), "Replay", "Tap ? any time to watch\nthis tour again.", nullptr},
         {0, gripRect(), "Move the panel",
          "After the tour, grab the dots\nor any empty part of the card\nto move the panel.", nullptr},
-        {0, tabsRect(), "Four pages", "Live, Speed, Modes and Wave.\nTap one to switch pages.", nullptr},
+        {0, tabsRect(), "Five pages", "Live, Speed, Modes, Wave\nand Saved. Tap one to switch\npages.", nullptr},
         {0, statusCardRect(), "Live", "Your CPS while you play. It\nturns green and shows the\nassist's speed when it's on.", nullptr},
         {0, {activityRect().getMinX(), TOP - 62, activityRect().size.width, 62}, "Activity",
          "Every takeover and hand-back\nshows up here, with how long\nit lasted and its clicks.", nullptr},
@@ -374,6 +376,10 @@ protected:
     bool m_seenEnabled = true;
     float m_profileCheck = aa::kProfileSaveInterval; // keeps the default or the level profile in step with the settings
     float m_resetArm = 0.f;      // "Reset level" waits this long for a second tap
+    int m_savedPage = 0;         // the Saved page currently shown
+    float m_savedArm = 0.f;      // Delete and Clear all wait this long for a second tap
+    std::string m_savedArmKey;   // the saved level waiting for its second Delete tap
+    bool m_savedArmClear = false; // Clear all is waiting for its second tap
     // tutorial: step (-1 = off), spotlight easing toward its goal
     int m_tut = -1;
     float m_tutTime = 0.f;
@@ -827,7 +833,8 @@ protected:
             case 0: liveTab(); break;
             case 1: speedTab(); break;
             case 2: modesTab(); break;
-            default: waveTab(); break;
+            case 3: waveTab(); break;
+            default: savedTab(); break;
         }
         footer();
         if (m_tut >= 0) tutorial();
@@ -897,6 +904,12 @@ protected:
         }, [this] { this->close(); });
     }
 
+    void disarmSaved() {
+        m_savedArm = 0.f;
+        m_savedArmKey.clear();
+        m_savedArmClear = false;
+    }
+
     // a segmented control: the violet pill slides to the page you pick
     void tabs() {
         CCRect r = tabsRect();
@@ -912,7 +925,7 @@ protected:
         if (m_pillFrom >= 0) pill->runAction(CCEaseExponentialOut::create(CCMoveTo::create(.25f, {x, y})));
         m_pillFrom = -1.f;
 
-        for (int i = 0; i < 4; ++i) {
+        for (int i = 0; i < kTabCount; ++i) {
             button({r.getMinX() + 3 + slot * i, r.getMinY(), slot, r.size.height}, [this, i](CCDrawNode*, CCNode* face) {
                 auto sz = face->getContentSize();
                 label(kTabs[i], FontKind::Display, 11.f, i == m_tab ? ccc3(255, 255, 255) : cSub(), sz / 2, {.5f, .5f}, face);
@@ -920,6 +933,7 @@ protected:
                 m_pillFrom = tabCenterX(m_tab);
                 m_tab = i;
                 m_resetArm = 0.f;
+                disarmSaved();
             }, 1.f);
         }
     }
@@ -1097,6 +1111,102 @@ protected:
 
     }
 
+    // Saved levels: every level with its own profile, five per page. Delete one row with two
+    // taps, or clear every saved level with two taps on Clear all. The default settings stay.
+    void savedTab() {
+        auto list = aa::savedLevelProfiles();
+        constexpr int perPage = 5;
+        int pages = std::max(1, static_cast<int>((list.size() + perPage - 1) / perPage));
+        m_savedPage = std::clamp(m_savedPage, 0, pages - 1);
+        bool hasAny = !list.empty();
+        label(fmt::format("Saved levels ({})", list.size()), FontKind::Body, 10.5f, cSub(), {PAD + 2, TOP - 8}, {0.f, .5f});
+
+        bool armClear = m_savedArm > 0.f && m_savedArmClear;
+        button({W - PAD - 68, TOP - 18, 68, 20}, [this, armClear, hasAny](CCDrawNode* d, CCNode* face) {
+            auto sz = face->getContentSize();
+            if (armClear) roundRect(d, {0, 0, sz.width, sz.height}, sz.height / 2, c4(cAccent()));
+            else surface(d, {0, 0, sz.width, sz.height}, sz.height / 2, surfaceCard());
+            label(armClear ? "Sure?" : "Clear all", FontKind::Body, 9.5f,
+                  armClear ? ccc3(255, 255, 255) : hasAny ? cAccentSoft() : cMute(), sz / 2, {.5f, .5f}, face, sz.width - 8);
+        }, [this, hasAny] {
+            if (!hasAny) return;
+            if (m_savedArm > 0.f && m_savedArmClear) {
+                auto count = aa::clearSavedLevelProfiles();
+                disarmSaved();
+                m_savedPage = 0;
+                if (count > 0) Notification::create("All saved levels cleared", NotificationIcon::Success, .9f)->show();
+                else Notification::create("No saved levels to clear", NotificationIcon::Info, .9f)->show();
+                return;
+            }
+            m_savedArm = 2.5f;
+            m_savedArmKey.clear();
+            m_savedArmClear = true;
+            Notification::create("Tap Clear all again to delete every saved level", NotificationIcon::Info, 1.2f)->show();
+        }, 1.04f, nullptr, hasAny);
+
+        if (pages > 1) {
+            label(fmt::format("{} / {}", m_savedPage + 1, pages), FontKind::Body, 9.5f, cMute(), {W / 2, TOP - 8}, {.5f, .5f});
+            for (int dir : {-1, 1}) {
+                bool can = dir < 0 ? m_savedPage > 0 : m_savedPage + 1 < pages;
+                CCRect r{dir < 0 ? W / 2 - 42 : W / 2 + 18, TOP - 18, 24, 20};
+                button(r, [dir, can](CCDrawNode* d, CCNode* face) {
+                    auto sz = face->getContentSize();
+                    surface(d, {0, 0, sz.width, sz.height}, 7, surfaceCard());
+                    ccColor4F ink = c4(can ? cAccentSoft() : cMute(), can ? 1.f : .45f);
+                    float cx = sz.width / 2, cy = sz.height / 2;
+                    float tip = cx + (dir < 0 ? -2.f : 2.f);
+                    float back = cx + (dir < 0 ? 2.f : -2.f);
+                    d->drawSegment({back, cy + 4}, {tip, cy}, .9f, ink);
+                    d->drawSegment({tip, cy}, {back, cy - 4}, .9f, ink);
+                }, [this, dir] {
+                    m_savedPage = std::max(0, m_savedPage + dir);
+                    disarmSaved();
+                }, 1.06f, nullptr, can);
+            }
+        }
+
+        if (!hasAny) {
+            label("No saved levels yet", FontKind::Display, 13.f, cText(), {W / 2, TOP - 60}, {.5f, .5f});
+            label("Change a setting in a level and it saves here.", FontKind::Body, 10.f, cMute(), {W / 2, TOP - 80}, {.5f, .5f}, nullptr,
+                  W - 2 * PAD - 40);
+            return;
+        }
+
+        int start = m_savedPage * perPage;
+        for (int slot = 0; slot < perPage; ++slot) {
+            int index = start + slot;
+            if (index >= static_cast<int>(list.size())) break;
+            auto const& profile = list[index];
+            CCRect r = savedRowRect(slot);
+            surface(m_draw, r, 7, surfaceCard());
+            label(profile.name.empty() ? profile.key : profile.name, FontKind::Body, 10.5f, cText(),
+                  {r.getMinX() + 10, r.getMidY()}, {0.f, .5f}, nullptr, r.size.width - 130);
+            CCRect del{r.getMaxX() - 48, r.getMinY() + 1.5f, 42, r.size.height - 3};
+            label(fmt::format("{} CPS", profile.trigger), FontKind::Body, 9.f, cMute(), {del.getMinX() - 8, r.getMidY()}, {1.f, .5f},
+                  nullptr, 58.f);
+            bool armed = m_savedArm > 0.f && !m_savedArmClear && m_savedArmKey == profile.key;
+            button(del, [this, armed](CCDrawNode* d, CCNode* face) {
+                auto sz = face->getContentSize();
+                if (armed) roundRect(d, {0, 0, sz.width, sz.height}, sz.height / 2, c4(cAccent()));
+                else surface(d, {0, 0, sz.width, sz.height}, sz.height / 2, surfaceInset());
+                label(armed ? "Sure?" : "Delete", FontKind::Body, 9.f, armed ? ccc3(255, 255, 255) : cAccentSoft(), sz / 2,
+                      {.5f, .5f}, face, sz.width - 6);
+            }, [this, key = profile.key] {
+                if (m_savedArm > 0.f && !m_savedArmClear && m_savedArmKey == key) {
+                    bool removed = aa::deleteSavedLevelProfile(key);
+                    disarmSaved();
+                    if (removed) Notification::create("Saved level deleted", NotificationIcon::Success, .9f)->show();
+                    else Notification::create("Could not delete this level", NotificationIcon::Warning, 1.2f)->show();
+                    return;
+                }
+                m_savedArm = 2.5f;
+                m_savedArmKey = key;
+                m_savedArmClear = false;
+                Notification::create("Tap Delete again to remove this saved level", NotificationIcon::Info, 1.2f)->show();
+            }, 1.05f);
+        }
+    }
+
     void footer() {
         m_draw->drawSegment({PAD, FOOT}, {W - PAD, FOOT}, .5f, hairline(.07f));
         static char const* const hints[] = {
@@ -1104,6 +1214,7 @@ protected:
             "Speeds are clicks per second.",
             "It only takes over in the modes you pick.",
             "Hold longer to climb, shorter to fall.",
+            "Saved levels stay on this device.",
         };
         std::string hint = hints[m_tab];
         if (m_tab == 3) { // the Wave page says which way it is set to steer
@@ -1456,6 +1567,13 @@ protected:
             m_resetArm -= dt;
             if (m_resetArm <= 0.f) {
                 m_resetArm = 0.f;
+                m_dirty = true;
+            }
+        }
+        if (m_savedArm > 0.f) {
+            m_savedArm -= dt;
+            if (m_savedArm <= 0.f) {
+                disarmSaved();
                 m_dirty = true;
             }
         }

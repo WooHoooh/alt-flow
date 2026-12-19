@@ -268,6 +268,14 @@ public:
 
     bool remove(std::string const& key) { return m_levels.erase(key) > 0; }
 
+    std::size_t clearLevels() {
+        std::size_t count = m_levels.size();
+        m_levels.clear();
+        return count;
+    }
+
+    std::map<std::string, LevelProfile> const& levels() const { return m_levels; }
+
     std::size_t size() const { return m_levels.size(); }
 
     std::string serialize() const {

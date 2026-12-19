@@ -2,8 +2,10 @@
 
 // What the game half (main.cpp) and the control panel (panel.cpp) share.
 
+#include <cstddef>
 #include <deque>
 #include <string>
+#include <vector>
 
 namespace aa {
 
@@ -36,5 +38,14 @@ bool saveLevelProfileNow();
 void flushLevelProfile();
 bool resetLevelProfileToDefault();
 void refreshDefaultProfile();
+
+struct SavedLevelProfile {
+    std::string key;
+    std::string name;
+    int trigger = 8;
+};
+std::vector<SavedLevelProfile> savedLevelProfiles(); // sorted by level name
+bool deleteSavedLevelProfile(std::string const& key);
+std::size_t clearSavedLevelProfiles();
 
 } // namespace aa

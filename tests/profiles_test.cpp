@@ -213,6 +213,23 @@ void testLimits() {
     check(!ok && overCap.size() == 0 && !overCap.hasDefaults(), "too many level profiles rejects the whole file");
 }
 
+void testClearAll() {
+    aa::ProfileStore store;
+    auto normal = values(8, true, "straight");
+    store.setDefaults(normal);
+    store.put({"id-1-c", "One", values(9, true, "up")});
+    store.put({"id-2-c", "Two", values(10, true, "down")});
+    check(store.clearLevels() == 2, "clear all reports every removed level");
+    check(store.size() == 0, "clear all removes every saved level");
+    check(store.find("id-1-c") == nullptr && store.find("id-2-c") == nullptr, "cleared levels are gone");
+    check(store.hasDefaults() && store.defaults() == normal, "clear all keeps the default settings");
+    check(store.clearLevels() == 0, "clearing an empty store is safe");
+    bool ok = false;
+    auto loaded = aa::ProfileStore::parse(store.serialize(), ok);
+    check(ok && loaded.size() == 0 && loaded.hasDefaults() && loaded.defaults() == normal,
+          "a cleared store still saves and loads its defaults");
+}
+
 void testCap() {
     aa::ProfileStore store;
     store.setDefaults(values(8, true, "straight"));
@@ -240,6 +257,7 @@ int main() {
     testInvalid();
     testCleanNames();
     testLimits();
+    testClearAll();
     testCap();
 
     if (g_failed) {

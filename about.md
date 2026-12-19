@@ -9,6 +9,7 @@ Open it with the **Alt Flow logo** in the pause menu (any device, including phon
 - **Speed:** trigger CPS, hold %, go straight, quick start, match my speed, and the CPS for each gamemode.
 - **Modes:** tap the gamemodes it should help in (ship, wave, UFO and swing by default).
 - **Wave:** ascending and descending wave spam, automatic or steered by you (see below).
+- **Saved:** every level with its own saved settings, with the trigger CPS it uses. Delete one level with two taps on **Delete**, or clear every saved level with two taps on **Clear all**. Deleting the level you are in resets it to the defaults.
 
 The **Theme** row inside the panel (under the tabs) picks **Classic**, the original flat card, **Frosted Glass**, translucent surfaces over a GPU blur of the paused game with soft highlights, borders and rounded corners, or **Liquid Glass**, which blurs and bends the game behind the card, rows and tabs through a refractive lens (small controls frost to the panel colour so their labels stay readable). The change is immediate, applies while the panel is open, and is saved automatically so it comes back after a restart. The theme is not in the mod's settings and is not part of per-level profiles; if you used the old Glass setting, pick Frosted Glass or Liquid Glass once.
 
@@ -26,7 +27,7 @@ The switch at the top turns the assist on and off (F7 does too on PC). The first
 - **Quick start:** kick in after 2 fast clicks instead of 3.
 - **Hand-back speed:** *quick* (default) gives you control back about 40% sooner after you stop spamming. *original* is the older, slower hand-back; pick it if a very uneven spam ever gets cut out mid-spam.
 - **CPS on screen (Show CPS):** your clicks per second in the bottom-left corner, green while the assist is spamming.
-- **Check for updates:** when the game starts, Alt Flow looks for a newer release on GitHub. If there is one, a popup offers to install it and restart the game.
+- **Check for updates:** when the game starts, Alt Flow looks for a newer release on GitHub. If there is one, a popup with the release notes offers to install it and restart the game.
 
 ## Platforms
 Geometry Dash 2.2091 (Geode v6) and 2.2081 (Geode v5), each for Windows, macOS (Apple Silicon and Intel), iOS (JIT and JIT-less), Android 64-bit (ARM64) and Android 32-bit (ARMv7).
