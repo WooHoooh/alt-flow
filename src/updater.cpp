@@ -436,6 +436,17 @@ private:
 
 } // namespace
 
+// The v2.8.3 downgrade helper turned "Check for updates" off on purpose when it installed the old
+// v2.7.0 build. The normal updater respects that saved off value, so anyone who came through
+// that downgrade never sees an update offer again. Turn the check back on one time for every
+// install; after that the setting is the player's own choice again.
+$on_mod(Loaded) {
+    auto* mod = Mod::get();
+    if (mod->getSavedValue<bool>("updater-check-restored", false)) return;
+    if (!mod->getSettingValue<bool>("check-updates")) mod->setSettingValue<bool>("check-updates", true);
+    mod->setSavedValue<bool>("updater-check-restored", true);
+}
+
 class $modify(AAUpdateMenu, MenuLayer) {
     bool init() {
         if (!MenuLayer::init()) return false;
