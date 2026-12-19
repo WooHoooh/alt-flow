@@ -382,9 +382,9 @@ protected:
     CCDrawNode* m_tutShade = nullptr;
     CCSprite* m_tutCursor = nullptr; // the Bibata pointer that points at the highlighted control
     CCRect m_tutCard{W / 2, H / 2, 0, 0}; // the tutorial card, so the pointer stays clear of it when it can
-    static constexpr int kTutBlurCopies = 10;     // fading copies in the pointer's motion blur
+    static constexpr int kTutBlurCopies = 12;     // fading copies in the pointer's motion blur
     static constexpr int kTutBlurHistory = 48;    // recent pointer positions, enough for 240 fps
-    static constexpr float kTutBlurWindow = .14f; // how far behind the pointer the blur reaches, in seconds
+    static constexpr float kTutBlurWindow = .16f; // how far behind the pointer the blur reaches, in seconds
     struct TutTrailSample {
         float time = 0.f;
         CCPoint pos{0.f, 0.f};
@@ -1438,7 +1438,7 @@ protected:
             ghost->setScaleY(fy ? -scale : scale);
             ghost->setPosition(posAt(m_tutTime - age));
             float fade = 1.f - (i + 1.f) / (kTutBlurCopies + 1.f);
-            float alpha = m_tutBlurGate * .36f * fade * fade;
+            float alpha = m_tutBlurGate * .46f * std::pow(fade, 1.6f);
             int opacity = static_cast<int>(std::clamp(alpha, 0.f, 1.f) * 255.f + .5f);
             ghost->setOpacity(static_cast<unsigned char>(opacity));
             ghost->setVisible(opacity > 0);
