@@ -80,8 +80,8 @@ void testWords() {
           "the progress line reads well");
     check(aa::update::progressText(1048576, 0, 0) == "Downloading: 1.0 MB @ 0.0 MB/s",
           "an unknown total still shows the size");
-    check(aa::update::restartText(1) == "Update complete! Restarting in 1 second...", "one second is singular");
-    check(aa::update::restartText(3) == "Update complete! Restarting in 3 seconds...", "three seconds is plural");
+    check(aa::update::restartText(1) == "Update complete. Restarting in 1 second...", "one second is singular");
+    check(aa::update::restartText(3) == "Update complete. Restarting in 3 seconds...", "three seconds is plural");
 }
 
 void put16(std::vector<std::uint8_t>& out, std::uint16_t value) {

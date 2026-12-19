@@ -72,7 +72,7 @@ ccColor3B cAccent() { return hex(0x8B5CF6); }     // violet
 ccColor3B cAccentSoft() { return hex(0xB9A4FF); } // violet for text and icons on dark
 ccColor3B cText() { return hex(0xF4F2FB); }
 ccColor3B cSub() { return hex(0xB0AAC8); }
-ccColor3B cMute() { return hex(0x7E799A); }
+ccColor3B cMute() { return hex(0x8E89AB); }
 ccColor3B cGood() { return hex(0x34D399); }       // the assist has the button
 
 ccColor4F hairline(float a) {
@@ -862,7 +862,7 @@ protected:
             auto sz = face->getContentSize();
             surface(d, {0, 0, sz.width, sz.height}, sz.height / 2, on ? c4(cAccent()) : surfaceInset());
             d->drawCircle({on ? sz.width - 13 : 13, sz.height / 2}, 8.5f, on ? ccc4f(1.f, 1.f, 1.f, 1.f) : c4(cMute()), 0, {0, 0, 0, 0}, 18);
-            label(on ? "ON" : "OFF", FontKind::Display, 10.f, on ? ccc3(255, 255, 255) : cSub(),
+            label(on ? "On" : "Off", FontKind::Display, 10.f, on ? ccc3(255, 255, 255) : cSub(),
                   {on ? 18.f : sz.width - 19, sz.height / 2}, {.5f, .5f}, face);
         }, [] { aa::toggleAssist(); }, 1.06f);
 
@@ -947,14 +947,14 @@ protected:
 
         m_cpsLabel = label(cpsText(live), FontKind::Display, 36.f, live.active ? cGood() : cText(), {card.getMidX(), card.getMaxY() - 52},
                            {.5f, .5f}, nullptr, card.size.width - 24);
-        std::string caption = live.active ? "assist CPS" : "your CPS";
+        std::string caption = live.active ? "Assist CPS" : "Your CPS";
         // only when what it really sends is far from what you set (so a problem can't hide)
-        if (live.active && live.sent > 0.0 && std::abs(live.sent - live.cps) > std::max(2.0, live.cps * 0.2)) caption = fmt::format("assist CPS, sending {:.0f}", live.sent);
+        if (live.active && live.sent > 0.0 && std::abs(live.sent - live.cps) > std::max(2.0, live.cps * 0.2)) caption = fmt::format("Assist CPS, sending {:.0f}", live.sent);
         label(caption, FontKind::Body, 10.f, cMute(), {card.getMidX(), card.getMaxY() - 76}, {.5f, .5f}, nullptr, card.size.width - 16);
         m_draw->drawSegment({card.getMinX() + 14, card.getMaxY() - 87}, {card.getMaxX() - 14, card.getMaxY() - 87}, .5f, hairline(.08f));
 
         std::string a, b;
-        if (!live.enabled) a = "Assist is off", b = "Tap ON in the corner";
+        if (!live.enabled) a = "Assist is off", b = "Tap On in the corner";
         else if (live.active) a = titleCase(live.mode), b = live.path ? live.path : live.straight ? "Flying straight" : "Steady rhythm";
         else if (live.inLevel && !live.modeOn) a = fmt::format("{} is off", titleCase(live.mode)), b = "Turn it on in Modes";
         else a = fmt::format("Spam {}+ CPS", num("trigger-cps")), b = "to hand it over";
@@ -1012,8 +1012,8 @@ protected:
             {"cps-swing", "Swing", 2, 60, 1, ""},
             {"target-cps", "Other modes", 2, 60, 1, ""}, // cube, ball, robot, spider
         };
-        label("BEHAVIOR", FontKind::Body, 9.f, cMute(), {PAD + 2, TOP - 7});
-        label("CPS BY MODE", FontKind::Body, 9.f, cMute(), {PAD + kColW + GAP + 2, TOP - 7});
+        label("Behavior", FontKind::Body, 9.f, cMute(), {PAD + 2, TOP - 7});
+        label("CPS by mode", FontKind::Body, 9.f, cMute(), {PAD + kColW + GAP + 2, TOP - 7});
 
         stepperRow(speedRow(0, 0), behavior[0]);
         stepperRow(speedRow(0, 1), behavior[1]);

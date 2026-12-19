@@ -1,3 +1,8 @@
+# v2.8.9
+- **Small UI polish.** The speed page labels now use sentence case ("Behavior", "CPS by mode"), the switch reads "On" and "Off", and the CPS captions read "Your CPS" and "Assist CPS".
+- **Muted text is easier to read.** The muted text and icon color is lighter, so small labels reach about 5:1 contrast on the cards.
+- **No exclamation mark in the update message.** It now reads "Update complete. Restarting in ...".
+
 # v2.8.8
 - **Fixed: the tutorial pointer pointed the wrong way on some steps.** The arrow now flips to match its corner, so its tip always points at the highlighted control.
 - **Fixed: the tutorial pointer hid behind the card text.** The pointer now draws above the tutorial card and picks the corner with the least overlap with the card.

@@ -115,7 +115,7 @@ inline std::string progressText(double done, double total, double bytesPerSecond
 }
 
 inline std::string restartText(int seconds) {
-    return "Update complete! Restarting in " + std::to_string(seconds) + (seconds == 1 ? " second..." : " seconds...");
+    return "Update complete. Restarting in " + std::to_string(seconds) + (seconds == 1 ? " second..." : " seconds...");
 }
 
 namespace detail {
