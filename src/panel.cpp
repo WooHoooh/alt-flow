@@ -382,6 +382,17 @@ protected:
     CCDrawNode* m_tutShade = nullptr;
     CCSprite* m_tutCursor = nullptr; // the Bibata pointer that points at the highlighted control
     CCRect m_tutCard{W / 2, H / 2, 0, 0}; // the tutorial card, so the pointer stays clear of it when it can
+    static constexpr int kTutBlurCopies = 10;     // fading copies in the pointer's motion blur
+    static constexpr int kTutBlurHistory = 48;    // recent pointer positions, enough for 240 fps
+    static constexpr float kTutBlurWindow = .14f; // how far behind the pointer the blur reaches, in seconds
+    struct TutTrailSample {
+        float time = 0.f;
+        CCPoint pos{0.f, 0.f};
+    };
+    std::array<CCSprite*, kTutBlurCopies> m_tutBlur{}; // the copies, drawn behind the pointer
+    std::array<TutTrailSample, kTutBlurHistory> m_tutTrail{};
+    int m_tutTrailCount = 0;
+    float m_tutBlurGate = 0.f; // 0 at rest, 1 while the pointer moves fast enough to blur
 
     bool init() override {
         if (!Popup::init(W, H)) return false;
@@ -753,6 +764,9 @@ protected:
         m_noDrag.clear();
         m_tutShade = nullptr;
         m_tutCursor = nullptr;
+        m_tutBlur.fill(nullptr);
+        m_tutTrailCount = 0;
+        m_tutBlurGate = 0.f;
         m_cpsLabel = nullptr;
         auto win = CCDirector::get()->getWinSize();
         bool firstLayout = m_builtFor.width <= .5f;
@@ -1191,6 +1205,8 @@ protected:
 
         // the Bibata cursor points at the lit control; it is hidden on the steps with no target
         m_tutCursor = nullptr;
+        m_tutTrailCount = 0;
+        m_tutBlurGate = 0.f;
         if (auto cursor = CCSprite::create("cursor.png"_spr)) {
             if (auto texture = cursor->getTexture()) texture->setAntiAliasTexParameters();
             auto size = cursor->getContentSize();
@@ -1199,7 +1215,19 @@ protected:
             cursor->setAnchorPoint({28.f / w, (h - 8.f) / h});
             cursor->setScale(30.f / w);
             cursor->setVisible(false);
-            layer->addChild(cursor, 6); // above the tutorial card (z 5), so text never hides it
+            // Fading copies follow the pointer at the same anchor and size. They sit above the
+            // tutorial card (z 5), with the real pointer on top of them.
+            for (int i = 0; i < kTutBlurCopies; ++i) {
+                auto ghost = CCSprite::create("cursor.png"_spr);
+                if (!ghost) continue;
+                if (auto texture = ghost->getTexture()) texture->setAntiAliasTexParameters();
+                ghost->setAnchorPoint(cursor->getAnchorPoint());
+                ghost->setScale(cursor->getScale());
+                ghost->setVisible(false);
+                layer->addChild(ghost, 6);
+                m_tutBlur[i] = ghost;
+            }
+            layer->addChild(cursor, 7); // above the card (z 5) and its blur copies (z 6)
             m_tutCursor = cursor;
         }
 
@@ -1274,18 +1302,23 @@ protected:
             roundRect(m_tutShade, grow(s, 4), 10, {0, 0, 0, 0}, 1.f, c4(cAccent(), .12f + .18f * pulse));
             roundRect(m_tutShade, grow(s, 1.5f), 8, {0, 0, 0, 0}, 1.5f, c4(cAccent()));
         }
-        placeTutorialCursor(s);
+        placeTutorialCursor(s, dt);
     }
 
     // Put the Bibata arrow at a corner of the lit control. The sprite is mirrored to match
     // the corner, so its tip always points at the control. The arrow sits above the tutorial
     // card and picks the corner with the least overlap with the card.
-    void placeTutorialCursor(CCRect const& s) {
+    void placeTutorialCursor(CCRect const& s, float dt) {
         if (!m_tutCursor) return;
         bool hasTarget = m_spotGoal.size.width >= 2.f && m_spotGoal.size.height >= 2.f;
         bool point = hasTarget && s.size.width >= 2.f && s.size.height >= 2.f;
         m_tutCursor->setVisible(point);
-        if (!point) return;
+        if (!point) {
+            for (auto* ghost : m_tutBlur) if (ghost) ghost->setVisible(false);
+            m_tutTrailCount = 0;
+            m_tutBlurGate = 0.f;
+            return;
+        }
 
         constexpr float gap = 5.f, edge = 2.f;
         // arrow body around its tip, in panel units for a 30-unit-wide pointer
@@ -1345,7 +1378,71 @@ protected:
         m_tutCursor->setScaleX(fx ? -scale : scale);
         m_tutCursor->setScaleY(fy ? -scale : scale);
         float bob = std::sin(m_tutTime * 5.f);
-        m_tutCursor->setPosition({tip.x + bob * 1.2f, tip.y + bob * 1.6f});
+        CCPoint at{tip.x + bob * 1.2f, tip.y + bob * 1.6f};
+        m_tutCursor->setPosition(at);
+        updateTutorialBlur(at, scale, fx, fy, dt);
+    }
+
+    // Record the pointer's path and place the fading copies on it. The copies are evenly
+    // spaced in time behind the pointer, so the blur stays smooth at any frame rate.
+    void updateTutorialBlur(CCPoint pos, float scale, bool fx, bool fy, float dt) {
+        float span = std::clamp(dt, 0.f, .05f);
+        if (m_tutTrailCount > 0 && m_tutTime <= m_tutTrail[m_tutTrailCount - 1].time + 1e-5f) {
+            m_tutTrail[m_tutTrailCount - 1].pos = pos;
+        } else {
+            if (m_tutTrailCount == kTutBlurHistory) {
+                for (int i = 1; i < kTutBlurHistory; ++i) m_tutTrail[i - 1] = m_tutTrail[i];
+                --m_tutTrailCount;
+            }
+            m_tutTrail[m_tutTrailCount].time = m_tutTime;
+            m_tutTrail[m_tutTrailCount].pos = pos;
+            ++m_tutTrailCount;
+        }
+        int drop = 0;
+        while (drop + 1 < m_tutTrailCount && m_tutTrail[drop + 1].time < m_tutTime - kTutBlurWindow - .02f) ++drop;
+        if (drop > 0) {
+            for (int i = drop; i < m_tutTrailCount; ++i) m_tutTrail[i - drop] = m_tutTrail[i];
+            m_tutTrailCount -= drop;
+        }
+
+        // Only blur while the pointer really travels; the gentle bob at rest must stay sharp.
+        float target = 0.f;
+        if (m_tutTrailCount >= 2) {
+            float past = m_tutTime - m_tutTrail[0].time;
+            if (past > .001f) {
+                float dx = pos.x - m_tutTrail[0].pos.x, dy = pos.y - m_tutTrail[0].pos.y;
+                float speed = std::sqrt(dx * dx + dy * dy) / past;
+                target = std::clamp((speed - 22.f) / 120.f, 0.f, 1.f);
+            }
+        }
+        if (span > .0001f) m_tutBlurGate += (target - m_tutBlurGate) * (1.f - std::exp(-span * 24.f));
+
+        auto posAt = [&](float when) {
+            if (when <= m_tutTrail[0].time) return m_tutTrail[0].pos;
+            if (when >= m_tutTrail[m_tutTrailCount - 1].time) return m_tutTrail[m_tutTrailCount - 1].pos;
+            for (int i = 1; i < m_tutTrailCount; ++i) {
+                if (m_tutTrail[i].time < when) continue;
+                auto const& a = m_tutTrail[i - 1];
+                auto const& b = m_tutTrail[i];
+                float f = (when - a.time) / std::max(1e-5f, b.time - a.time);
+                return a.pos + (b.pos - a.pos) * f;
+            }
+            return m_tutTrail[m_tutTrailCount - 1].pos;
+        };
+
+        for (int i = 0; i < kTutBlurCopies; ++i) {
+            auto* ghost = m_tutBlur[i];
+            if (!ghost) continue;
+            float age = kTutBlurWindow * (i + 1.f) / (kTutBlurCopies + 1.f);
+            ghost->setScaleX(fx ? -scale : scale);
+            ghost->setScaleY(fy ? -scale : scale);
+            ghost->setPosition(posAt(m_tutTime - age));
+            float fade = 1.f - (i + 1.f) / (kTutBlurCopies + 1.f);
+            float alpha = m_tutBlurGate * .36f * fade * fade;
+            int opacity = static_cast<int>(std::clamp(alpha, 0.f, 1.f) * 255.f + .5f);
+            ghost->setOpacity(static_cast<unsigned char>(opacity));
+            ghost->setVisible(opacity > 0);
+        }
     }
 
     void update(float dt) override {

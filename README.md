@@ -50,7 +50,7 @@ Each level remembers its own gameplay settings. Open the panel in a level and us
 ## Releases and the updater
 The in-game updater reads your latest GitHub release. For it to offer an update, publish a release whose tag is newer than the installed version (for example `v2.0.1`) and attach the files `lumin.altflow.geode` and `lumin.altflow-2.2081.geode` to it. `src/updater.cpp` stands alone: delete that file and the mod builds without the updater.
 
-The tutorial pointer is rendered from [Bibata Cursor](https://github.com/ful1e5/Bibata_Cursor) (modern `left_ptr`, GPL-3.0); see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+The tutorial pointer is rendered from [Bibata Cursor](https://github.com/ful1e5/Bibata_Cursor) (modern `left_ptr`, GPL-3.0); see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). It leaves a short motion-blur trail while it glides between steps.
 
 ## Checks you can run on a computer
 ```

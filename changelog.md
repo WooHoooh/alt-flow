@@ -1,3 +1,6 @@
+# v2.9.0
+- **Motion blur on the tutorial cursor.** As the pointer glides to the next control, a soft trail of fading copies follows behind it and matches its direction. The trail fades away when the pointer rests.
+
 # v2.8.9
 - **Small UI polish.** The speed page labels now use sentence case ("Behavior", "CPS by mode"), the switch reads "On" and "Off", and the CPS captions read "Your CPS" and "Assist CPS".
 - **Muted text is easier to read.** The muted text and icon color is lighter, so small labels reach about 5:1 contrast on the cards.
