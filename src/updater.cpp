@@ -431,8 +431,10 @@ public:
             FLAlertLayer::create(this, "Alt Flow is Outdated", text.c_str(), "Dismiss", "Update")->show();
         }
         else {
-            // long notes scroll instead of running off the screen
-            FLAlertLayer::create(this, "Alt Flow is Outdated", text.c_str(), "Dismiss", "Update", 330.f, true, 185.f, 1.f)->show();
+            // Wrap the notes ourselves and use a smaller scale: the scrolling alert lays text out
+            // wider than its box at scale 1, which clips the sides of every line.
+            text = aa::update::wrapText(text, 60);
+            FLAlertLayer::create(this, "Alt Flow is Outdated", text.c_str(), "Dismiss", "Update", 330.f, true, 185.f, .8f)->show();
         }
     }
 

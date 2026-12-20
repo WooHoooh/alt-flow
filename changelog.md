@@ -1,6 +1,7 @@
 # v2.11.1
 - **Updater fallback when GitHub's API is unavailable.** If the releases API request fails or is rate-limited (GitHub allows 60 calls an hour per address without a login), Alt Flow now reads the public releases feed (`releases.atom`) instead and offers the update with the right package for the game version. The feed has no such limit. The update offer still shows release notes when the API answers; through the feed it shows the version numbers.
 - **Clearer updater log.** A failed API check now logs that the release feed is being tried, so the Geode log shows why there was a delay or no popup.
+- **Update popup text fits the box.** Release notes are now wrapped at 60 characters and drawn at 0.8 scale, so long lines stay inside the alert box. Geometry Dash's scrolling alert wraps text wider than its frame at scale 1.
 - **Localized last updater error.** The "not a mod file" download error now follows the picked language too.
 
 # v2.11.0

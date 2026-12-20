@@ -125,6 +125,26 @@ void testFeedFallback() {
     check(aa::update::releaseDownloadUrl("", "lumin.altflow.geode").empty(), "no tag gives no download link");
 }
 
+void testWrapText() {
+    check(aa::update::wrapText("short line", 20) == "short line", "short text stays on one line");
+    auto wrapped = aa::update::wrapText("one two three four five six seven eight nine ten", 20);
+    check(wrapped == "one two three four\nfive six seven eight\nnine ten", "long text wraps on spaces");
+    bool fits = !wrapped.empty();
+    std::size_t at = 0;
+    while (at <= wrapped.size()) {
+        auto end = wrapped.find('\n', at);
+        if (end == std::string::npos) end = wrapped.size();
+        if (end - at > 20) fits = false;
+        if (end == wrapped.size()) break;
+        at = end + 1;
+    }
+    check(fits, "no wrapped line is longer than the limit");
+    check(aa::update::wrapText("head\n\nbody", 20) == "head\n\nbody", "existing blank lines are kept");
+    check(aa::update::wrapText(std::string(25, 'x'), 10) == "xxxxxxxxxx\nxxxxxxxxxx\nxxxxx", "a word longer than a line is split");
+    check(aa::update::wrapText("- " + std::string(60, 'a') + " tail", 60).find('\n') != std::string::npos,
+          "a wrapped bullet keeps every line short");
+}
+
 void testWords() {
     check(aa::update::progressText(1.0 * 1048576, 2.0 * 1048576, 1048576) ==
               "Downloading: 50% (1.0 MB / 2.0 MB) @ 1.0 MB/s",
@@ -258,6 +278,7 @@ int main() {
     testAssetChoice();
     testReleaseNotes();
     testFeedFallback();
+    testWrapText();
     testWords();
     testPackageValidation();
     if (g_failed) {

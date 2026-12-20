@@ -263,6 +263,57 @@ inline std::string releaseNotes(std::string_view body, std::size_t maxChars = 56
     return out;
 }
 
+// Wrap text at a fixed number of characters per line so Geometry Dash's alert text cannot run
+// past the sides of the box. Existing newlines are kept and long words are split.
+inline std::string wrapText(std::string_view text, std::size_t maxColumns) {
+    if (maxColumns == 0) return std::string(text);
+    std::string out;
+    auto appendLine = [&](std::string_view line) {
+        if (!out.empty()) out += '\n';
+        out += line;
+    };
+    std::size_t at = 0;
+    while (at <= text.size()) {
+        auto end = text.find('\n', at);
+        if (end == std::string_view::npos) end = text.size();
+        auto line = text.substr(at, end - at);
+        at = end + 1;
+        while (!line.empty() && (line.back() == ' ' || line.back() == '\r')) line.remove_suffix(1);
+        if (line.size() <= maxColumns) {
+            appendLine(line);
+            continue;
+        }
+        std::string current;
+        std::size_t i = 0;
+        while (i < line.size()) {
+            while (i < line.size() && line[i] == ' ') ++i;
+            if (i >= line.size()) break;
+            auto wordEnd = i;
+            while (wordEnd < line.size() && line[wordEnd] != ' ') ++wordEnd;
+            auto word = line.substr(i, wordEnd - i);
+            i = wordEnd;
+            while (word.size() > maxColumns) {
+                if (!current.empty()) {
+                    appendLine(current);
+                    current.clear();
+                }
+                appendLine(word.substr(0, maxColumns));
+                word.remove_prefix(maxColumns);
+            }
+            if (word.empty()) continue;
+            if (!current.empty() && current.size() + 1 + word.size() > maxColumns) {
+                appendLine(current);
+                current.clear();
+            }
+            if (!current.empty()) current += ' ';
+            current += word;
+        }
+        if (!current.empty()) appendLine(current);
+        else if (line.empty()) appendLine("");
+    }
+    return out;
+}
+
 // The update offer: version numbers, plus the release notes when the release has them.
 inline std::string offerText(std::string_view installed, std::string_view latest, std::string_view notes) {
     std::string out = "v" + plain(installed) + " installed. Latest is v" + plain(latest) + ".";
