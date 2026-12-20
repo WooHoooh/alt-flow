@@ -280,6 +280,45 @@ inline std::string assetName(std::string_view gameVersion) {
     return "lumin.altflow.geode";
 }
 
+// The tag of the newest release in GitHub's releases.atom feed (the first entry). Empty if the feed
+// has no release link. This feed has no API rate limit, so it is the updater's fallback.
+inline std::string atomTag(std::string_view xml) {
+    auto entry = xml.find("<entry");
+    if (entry == std::string_view::npos) return "";
+    auto endEntry = xml.find("</entry>", entry);
+    auto text = xml.substr(entry, endEntry == std::string_view::npos ? std::string_view::npos : endEntry - entry);
+    size_t at = 0;
+    while (true) {
+        auto link = text.find("<link", at);
+        if (link == std::string_view::npos) break;
+        auto close = text.find('>', link);
+        auto end = close == std::string_view::npos ? text.size() : close;
+        auto tag = text.substr(link, end - link);
+        auto href = tag.find("href=\"");
+        if (href != std::string_view::npos) {
+            auto start = href + 6;
+            auto quote = tag.find('"', start);
+            if (quote != std::string_view::npos) {
+                auto url = tag.substr(start, quote - start);
+                auto marker = url.find("/releases/tag/");
+                if (marker != std::string_view::npos) {
+                    auto value = url.substr(marker + 14);
+                    if (!value.empty()) return std::string(value);
+                }
+            }
+        }
+        at = end + 1;
+    }
+    return "";
+}
+
+// The release download link for a tag and package name, used when the release feed is the source
+// (the feed does not list assets, and every Alt Flow release carries both packages).
+inline std::string releaseDownloadUrl(std::string_view tag, std::string_view fileName) {
+    if (tag.empty() || fileName.empty()) return "";
+    return "https://github.com/WooHoooh/alt-flow/releases/download/" + std::string(tag) + "/" + std::string(fileName);
+}
+
 // The download link of the release file called `fileName`; empty if the release doesn't have it.
 inline std::string assetUrl(std::string_view json, std::string_view fileName) {
     size_t from = 0;

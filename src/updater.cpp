@@ -26,6 +26,8 @@ using namespace geode::prelude;
 namespace {
 
 constexpr char const* kLatestRelease = "https://api.github.com/repos/WooHoooh/alt-flow/releases/latest";
+// No API rate limit: used when kLatestRelease fails or is rate-limited (60 calls an hour per address).
+constexpr char const* kReleasesFeed = "https://github.com/WooHoooh/alt-flow/releases.atom";
 
 // the version this copy of the mod is, as text; empty if it can't be read (then it never nags)
 std::string installedVersion() {
@@ -360,14 +362,15 @@ public:
         log::info("Alt Flow update check: installed '{}', game '{}'", mine, game);
         m_checking.spawn(req.get(kLatestRelease), [this, id, mine, game](web::WebResponse res) {
             if (id != m_checkId) return; // a newer check replaced this one
-            m_checkPending = false;
-            if (!res.ok()) { // no answer, timed out, or no release: stay quiet
-                log::warn("Alt Flow update check failed (code {})", res.code());
+            if (!res.ok()) {
+                log::warn("Alt Flow update check failed (code {}); trying the release feed", res.code());
+                checkFeed(id, mine, game);
                 return;
             }
             auto body = res.string();
             if (!body) {
-                log::warn("Alt Flow update check returned no text");
+                log::warn("Alt Flow update check returned no text; trying the release feed");
+                checkFeed(id, mine, game);
                 return;
             }
             auto const& json = body.unwrap();
@@ -375,29 +378,62 @@ public:
             // a 2.2081 install needs its own package; the 2.2091 one would not load there
             auto asset = aa::update::assetName(game);
             std::string url = aa::update::assetUrl(json, asset);
-            if (url.empty()) {
-                log::warn("Alt Flow update check: latest tag '{}' has no {} asset", tag, asset);
+            if (tag.empty() || url.empty()) {
+                log::warn("Alt Flow update check: latest tag '{}' has no {} asset; trying the release feed", tag, asset);
+                checkFeed(id, mine, game);
                 return;
             }
-            if (!aa::update::newer(tag, mine)) {
-                log::info("Alt Flow is up to date: installed '{}', latest '{}'", mine, tag);
-                return;
-            }
-            if (m_alertPending || m_downloading || m_screen) return;
-            m_url = url;
-            m_alertPending = true;
-            log::info("Alt Flow update available: '{}' -> '{}'", mine, tag);
+            m_checkPending = false;
             auto notesBody = aa::update::stringField(json, "body");
-            auto notes = aa::update::releaseNotes(notesBody);
-            auto text = aa::update::offerText(mine, tag, notes);
-            if (notes.empty()) {
-                FLAlertLayer::create(this, "Alt Flow is Outdated", text.c_str(), "Dismiss", "Update")->show();
-            }
-            else {
-                // long notes scroll instead of running off the screen
-                FLAlertLayer::create(this, "Alt Flow is Outdated", text.c_str(), "Dismiss", "Update", 330.f, true, 185.f, 1.f)->show();
-            }
+            offer(tag, url, aa::update::releaseNotes(notesBody), mine);
         });
+    }
+
+    // The same offer from the releases feed, without release notes (the feed has no plain body).
+    void checkFeed(unsigned id, std::string const& mine, std::string const& game) {
+        auto req = web::WebRequest();
+        req.header("User-Agent", "AltFlow-Updater");
+        setRequestTimeout(req, kCheckTimeoutSeconds);
+        m_feed.spawn(req.get(kReleasesFeed), [this, id, mine, game](web::WebResponse res) {
+            if (id != m_checkId) return;
+            m_checkPending = false;
+            if (!res.ok()) {
+                log::warn("Alt Flow update feed failed (code {})", res.code());
+                return;
+            }
+            auto body = res.string();
+            if (!body) {
+                log::warn("Alt Flow update feed returned no text");
+                return;
+            }
+            std::string tag = aa::update::atomTag(body.unwrap());
+            if (tag.empty()) {
+                log::warn("Alt Flow update feed had no release tag");
+                return;
+            }
+            log::info("Alt Flow update feed: latest tag '{}'", tag);
+            auto asset = aa::update::assetName(game);
+            offer(tag, aa::update::releaseDownloadUrl(tag, asset), "", mine);
+        });
+    }
+
+    void offer(std::string const& tag, std::string const& url, std::string const& notes, std::string const& mine) {
+        if (!aa::update::newer(tag, mine)) {
+            log::info("Alt Flow is up to date: installed '{}', latest '{}'", mine, tag);
+            return;
+        }
+        if (m_alertPending || m_downloading || m_screen || url.empty()) return;
+        m_url = url;
+        m_alertPending = true;
+        log::info("Alt Flow update available: '{}' -> '{}'", mine, tag);
+        auto text = aa::update::offerText(mine, tag, notes);
+        if (notes.empty()) {
+            FLAlertLayer::create(this, "Alt Flow is Outdated", text.c_str(), "Dismiss", "Update")->show();
+        }
+        else {
+            // long notes scroll instead of running off the screen
+            FLAlertLayer::create(this, "Alt Flow is Outdated", text.c_str(), "Dismiss", "Update", 330.f, true, 185.f, 1.f)->show();
+        }
     }
 
     void FLAlert_Clicked(FLAlertLayer*, bool update) override {
@@ -407,6 +443,7 @@ public:
 
 private:
     geode::async::TaskHolder<web::WebResponse> m_checking;
+    geode::async::TaskHolder<web::WebResponse> m_feed;
     geode::async::TaskHolder<web::WebResponse> m_download;
     std::string m_url;
     AAUpdateLayer* m_screen = nullptr;
@@ -447,7 +484,7 @@ private:
             auto const& bytes = res.data();
             if (!aa::update::isModPackage(bytes)) return end(errorWord(aa::TextId::UpdErrNotMod));
             auto archive = utils::file::Unzip::create(bytes);
-            if (!archive || !archive.unwrap().hasEntry("mod.json")) return end("The download was not a mod file");
+            if (!archive || !archive.unwrap().hasEntry("mod.json")) return end(errorWord(aa::TextId::UpdErrNotMod));
             auto manifest = archive.unwrap().extract("mod.json");
             if (!manifest || manifest.unwrap().empty()) return end(errorWord(aa::TextId::UpdErrNotMod));
             std::string why;

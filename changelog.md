@@ -1,3 +1,8 @@
+# v2.11.1
+- **Updater fallback when GitHub's API is unavailable.** If the releases API request fails or is rate-limited (GitHub allows 60 calls an hour per address without a login), Alt Flow now reads the public releases feed (`releases.atom`) instead and offers the update with the right package for the game version. The feed has no such limit. The update offer still shows release notes when the API answers; through the feed it shows the version numbers.
+- **Clearer updater log.** A failed API check now logs that the release feed is being tried, so the Geode log shows why there was a delay or no popup.
+- **Localized last updater error.** The "not a mod file" download error now follows the picked language too.
+
 # v2.11.0
 - **Nine languages.** A new **Language** setting under **General** translates Alt Flow into Portuguese (Brazil), Spanish, Russian, German, French, Italian, Polish and Turkish. English stays the default.
 - **What is translated.** The whole control panel (tabs, Live status and activity feed, Speed, Modes, Wave, Saved levels, hints, theme names and buttons), every tutorial step, Geode notifications, event-log lines, the CPS label in the level and the updater's download progress, errors and restart countdown. Switch modes, logs and saved values stay unchanged, so profiles and settings carry over.

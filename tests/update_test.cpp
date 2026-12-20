@@ -102,6 +102,29 @@ void testReleaseNotes() {
     check(cut.size() <= 60 && cut.ends_with("..."), "long notes are cut cleanly with three dots");
 }
 
+void testFeedFallback() {
+    constexpr char const* feed = R"XML(<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <entry>
+    <id>tag:github.com,2008:Repository/1/v2.11.1</id>
+    <link rel="alternate" type="text/html" href="https://github.com/WooHoooh/alt-flow/releases/tag/v2.11.1"/>
+    <title>Alt Flow v2.11.1</title>
+  </entry>
+  <entry>
+    <link rel="alternate" type="text/html" href="https://github.com/WooHoooh/alt-flow/releases/tag/v2.11.0"/>
+  </entry>
+</feed>
+)XML";
+    check(aa::update::atomTag(feed) == "v2.11.1", "the release feed gives the newest tag first");
+    check(aa::update::atomTag("<feed></feed>").empty(), "an empty feed gives no tag");
+    check(aa::update::atomTag("<entry><link href=\"https://example.com/no-tag\"/></entry>").empty(),
+          "a feed entry without a release link gives no tag");
+    auto url = aa::update::releaseDownloadUrl("v2.11.1", "lumin.altflow-2.2081.geode");
+    check(url == "https://github.com/WooHoooh/alt-flow/releases/download/v2.11.1/lumin.altflow-2.2081.geode",
+          "the feed fallback builds the package download link");
+    check(aa::update::releaseDownloadUrl("", "lumin.altflow.geode").empty(), "no tag gives no download link");
+}
+
 void testWords() {
     check(aa::update::progressText(1.0 * 1048576, 2.0 * 1048576, 1048576) ==
               "Downloading: 50% (1.0 MB / 2.0 MB) @ 1.0 MB/s",
@@ -234,6 +257,7 @@ int main() {
     testReleaseAnswer();
     testAssetChoice();
     testReleaseNotes();
+    testFeedFallback();
     testWords();
     testPackageValidation();
     if (g_failed) {
