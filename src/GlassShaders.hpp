@@ -78,6 +78,11 @@ inline constexpr char const* kLensVertex =
 //   bright backdrop areas for readable light text, a soft sheen toward the top, very fine static
 //   grain, the same floor/tint mix and lift, and a crisp rim that blends white with the shape's
 //   border colour.
+//
+//   Christmas (u_christmas > 0.5) is not a third glass look: it is a small layer on top of
+//   whichever look is picked. It adds a champagne-gold diagonal sheen and a warm crown light,
+//   plus a faint icy tint toward the bottom. The blur, the capture and both programs are the
+//   same; the emerald and gold colours come from the panel's shape fills and borders.
 inline constexpr char const* kLensFragment =
     "#ifdef GL_ES\n"
     "#ifdef GL_FRAGMENT_PRECISION_HIGH\n"
@@ -110,6 +115,7 @@ inline constexpr char const* kLensFragment =
     "uniform float u_frost;\n"
     "uniform vec2 u_borderRG;\n"
     "uniform vec2 u_borderBA;\n"
+    "uniform float u_christmas;\n"
     "const float POWER = 3.0;\n"
     "const float A = 0.7; const float B = 2.3; const float C = 5.2; const float D = 6.9; const float FPOW = 1.0;\n"
     "const float GLOW_WEIGHT = 0.3; const float GLOW_BIAS = 0.0; const float GLOW_EDGE0 = 0.0; const float GLOW_EDGE1 = 0.06;\n"
@@ -177,6 +183,15 @@ inline constexpr char const* kLensFragment =
     "    base += u_look.y;\n"
     "    base += rim * rimColor * edgeLight * (0.45 + 0.55 * topness);\n"
     "    col = base;\n"
+    "  }\n"
+    "  if (u_christmas > 0.5) {\n"
+    "    float top = clamp(v_local.y / max(u_size.y, 0.001), 0.0, 1.0);\n"
+    "    float diag = (v_local.x / max(u_size.x, 0.001)) * 0.75 + top * 0.9;\n"
+    "    float sweep = 0.64 + 0.05 * sin(u_light * 1.7);\n"
+    "    float sheen = 1.0 - smoothstep(0.0, 0.075, abs(diag - sweep));\n"
+    "    float crown = top * top * (3.0 - 2.0 * top);\n"
+    "    col += vec3(0.96, 0.84, 0.58) * (sheen * 0.055 + crown * 0.028);\n"
+    "    col += vec3(0.72, 0.86, 0.96) * (1.0 - top) * 0.020;\n"
     "  }\n"
     "  gl_FragColor = vec4(col, alpha);\n"
     "}\n";

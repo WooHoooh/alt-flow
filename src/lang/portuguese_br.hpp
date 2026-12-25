@@ -9,12 +9,14 @@ inline char const* textPortugueseBr(TextId id) {
         case TextId::TabModes: return "Modos";
         case TextId::TabWave: return "Onda";
         case TextId::TabSaved: return "Salvos";
+        case TextId::TabWinter: return "Inverno";
         case TextId::On: return "Ligado";
         case TextId::Off: return "Desligado";
         case TextId::Theme: return "Tema";
         case TextId::ThemeClassic: return "Clássico";
         case TextId::ThemeFrosted: return "Fosco";
         case TextId::ThemeLiquid: return "Líquido";
+        case TextId::ThemeChristmas: return "Natal";
 
         case TextId::Spamming: return "Spamando";
         case TextId::Watching: return "Observando";
@@ -79,10 +81,30 @@ inline char const* textPortugueseBr(TextId id) {
         case TextId::HintWaveAuto: return "Nível mantém a altura, Subir e Descer inclinam.";
         case TextId::HintActive: return "Pare o spam ou segure o botão para recuperar o controle.";
         case TextId::HintSavedForLevel: return "Salvo para este nível.";
+        case TextId::HintWinter: return "Salvo com seus ajustes, não por nível.";
         case TextId::Recommended: return "Recomendado";
         case TextId::Save: return "Salvar";
         case TextId::ResetLevel: return "Redefinir nível";
         case TextId::AllSettings: return "Todos os ajustes";
+
+        case TextId::Snowfall: return "Neve";
+        case TextId::SnowMotion: return "Movimento";
+        case TextId::SnowGentle: return "Leve";
+        case TextId::SnowClassic: return "Clássico";
+        case TextId::SnowHeavy: return "Forte";
+        case TextId::SnowBlizzard: return "Nevasca";
+        case TextId::SnowDensity: return "Densidade";
+        case TextId::SnowSpeed: return "Velocidade";
+        case TextId::SnowWind: return "Vento";
+        case TextId::SnowSize: return "Tamanho";
+        case TextId::SnowOpacity: return "Opacidade";
+        case TextId::SnowLights: return "Luzes";
+        case TextId::SnowDecor: return "Enfeites";
+        case TextId::SnowQuality: return "Qualidade";
+        case TextId::QualityLow: return "Baixa";
+        case TextId::QualityMedium: return "Média";
+        case TextId::QualityHigh: return "Alta";
+        case TextId::SnowGlass: return "Vidro";
 
         case TextId::NotifAllCleared: return "Níveis salvos apagados";
         case TextId::NotifNothingToClear: return "Nenhum nível salvo para limpar";

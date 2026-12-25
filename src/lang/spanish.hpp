@@ -9,12 +9,14 @@ inline char const* textSpanish(TextId id) {
         case TextId::TabModes: return "Modos";
         case TextId::TabWave: return "Onda";
         case TextId::TabSaved: return "Guardados";
+        case TextId::TabWinter: return "Invierno";
         case TextId::On: return "Activo";
         case TextId::Off: return "Inactivo";
         case TextId::Theme: return "Tema";
         case TextId::ThemeClassic: return "Clásico";
         case TextId::ThemeFrosted: return "Esmerilado";
         case TextId::ThemeLiquid: return "Líquido";
+        case TextId::ThemeChristmas: return "Navidad";
 
         case TextId::Spamming: return "Spameando";
         case TextId::Watching: return "Mirando";
@@ -79,10 +81,30 @@ inline char const* textSpanish(TextId id) {
         case TextId::HintWaveAuto: return "Nivel mantiene la altura, Subir y Bajar la inclinan.";
         case TextId::HintActive: return "Deja de spamear o mantén el botón para recuperar el control.";
         case TextId::HintSavedForLevel: return "Guardado para este nivel.";
+        case TextId::HintWinter: return "Se guarda con tus ajustes, no por nivel.";
         case TextId::Recommended: return "Recomendado";
         case TextId::Save: return "Guardar";
         case TextId::ResetLevel: return "Reiniciar nivel";
         case TextId::AllSettings: return "Todos los ajustes";
+
+        case TextId::Snowfall: return "Nieve";
+        case TextId::SnowMotion: return "Movimiento";
+        case TextId::SnowGentle: return "Suave";
+        case TextId::SnowClassic: return "Clásico";
+        case TextId::SnowHeavy: return "Fuerte";
+        case TextId::SnowBlizzard: return "Ventisca";
+        case TextId::SnowDensity: return "Densidad";
+        case TextId::SnowSpeed: return "Velocidad";
+        case TextId::SnowWind: return "Viento";
+        case TextId::SnowSize: return "Tamaño";
+        case TextId::SnowOpacity: return "Opacidad";
+        case TextId::SnowLights: return "Luces";
+        case TextId::SnowDecor: return "Adornos";
+        case TextId::SnowQuality: return "Calidad";
+        case TextId::QualityLow: return "Baja";
+        case TextId::QualityMedium: return "Media";
+        case TextId::QualityHigh: return "Alta";
+        case TextId::SnowGlass: return "Cristal";
 
         case TextId::NotifAllCleared: return "Niveles guardados borrados";
         case TextId::NotifNothingToClear: return "No hay niveles guardados que borrar";

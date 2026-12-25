@@ -9,12 +9,14 @@ inline char const* textRussian(TextId id) {
         case TextId::TabModes: return "Режимы";
         case TextId::TabWave: return "Волна";
         case TextId::TabSaved: return "Сохран.";
+        case TextId::TabWinter: return "Зима";
         case TextId::On: return "Вкл";
         case TextId::Off: return "Выкл";
         case TextId::Theme: return "Тема";
         case TextId::ThemeClassic: return "Классика";
         case TextId::ThemeFrosted: return "Матовый";
         case TextId::ThemeLiquid: return "Жидкий";
+        case TextId::ThemeChristmas: return "Рождество";
 
         case TextId::Spamming: return "Спамит";
         case TextId::Watching: return "Ждёт";
@@ -79,10 +81,30 @@ inline char const* textRussian(TextId id) {
         case TextId::HintWaveAuto: return "Ровно держит высоту, Вверх и Вниз наклоняют.";
         case TextId::HintActive: return "Хватит спамить или зажмите кнопку, чтобы вернуть контроль.";
         case TextId::HintSavedForLevel: return "Сохранено для этого уровня.";
+        case TextId::HintWinter: return "Хранится с настройками, не для уровня.";
         case TextId::Recommended: return "Рекоменд.";
         case TextId::Save: return "Сохранить";
         case TextId::ResetLevel: return "Сбросить уровень";
         case TextId::AllSettings: return "Все настройки";
+
+        case TextId::Snowfall: return "Снег";
+        case TextId::SnowMotion: return "Движение";
+        case TextId::SnowGentle: return "Лёгкий";
+        case TextId::SnowClassic: return "Обычный";
+        case TextId::SnowHeavy: return "Сильный";
+        case TextId::SnowBlizzard: return "Метель";
+        case TextId::SnowDensity: return "Плотность";
+        case TextId::SnowSpeed: return "Скорость";
+        case TextId::SnowWind: return "Ветер";
+        case TextId::SnowSize: return "Размер";
+        case TextId::SnowOpacity: return "Яркость";
+        case TextId::SnowLights: return "Гирлянда";
+        case TextId::SnowDecor: return "Украшения";
+        case TextId::SnowQuality: return "Качество";
+        case TextId::QualityLow: return "Низкое";
+        case TextId::QualityMedium: return "Среднее";
+        case TextId::QualityHigh: return "Высокое";
+        case TextId::SnowGlass: return "Стекло";
 
         case TextId::NotifAllCleared: return "Сохранения очищены";
         case TextId::NotifNothingToClear: return "Нет сохранений для очистки";

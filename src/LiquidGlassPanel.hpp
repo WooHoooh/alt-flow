@@ -12,6 +12,7 @@
 // glow and the crisp inner rim. Frosted Glass samples the blurred backdrop without
 // refraction and adds a soft milky wash, a top sheen, fine grain and a coloured rim.
 // GlassStyle picks the look at draw time; switching it reuses the same capture and programs.
+// The Christmas theme reuses all of this in either look, with the Christmas sheen turned on.
 //
 // A LiquidGlassPanel is the glass layer of one CCDrawNode. It is inserted in the same parent
 // directly under the node, with the node's transform, so its rectangles are in the node's own
@@ -45,6 +46,11 @@ namespace glass {
 // capture. Liquid is the default.
 void setStyle(GlassStyle style);
 GlassStyle style();
+
+// Christmas styling over the same glass: a champagne-gold sheen and a faint icy tint in the
+// lens shader. It adds no pass and no program; the Christmas colours come from the shapes.
+void setChristmas(bool on);
+bool christmas();
 
 // True when both programs exist and a blurred backdrop is ready to sample.
 bool ready();

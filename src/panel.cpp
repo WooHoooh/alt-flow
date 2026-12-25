@@ -1,11 +1,16 @@
 // Alt Flow control panel: a card in the violet of the logo, drawn with plain cocos nodes inside a
 // Geode popup, so it works the same with a mouse or a finger. Opened from the pause menu (or F5 on
-// PC). Three themes, picked from the Theme row inside the panel: classic (flat and solid), frosted
-// glass (translucent surfaces over a GPU blur of the paused game) and liquid glass (the same blur,
-// bent through a refractive lens at every rim). GD's own fonts, nothing borrowed from another mod.
+// PC). Four themes, picked from the Theme row inside the panel: classic (flat and solid), frosted
+// glass (translucent surfaces over a GPU blur of the paused game), liquid glass (the same blur,
+// bent through a refractive lens at every rim) and Christmas Wonderland (the same glass in
+// emerald and champagne gold, with a garland, ornaments, fairy lights and interactive snowfall,
+// plus a Winter page for the snow settings). GD's own fonts, nothing borrowed from another mod.
 
 #include "shared.hpp"
 #include "LiquidGlassPanel.hpp"
+#include "ChristmasSnow.hpp"
+#include "ChristmasTheme.hpp"
+#include "SnowParticle.hpp"
 #include "theme_logic.hpp"
 
 #include <Geode/Geode.hpp>
@@ -49,8 +54,9 @@ std::string runningVersion() { return versionOf(*Mod::get()); }
 
 constexpr char const* kModes[] = {"cube", "ship", "ball", "ufo", "wave", "robot", "spider", "swing"};
 constexpr aa::TextId kModeIds[] = {T::ModeCube, T::ModeShip, T::ModeBall, T::ModeUfo, T::ModeWave, T::ModeRobot, T::ModeSpider, T::ModeSwing};
-constexpr aa::TextId kTabIds[] = {T::TabLive, T::TabSpeed, T::TabModes, T::TabWave, T::TabSaved};
-constexpr int kTabCount = 5;
+constexpr aa::TextId kTabIds[] = {T::TabLive, T::TabSpeed, T::TabModes, T::TabWave, T::TabSaved, T::TabWinter};
+constexpr int kTabCount = 5;          // Classic, Frosted and Liquid
+constexpr int kTabCountChristmas = 6; // ...plus the Winter page of the Christmas theme
 
 aa::Lang g_lang = aa::Lang::English; // the picked language; loaded again on every rebuild
 char const* tr(aa::TextId id) { return aa::text(g_lang, id); }
@@ -71,36 +77,52 @@ ccColor4F c4(ccColor3B c, float a = 1.f) {
     return ccc4f(c.r / 255.f, c.g / 255.f, c.b / 255.f, a);
 }
 
-ccColor3B cBg() { return hex(0x13101C); }         // the card
-ccColor3B cCard() { return hex(0x1B1829); }       // rows and tiles on the card
-ccColor3B cInset() { return hex(0x262238); }      // controls sitting on a row
-ccColor3B cAccent() { return hex(0x8B5CF6); }     // violet
-ccColor3B cAccentSoft() { return hex(0xB9A4FF); } // violet for text and icons on dark
-ccColor3B cText() { return hex(0xF4F2FB); }
-ccColor3B cSub() { return hex(0xB0AAC8); }
-ccColor3B cMute() { return hex(0x8E89AB); }
-ccColor3B cGood() { return hex(0x34D399); }       // the assist has the button
+bool isChristmasTheme();
+
+// Classic, Frosted and Liquid keep the violet of the logo; Christmas swaps in deep emerald,
+// champagne gold and snow white from the shared Christmas palette.
+ccColor3B cBg() { return hex(isChristmasTheme() ? aa::xmas::kBg : 0x13101C); }                 // the card
+ccColor3B cCard() { return hex(isChristmasTheme() ? aa::xmas::kCard : 0x1B1829); }             // rows and tiles on the card
+ccColor3B cInset() { return hex(isChristmasTheme() ? aa::xmas::kInset : 0x262238); }           // controls sitting on a row
+ccColor3B cAccent() { return hex(isChristmasTheme() ? aa::xmas::kGold : 0x8B5CF6); }           // violet, or champagne gold
+ccColor3B cAccentSoft() { return hex(isChristmasTheme() ? aa::xmas::kGoldSoft : 0xB9A4FF); }   // accent for text and icons on dark
+ccColor3B cText() { return hex(isChristmasTheme() ? aa::xmas::kSnow : 0xF4F2FB); }
+ccColor3B cSub() { return hex(isChristmasTheme() ? aa::xmas::kSub : 0xB0AAC8); }
+ccColor3B cMute() { return hex(isChristmasTheme() ? aa::xmas::kMute : 0x8E89AB); }
+ccColor3B cGood() { return hex(isChristmasTheme() ? aa::xmas::kGood : 0x34D399); }             // the assist has the button
+ccColor3B cInk() { return isChristmasTheme() ? hex(aa::xmas::kInk) : ccc3(255, 255, 255); }    // text and knobs on an accent fill
 
 ccColor4F hairline(float a) {
     return ccc4f(1.f, 1.f, 1.f, a);
 }
 
-// ---- themes: classic is the flat card; frosted and liquid run the GPU glass pipeline ----
-// The choice is saved in the mod's saved values (not Geode settings), so it comes back after a
-// restart. It stays global: it describes the panel, not how a level is played.
+// ---- themes: classic is the flat card; frosted and liquid run the GPU glass pipeline;
+// christmas is the seasonal theme drawn on that same glass (liquid or frosted), with its own
+// palette, lights, decorations and snow. The choice is saved in the mod's saved values (not
+// Geode settings), so it comes back after a restart. It stays global: it describes the panel,
+// not how a level is played. ----
 aa::Theme g_theme = aa::Theme::Classic;
+aa::ChristmasGlass g_xmasGlass = aa::ChristmasGlass::Liquid;
 
+bool isChristmasTheme() { return aa::isChristmasTheme(g_theme); }
 bool isGlass() { return aa::isGlassTheme(g_theme); }
-bool isFrosted() { return g_theme == aa::Theme::Frosted; }
-bool isLiquid() { return g_theme == aa::Theme::Liquid; }
+bool isFrosted() { return g_theme == aa::Theme::Frosted || (g_theme == aa::Theme::Christmas && g_xmasGlass == aa::ChristmasGlass::Frosted); }
+bool isLiquid() { return g_theme == aa::Theme::Liquid || (g_theme == aa::Theme::Christmas && g_xmasGlass == aa::ChristmasGlass::Liquid); }
 
 void loadSavedTheme() {
     g_theme = aa::themeFromSaved(Mod::get()->getSavedValue<std::string>("theme", "classic"));
+    g_xmasGlass = aa::christmasGlassFromKey(Mod::get()->getSavedValue<std::string>("christmas-glass", aa::kChristmasGlassDefault));
 }
 
 void saveTheme(aa::Theme theme) {
     g_theme = theme;
     Mod::get()->setSavedValue<std::string>("theme", aa::themeKey(theme));
+}
+
+// The glass look under the Christmas styling ("liquid" or "frosted").
+void saveChristmasGlass(aa::ChristmasGlass glass) {
+    g_xmasGlass = glass;
+    Mod::get()->setSavedValue<std::string>("christmas-glass", aa::christmasGlassKey(glass));
 }
 
 // On glass the rows are thin white washes, so the paused game shows through them. Liquid keeps
@@ -129,6 +151,26 @@ bool isMobile() {
     return false;
 #endif
 }
+
+// ---- Christmas settings: saved values, so they persist without adding to Geode's settings
+// screen and without becoming part of a level profile ----
+aa::snow::SnowSettings loadSnowSettings() {
+    auto* m = mod();
+    aa::snow::SnowSettings s;
+    s.enabled = m->getSavedValue<bool>("snow-enabled", true);
+    s.preset = aa::snow::snowPresetFromKey(m->getSavedValue<std::string>("snow-preset", aa::snow::kSnowDefaultPreset));
+    s.density = static_cast<int>(m->getSavedValue<double>("snow-density", 70.0));
+    s.speed = static_cast<int>(m->getSavedValue<double>("snow-speed", 100.0));
+    s.wind = static_cast<int>(m->getSavedValue<double>("snow-wind", 60.0));
+    s.size = static_cast<int>(m->getSavedValue<double>("snow-size", 100.0));
+    s.opacity = static_cast<int>(m->getSavedValue<double>("snow-opacity", 100.0));
+    s.quality = aa::snow::qualityFromKey(m->getSavedValue<std::string>("snow-quality", aa::snow::qualityKey(aa::snow::kDefaultQuality)));
+    s.animate = m->getSavedValue<bool>("snow-motion", true);
+    return aa::snow::clampSnowSettings(s);
+}
+
+bool snowLights() { return mod()->getSavedValue<bool>("snow-lights", true); }
+bool snowDecor() { return mod()->getSavedValue<bool>("snow-decor", true); }
 
 // ---- text: GD's own fonts, sized by line height so the look doesn't depend on a font's metrics ----
 enum class FontKind { Display, Body };
@@ -209,7 +251,7 @@ void drawSwitch(CCDrawNode* d, CCRect track, bool on) {
     float h = track.size.height;
     surface(d, track, h / 2, on ? c4(cAccent()) : surfaceInset());
     CCPoint knob{on ? track.getMaxX() - h / 2 : track.getMinX() + h / 2, track.getMidY()};
-    d->drawCircle(knob, h / 2 - 2.5f, on ? ccc4f(1.f, 1.f, 1.f, 1.f) : c4(cMute()), 0, {0, 0, 0, 0}, 16);
+    d->drawCircle(knob, h / 2 - 2.5f, on ? c4(cInk()) : c4(cMute()), 0, {0, 0, 0, 0}, 16);
 }
 
 // a tiny picture of the wave's trail: dir 0 level, 1 climbing, -1 falling; the tilt is the Angle setting
@@ -252,10 +294,18 @@ CCRect closeRect() { return {W - PAD - 24, H - HEAD / 2 - 12, 24, 24}; }
 CCRect resetPosRect() { return {masterRect().getMinX() - 8 - 22, H - HEAD / 2 - 11, 22, 22}; }
 CCRect gripRect() { return {kGripX - 6, H - HEAD / 2 - 8, 18, 16}; }
 CCRect tabsRect() { return {PAD, H - HEAD - 8 - 26, W - 2 * PAD, 26}; }
-float tabSlot() { return (tabsRect().size.width - 6) / kTabCount; }
+int tabCount() { return isChristmasTheme() ? kTabCountChristmas : kTabCount; }
+float tabSlot() { return (tabsRect().size.width - 6) / tabCount(); }
 float tabCenterX(int tab) { return tabsRect().getMinX() + 3 + tabSlot() * (tab + .5f); }
 // The theme row sits in the band between the tabs and the content, so the content rects stay put.
 CCRect themeRowRect() { return {PAD, TOP + 6, W - 2 * PAD, 22}; }
+// The Winter page: seven compact rows (18 high, 4 apart) fill the content area exactly.
+CCRect winterRowRect(int row) { return {PAD, TOP - 18.f - row * 22.f, W - 2 * PAD, 18}; }
+CCRect winterHalfRect(int row, int col) {
+    CCRect r = winterRowRect(row);
+    float w = (r.size.width - GAP) / 2;
+    return {r.getMinX() + col * (w + GAP), r.getMinY(), w, r.size.height};
+}
 CCRect statusCardRect() { return {PAD, TOP - 120, 150, 120}; }
 CCRect showCpsRect() { return {PAD, BOTTOM, 150, 24}; }
 CCRect activityRect() { return {PAD + 158, BOTTOM, W - 2 * PAD - 158, TOP - BOTTOM}; }
@@ -339,6 +389,16 @@ public:
     ~AAPanel() override {
         if (s_open == this) s_open = nullptr;
         if (m_glassSession) aa::glass::endSession();
+        if (m_snow) {
+            m_snow->removeFromParentAndCleanup(false);
+            m_snow->release();
+            m_snow = nullptr;
+        }
+        if (m_decor) {
+            m_decor->removeFromParentAndCleanup(false);
+            m_decor->release();
+            m_decor = nullptr;
+        }
     }
 
 protected:
@@ -385,6 +445,15 @@ protected:
     float m_savedArm = 0.f;      // Delete and Clear all wait this long for a second tap
     std::string m_savedArmKey;   // the saved level waiting for its second Delete tap
     bool m_savedArmClear = false; // Clear all is waiting for its second tap
+    // Christmas theme: the snow and decoration nodes are kept across rebuilds of the card, so
+    // switching a tab or a switch never restarts the snowfall.
+    aa::ChristmasSnow* m_snow = nullptr;   // retained; re-added in build() while Christmas is on
+    aa::ChristmasDecor* m_decor = nullptr; // retained; same
+    CCPoint m_snowPointer{0.f, 0.f};       // last touch on the card, in card coordinates
+    float m_snowPointerHold = 0.f;         // seconds the touch keeps steering the snow
+    float m_snowFrame = 0.f;               // smoothed frame time while the snow is on screen
+    float m_snowSlow = 0.f;                // seconds the frame time has stayed slow
+    int m_snowAutoCap = aa::snow::kDefaultQuality; // runtime quality cap found from slow frames
     // tutorial: step (-1 = off), spotlight easing toward its goal
     int m_tut = -1;
     float m_tutTime = 0.f;
@@ -408,6 +477,7 @@ protected:
     bool init() override {
         if (!Popup::init(W, H)) return false;
         s_open = this;
+        m_snowAutoCap = aa::snow::kDefaultQuality; // each open starts at the picked quality
         m_bgSprite->setVisible(false);
         m_closeBtn->setVisible(false);
         // Where the card was left last time, as a share of the screen, so a new screen size keeps it.
@@ -458,7 +528,14 @@ protected:
     // The cursor steers the edge light on desktop; these keep the popup's own touch handling
     // and only read the finger's point, so a drag over the card steers the light on a phone.
     void followTouch(CCTouch* touch) {
-        if (isGlass() && touch) aa::glass::pointer(touch->getLocation());
+        if (!touch) return;
+        if (isGlass()) aa::glass::pointer(touch->getLocation());
+        if (isChristmasTheme() && m_root) {
+            // The last touch steers the snow for a short moment, like the glass edge light.
+            // On a phone this is the only pointer the snow gets; wind and sway never need it.
+            m_snowPointer = m_root->convertToNodeSpace(touch->getLocation());
+            m_snowPointerHold = .9f;
+        }
     }
 
     // The popup is a full-screen layer and takes every touch before its menus, so this one path
@@ -776,6 +853,13 @@ protected:
     void build() {
         g_lang = aa::currentLanguage();
         loadSavedTheme();
+        // Leaving Christmas drops the Winter page; the card keeps its place.
+        if (!isChristmasTheme() && m_tab >= kTabCount) {
+            m_tab = 0;
+            m_pillFrom = -1.f;
+            m_resetArm = 0.f;
+            disarmSaved();
+        }
         m_root->removeAllChildren();
         m_noDrag.clear();
         m_tutShade = nullptr;
@@ -796,6 +880,29 @@ protected:
 
         m_back = drawNode();
         m_root->addChild(m_back, 0);
+        // Christmas: the decoration and snow layers sit above the card surface (the glass layer
+        // attaches below the draw node) and below every control, label and menu. Both nodes are
+        // added before m_draw at the same z, so they draw under its flat shapes and fringes.
+        if (isChristmasTheme()) {
+            if (!m_snow) {
+                m_snow = aa::ChristmasSnow::create({W, H}, 22.f);
+                if (m_snow) m_snow->retain();
+            }
+            if (!m_decor) {
+                m_decor = aa::ChristmasDecor::create({W, H});
+                if (m_decor) m_decor->retain();
+            }
+            auto snow = loadSnowSettings();
+            snow.quality = std::min(snow.quality, m_snowAutoCap);
+            if (m_decor) {
+                m_root->addChild(m_decor, 3);
+                m_decor->apply(snowLights(), snowDecor(), snow.animate);
+            }
+            if (m_snow) {
+                m_root->addChild(m_snow, 3);
+                m_snow->apply(snow);
+            }
+        }
         m_draw = drawNode();
         m_root->addChild(m_draw, 3);
         m_logo = geode::createModLogo(Mod::get()); // the icon, made fresh so the rebuild cannot leave it dangling
@@ -810,13 +917,16 @@ protected:
         float cardR = isGlass() ? 22.f : 14.f;
         if (isGlass()) {
             aa::glass::setStyle(isFrosted() ? aa::GlassStyle::Frosted : aa::GlassStyle::Liquid);
+            aa::glass::setChristmas(isChristmasTheme());
             for (int i = 4; i >= 1; --i) {
                 float g = i * 5.f;
                 roundRect(m_back, {-g + 2, -g - 6, W + 2 * g - 4, H + 2 * g}, cardR + g, ccc4f(0, 0, 0, .03f + (4 - i) * .012f));
             }
             aa::glass::setSurfaceColor(cCard());
             // Liquid keeps its original tint; frosted lets more of the blurred game through.
-            surface(m_draw, {0, 0, W, H}, cardR, c4(cBg(), isFrosted() ? .66f : .80f), 1.f, c4(cAccent(), .30f), 0.f);
+            // Christmas keeps a little more emerald behind the gold and snow so they stay crisp.
+            float cardAlpha = isFrosted() ? (isChristmasTheme() ? .74f : .66f) : (isChristmasTheme() ? .82f : .80f);
+            surface(m_draw, {0, 0, W, H}, cardR, c4(cBg(), cardAlpha), 1.f, c4(cAccent(), isChristmasTheme() ? .40f : .30f), 0.f);
             if (!m_glassSession) {
                 m_glassSession = true;
                 m_glassRetry = 0.f;
@@ -844,7 +954,9 @@ protected:
             case 1: speedTab(); break;
             case 2: modesTab(); break;
             case 3: waveTab(); break;
-            default: savedTab(); break;
+            case 4: savedTab(); break;
+            case 5: winterTab(); break;
+            default: liveTab(); break;
         }
         footer();
         if (m_tut >= 0) tutorial();
@@ -892,8 +1004,8 @@ protected:
         button(masterRect(), [this, on](CCDrawNode* d, CCNode* face) {
             auto sz = face->getContentSize();
             surface(d, {0, 0, sz.width, sz.height}, sz.height / 2, on ? c4(cAccent()) : surfaceInset());
-            d->drawCircle({on ? sz.width - 13 : 13, sz.height / 2}, 8.5f, on ? ccc4f(1.f, 1.f, 1.f, 1.f) : c4(cMute()), 0, {0, 0, 0, 0}, 18);
-            label(tr(on ? T::On : T::Off), FontKind::Display, 10.f, on ? ccc3(255, 255, 255) : cSub(),
+            d->drawCircle({on ? sz.width - 13 : 13, sz.height / 2}, 8.5f, on ? c4(cInk()) : c4(cMute()), 0, {0, 0, 0, 0}, 18);
+            label(tr(on ? T::On : T::Off), FontKind::Display, 10.f, on ? cInk() : cSub(),
                   {on ? 18.f : sz.width - 19, sz.height / 2}, {.5f, .5f}, face, 44.f);
         }, [] { aa::toggleAssist(); }, 1.06f);
 
@@ -920,10 +1032,11 @@ protected:
         m_savedArmClear = false;
     }
 
-    // a segmented control: the violet pill slides to the page you pick
+    // a segmented control: the accent pill slides to the page you pick
     void tabs() {
         CCRect r = tabsRect();
         surface(m_draw, r, 9, surfaceCard());
+        int count = tabCount();
         float slot = tabSlot();
         float pillH = r.size.height - 6;
 
@@ -935,10 +1048,10 @@ protected:
         if (m_pillFrom >= 0) pill->runAction(CCEaseExponentialOut::create(CCMoveTo::create(.25f, {x, y})));
         m_pillFrom = -1.f;
 
-        for (int i = 0; i < kTabCount; ++i) {
+        for (int i = 0; i < count; ++i) {
             button({r.getMinX() + 3 + slot * i, r.getMinY(), slot, r.size.height}, [this, i](CCDrawNode*, CCNode* face) {
                 auto sz = face->getContentSize();
-                label(tr(kTabIds[i]), FontKind::Display, 11.f, i == m_tab ? ccc3(255, 255, 255) : cSub(), sz / 2, {.5f, .5f}, face, sz.width - 4);
+                label(tr(kTabIds[i]), FontKind::Display, 11.f, i == m_tab ? cInk() : cSub(), sz / 2, {.5f, .5f}, face, sz.width - 4);
             }, [this, i] {
                 m_pillFrom = tabCenterX(m_tab);
                 m_tab = i;
@@ -948,16 +1061,17 @@ protected:
         }
     }
 
-    // The theme switcher: three segments inside the panel. A tap saves the choice at once and
-    // rebuilds the open panel, so the look changes on the spot and survives a restart.
+    // The theme switcher: four segments inside the panel. A tap saves the choice at once and
+    // rebuilds the open panel, so the look changes on the spot and survives a restart. Picking
+    // Christmas carries over the glass look you already had (Frosted or Liquid).
     void themeSwitcher() {
-        static constexpr aa::TextId names[aa::kThemeCount] = {T::ThemeClassic, T::ThemeFrosted, T::ThemeLiquid};
+        static constexpr aa::TextId names[aa::kThemeCount] = {T::ThemeClassic, T::ThemeFrosted, T::ThemeLiquid, T::ThemeChristmas};
         CCRect r = themeRowRect();
         surface(m_draw, r, 8, surfaceCard());
         label(tr(T::Theme), FontKind::Body, 10.5f, cSub(), {r.getMinX() + 10, r.getMidY()}, {0.f, .5f});
 
-        constexpr float gap = 4.f, segW = 76.f, segH = 18.f;
-        float total = aa::kThemeCount * segW + (aa::kThemeCount - 1) * gap;
+        constexpr float gap = 3.f, segW = 66.f, segH = 18.f;
+        constexpr float total = aa::kThemeCount * segW + (aa::kThemeCount - 1) * gap;
         float x0 = r.getMaxX() - 4 - total;
         for (int i = 0; i < aa::kThemeCount; ++i) {
             aa::Theme theme = aa::kThemeOrder[i];
@@ -966,8 +1080,15 @@ protected:
             button(seg, [this, i, on](CCDrawNode* d, CCNode* face) {
                 auto sz = face->getContentSize();
                 if (on) roundRect(d, {0, 0, sz.width, sz.height}, 6, c4(cAccent()));
-                label(tr(names[i]), FontKind::Display, 9.5f, on ? ccc3(255, 255, 255) : cSub(), sz / 2, {.5f, .5f}, face, sz.width - 6);
-            }, [theme] { saveTheme(theme); }, 1.f);
+                label(tr(names[i]), FontKind::Display, 9.5f, on ? cInk() : cSub(), sz / 2, {.5f, .5f}, face, sz.width - 6);
+            }, [theme] {
+                if (theme == g_theme) return;
+                if (theme == aa::Theme::Christmas) {
+                    if (g_theme == aa::Theme::Frosted) saveChristmasGlass(aa::ChristmasGlass::Frosted);
+                    else if (g_theme == aa::Theme::Liquid) saveChristmasGlass(aa::ChristmasGlass::Liquid);
+                }
+                saveTheme(theme);
+            }, 1.f);
         }
     }
 
@@ -1137,7 +1258,7 @@ protected:
             if (armClear) roundRect(d, {0, 0, sz.width, sz.height}, sz.height / 2, c4(cAccent()));
             else surface(d, {0, 0, sz.width, sz.height}, sz.height / 2, surfaceCard());
             label(tr(armClear ? T::Sure : T::ClearAll), FontKind::Body, 9.5f,
-                  armClear ? ccc3(255, 255, 255) : hasAny ? cAccentSoft() : cMute(), sz / 2, {.5f, .5f}, face, sz.width - 8);
+                  armClear ? cInk() : hasAny ? cAccentSoft() : cMute(), sz / 2, {.5f, .5f}, face, sz.width - 8);
         }, [this, hasAny] {
             if (!hasAny) return;
             if (m_savedArm > 0.f && m_savedArmClear) {
@@ -1199,7 +1320,7 @@ protected:
                 auto sz = face->getContentSize();
                 if (armed) roundRect(d, {0, 0, sz.width, sz.height}, sz.height / 2, c4(cAccent()));
                 else surface(d, {0, 0, sz.width, sz.height}, sz.height / 2, surfaceInset());
-                label(tr(armed ? T::Sure : T::Delete), FontKind::Body, 9.f, armed ? ccc3(255, 255, 255) : cAccentSoft(), sz / 2,
+                label(tr(armed ? T::Sure : T::Delete), FontKind::Body, 9.f, armed ? cInk() : cAccentSoft(), sz / 2,
                       {.5f, .5f}, face, sz.width - 6);
             }, [this, key = profile.key] {
                 if (m_savedArm > 0.f && !m_savedArmClear && m_savedArmKey == key) {
@@ -1217,6 +1338,102 @@ protected:
         }
     }
 
+    void winterTab() {
+        auto s = loadSnowSettings();
+        // Row 0: snowfall and snow motion.
+        switchRow(winterHalfRect(0, 0), tr(T::Snowfall), s.enabled, [on = s.enabled] { mod()->setSavedValue<bool>("snow-enabled", !on); });
+        switchRow(winterHalfRect(0, 1), tr(T::SnowMotion), s.animate, [on = s.animate] { mod()->setSavedValue<bool>("snow-motion", !on); });
+
+        // Row 1: intensity presets.
+        int preset = 0;
+        for (int i = 0; i < aa::snow::kSnowPresetCount; ++i) {
+            if (aa::snow::kSnowPresetOrder[i] == s.preset) preset = i;
+        }
+        static constexpr aa::TextId presetNames[aa::snow::kSnowPresetCount] = {T::SnowGentle, T::SnowClassic, T::SnowHeavy, T::SnowBlizzard};
+        segmented(winterRowRect(1), aa::snow::kSnowPresetCount, preset,
+                  [](int i) { return presetNames[i]; },
+                  [](int i) { mod()->setSavedValue<std::string>("snow-preset", aa::snow::snowPresetKey(aa::snow::kSnowPresetOrder[i])); }, true);
+
+        // Row 2: the glass look under the Christmas styling.
+        {
+            CCRect r = winterRowRect(2);
+            surface(m_draw, r, 7, surfaceCard());
+            label(tr(T::SnowGlass), FontKind::Body, 10.5f, cSub(), {r.getMinX() + 10, r.getMidY()}, {0.f, .5f});
+            CCRect segs{r.getMaxX() - 4 - 148, r.getMidY() - 8, 148, 16};
+            int glassLook = g_xmasGlass == aa::ChristmasGlass::Frosted ? 1 : 0;
+            segmented(segs, 2, glassLook, [](int i) { return i == 0 ? T::ThemeLiquid : T::ThemeFrosted; },
+                      [](int i) { saveChristmasGlass(i == 0 ? aa::ChristmasGlass::Liquid : aa::ChristmasGlass::Frosted); }, false);
+        }
+
+        // Rows 3 and 4: the snow controls, with a quiet fill bar behind the value.
+        snowStepperRow(winterHalfRect(3, 0), tr(T::SnowDensity), "snow-density", s.density, 5, 100, 5);
+        snowStepperRow(winterHalfRect(3, 1), tr(T::SnowOpacity), "snow-opacity", s.opacity, 20, 100, 5);
+        snowStepperRow(winterHalfRect(4, 0), tr(T::SnowSpeed), "snow-speed", s.speed, 25, 200, 10);
+        snowStepperRow(winterHalfRect(4, 1), tr(T::SnowSize), "snow-size", s.size, 50, 160, 5);
+
+        // Row 5: wind, and the animation quality.
+        snowStepperRow(winterHalfRect(5, 0), tr(T::SnowWind), "snow-wind", s.wind, 0, 100, 5);
+        {
+            CCRect r = winterHalfRect(5, 1);
+            surface(m_draw, r, 7, surfaceCard());
+            CCRect inner{r.getMinX() + 2, r.getMinY() + 2, r.size.width - 4, r.size.height - 4};
+            segmented(inner, aa::snow::kQualityCount, s.quality,
+                      [](int i) { return i == 0 ? T::QualityLow : i == 1 ? T::QualityMedium : T::QualityHigh; },
+                      [](int i) { mod()->setSavedValue<std::string>("snow-quality", aa::snow::qualityKey(i)); }, false);
+        }
+
+        // Row 6: lights and decorations.
+        bool lights = snowLights(), decor = snowDecor();
+        switchRow(winterHalfRect(6, 0), tr(T::SnowLights), lights, [lights] { mod()->setSavedValue<bool>("snow-lights", !lights); });
+        switchRow(winterHalfRect(6, 1), tr(T::SnowDecor), decor, [decor] { mod()->setSavedValue<bool>("snow-decor", !decor); });
+    }
+
+    // A segmented control inside `r`: one solid accent pill marks the active choice.
+    void segmented(CCRect r, int count, int active, std::function<aa::TextId(int)> name, std::function<void(int)> pick, bool track) {
+        if (count <= 0) return;
+        if (track) surface(m_draw, r, 7, surfaceCard());
+        float inset = track ? 2.f : 0.f;
+        constexpr float gap = 3.f;
+        float segW = (r.size.width - 2 * inset - gap * (count - 1)) / count;
+        for (int i = 0; i < count; ++i) {
+            CCRect seg{r.getMinX() + inset + i * (segW + gap), r.getMinY() + inset, segW, r.size.height - 2 * inset};
+            bool on = i == active;
+            button(seg, [this, on, i, name](CCDrawNode* d, CCNode* face) {
+                auto sz = face->getContentSize();
+                if (on) roundRect(d, {0, 0, sz.width, sz.height}, 6, c4(cAccent()));
+                label(tr(name(i)), FontKind::Display, 9.5f, on ? cInk() : cSub(), sz / 2, {.5f, .5f}, face, sz.width - 4);
+            }, [pick, i] { pick(i); }, 1.f);
+        }
+    }
+
+    // A - value + capsule row whose value lives in the mod's saved values (the snow settings).
+    void snowStepperRow(CCRect r, char const* name, char const* key, int value, int min, int max, int step) {
+        m_noDrag.push_back(r);
+        surface(m_draw, r, 8, surfaceCard());
+        label(name, FontKind::Body, 10.5f, cSub(), {r.getMinX() + 10, r.getMidY()}, {0.f, .5f}, nullptr, r.size.width - 106);
+        CCRect cap{r.getMaxX() - 90, r.getMinY() + 2, 84, r.size.height - 4};
+        surface(m_draw, cap, cap.size.height / 2, surfaceInset());
+        if (isGlass()) { // a quiet bar that shows where the value sits, like a slider
+            float fill = std::clamp((value - min) / static_cast<float>(std::max(1, max - min)), 0.f, 1.f);
+            if (fill > 0.f) roundRect(m_draw, {cap.getMinX(), cap.getMinY(), cap.size.width * fill, cap.size.height}, cap.size.height / 2, c4(cAccent(), .38f));
+        }
+        label(fmt::format("{}", value), FontKind::Display, 11.5f, cText(), {cap.getMidX(), cap.getMidY()}, {.5f, .5f}, nullptr, 32.f);
+        for (int dir : {-1, 1}) {
+            CCRect b{dir < 0 ? cap.getMinX() : cap.getMaxX() - 28, r.getMinY(), 28, r.size.height}; // the whole row height, easier to hit
+            bool can = dir < 0 ? value > min : value < max;
+            button(b, [dir, can](CCDrawNode* d, CCNode* face) {
+                auto sz = face->getContentSize();
+                ccColor4F ink = c4(can ? cAccentSoft() : cMute(), can ? .95f : .45f);
+                float cx = sz.width / 2, cy = sz.height / 2;
+                d->drawSegment({cx - 4, cy}, {cx + 4, cy}, .9f, ink);
+                if (dir > 0) d->drawSegment({cx, cy - 4}, {cx, cy + 4}, .9f, ink);
+            }, [key, value, dir, min, max, step, can] {
+                if (!can) return;
+                mod()->setSavedValue<double>(key, static_cast<double>(std::clamp(value + dir * step, min, max)));
+            }, 1.12f, nullptr, can);
+        }
+    }
+
     void footer() {
         m_draw->drawSegment({PAD, FOOT}, {W - PAD, FOOT}, .5f, hairline(.07f));
         aa::TextId hints[] = {
@@ -1225,6 +1442,7 @@ protected:
             T::HintModes,
             T::HintWave,
             T::HintSaved,
+            T::HintWinter,
         };
         std::string hint = tr(hints[m_tab]);
         if (m_tab == 3) { // the Wave page says which way it is set to steer
@@ -1364,7 +1582,8 @@ protected:
         roundRect(glow, grow({0, 0, cs.width, cs.height}, 3), 14, c4(cAccent(), isGlass() ? .22f : .14f));
         auto d = drawNode();
         card->addChild(d, 0);
-        surface(d, {0, 0, cs.width, cs.height}, 11, isGlass() ? ccc4f(.03f, .028f, .045f, .82f) : c4(cCard()), 1.25f, c4(cAccent(), .9f));
+        surface(d, {0, 0, cs.width, cs.height}, 11,
+                isGlass() ? (isChristmasTheme() ? ccc4f(.035f, .08f, .06f, .84f) : ccc4f(.03f, .028f, .045f, .82f)) : c4(cCard()), 1.25f, c4(cAccent(), .9f));
         auto rim = drawNode();
         card->addChild(rim, 1);
         if (isGlass()) roundRect(rim, {1, cs.height - 14, cs.width - 2, 13}, {10, 10, 0, 0}, hairline(.055f)); // the same lit edge, in miniature
@@ -1382,7 +1601,7 @@ protected:
         button({cs.width - 14 - 46, 6, 46, 20}, [this, last](CCDrawNode* bd, CCNode* face) {
             auto sz = face->getContentSize();
             roundRect(bd, {0, 0, sz.width, sz.height}, sz.height / 2, c4(cAccent()));
-            label(tr(last ? T::TutDone : T::TutNext), FontKind::Display, 10.f, ccc3(255, 255, 255), sz / 2, {.5f, .5f}, face, sz.width - 4);
+            label(tr(last ? T::TutDone : T::TutNext), FontKind::Display, 10.f, cInk(), sz / 2, {.5f, .5f}, face, sz.width - 4);
         }, [this] { goToStep(m_tut + 1); }, 1.08f, menu);
         if (!last) {
             button({cs.width - 14 - 46 - 6 - 38, 6, 38, 20}, [this](CCDrawNode* bd, CCNode* face) {
@@ -1622,6 +1841,46 @@ protected:
             m_springV += ((m_hoverTarget - m_spring) * 260.f - m_springV * 26.f) * step;
             m_spring = std::clamp(m_spring + m_springV * step, .90f, 1.06f);
             applyCardSpring();
+        }
+        // Christmas: step the snow and the lights while the panel is open. The pointer (mouse
+        // hover on desktop, the last touch on a phone) only nudges nearby flakes; it never
+        // changes what a tap does. The snow stops as soon as the panel is removed from the scene.
+        if (isChristmasTheme() && m_snow && m_snow->getParent() == m_root) {
+            bool pointerOn = false;
+            CCPoint pointer{0.f, 0.f};
+            if (m_snowPointerHold > 0.f) {
+                m_snowPointerHold -= dt;
+                pointerOn = true;
+                pointer = m_snowPointer;
+            }
+#ifdef GEODE_IS_DESKTOP
+            if (!pointerOn && m_root) {
+                CCPoint mouse = geode::cocos::getMousePos();
+                pointer = m_root->convertToNodeSpace(mouse);
+                pointerOn = pointer.x >= 0.f && pointer.x <= W && pointer.y >= 0.f && pointer.y <= H;
+            }
+#endif
+            m_snow->setPointer(pointer, pointerOn);
+            m_snow->step(dt);
+            if (m_decor) m_decor->step(dt);
+
+            // Automatic quality scaling: a device that stays clearly below 26 fps while the
+            // panel is open loses one snow quality step (never more than the setting allows).
+            float span = std::min(std::max(dt, 0.f), .2f);
+            m_snowFrame = m_snowFrame <= 0.f ? span : m_snowFrame + (span - m_snowFrame) * .06f;
+            if (m_snowFrame > 1.f / 26.f) {
+                m_snowSlow += span;
+                if (m_snowSlow > 2.5f && m_snowAutoCap > 0) {
+                    --m_snowAutoCap;
+                    m_snowSlow = 0.f;
+                    auto snow = loadSnowSettings();
+                    snow.quality = std::min(snow.quality, m_snowAutoCap);
+                    m_snow->apply(snow);
+                    geode::log::info("Christmas snow: slow frames, snow quality capped to {}", aa::snow::qualityKey(m_snowAutoCap));
+                }
+            } else {
+                m_snowSlow = std::max(0.f, m_snowSlow - span * .5f);
+            }
         }
         stepPan(dt);
         if (m_tut >= 0) tutorialFrame(dt);

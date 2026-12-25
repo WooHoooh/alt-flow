@@ -9,12 +9,14 @@ inline char const* textTurkish(TextId id) {
         case TextId::TabModes: return "Modlar";
         case TextId::TabWave: return "Dalga";
         case TextId::TabSaved: return "Kayıtlı";
+        case TextId::TabWinter: return "Kış";
         case TextId::On: return "Açık";
         case TextId::Off: return "Kapalı";
         case TextId::Theme: return "Tema";
         case TextId::ThemeClassic: return "Klasik";
         case TextId::ThemeFrosted: return "Buzlu";
         case TextId::ThemeLiquid: return "Sıvı";
+        case TextId::ThemeChristmas: return "Noel";
 
         case TextId::Spamming: return "Spam";
         case TextId::Watching: return "Bekliyor";
@@ -79,10 +81,30 @@ inline char const* textTurkish(TextId id) {
         case TextId::HintWaveAuto: return "Düz yüksekliği korur, Yukarı ve Aşağı eğer.";
         case TextId::HintActive: return "Spamı bırak veya düğmeyi tut, kontrol geri gelsin.";
         case TextId::HintSavedForLevel: return "Bu seviye için kaydedildi.";
+        case TextId::HintWinter: return "Ayarlarınla kaydedilir, seviyeye göre değil.";
         case TextId::Recommended: return "Önerilen";
         case TextId::Save: return "Kaydet";
         case TextId::ResetLevel: return "Seviyeyi sıfırla";
         case TextId::AllSettings: return "Tüm ayarlar";
+
+        case TextId::Snowfall: return "Kar";
+        case TextId::SnowMotion: return "Hareket";
+        case TextId::SnowGentle: return "Hafif";
+        case TextId::SnowClassic: return "Klasik";
+        case TextId::SnowHeavy: return "Yoğun";
+        case TextId::SnowBlizzard: return "Tipi";
+        case TextId::SnowDensity: return "Yoğunluk";
+        case TextId::SnowSpeed: return "Hız";
+        case TextId::SnowWind: return "Rüzgar";
+        case TextId::SnowSize: return "Boyut";
+        case TextId::SnowOpacity: return "Opaklık";
+        case TextId::SnowLights: return "Işıklar";
+        case TextId::SnowDecor: return "Süsler";
+        case TextId::SnowQuality: return "Kalite";
+        case TextId::QualityLow: return "Düşük";
+        case TextId::QualityMedium: return "Orta";
+        case TextId::QualityHigh: return "Yüksek";
+        case TextId::SnowGlass: return "Cam";
 
         case TextId::NotifAllCleared: return "Kayıtlı seviyeler silindi";
         case TextId::NotifNothingToClear: return "Silinecek kayıtlı seviye yok";

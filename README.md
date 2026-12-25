@@ -39,8 +39,21 @@ Pick the look on the **Theme** row inside the panel, under the tabs:
 - **Classic** - the original flat dark card.
 - **Frosted Glass** - translucent surfaces over a GPU blur of the paused game, with soft highlights, borders and rounded corners.
 - **Liquid Glass** - the same GPU blur, bent through a refractive lens at the edge of every surface (the refraction and distortion are unchanged).
+- **Christmas** - the Christmas Wonderland theme: the same GPU glass in deep emerald and champagne gold, with a garland of warm fairy lights, gold ornaments, holly, a quiet ribbon, gentle glints and animated snowfall inside the card. Pick its glass look (**Liquid** or **Frosted**) under **Glass** on the **Winter** page; choosing Christmas while a glass theme is active carries that look over.
 
 The change applies right away, even with the panel open. The choice is saved automatically and restored after a restart. Small switches and round buttons frost to the panel colour so their labels stay readable. The theme is not in the mod's settings and is not saved per level: it describes the panel, not how a level is played. If you used the old **Glass** setting, pick **Frosted Glass** or **Liquid Glass** once.
+
+## Christmas Wonderland
+The **Winter** tab appears while the Christmas theme is picked. It holds the snow and decoration controls:
+- **Snowfall** and **Snow motion**: turn the snow off, or hold it still in place.
+- **Gentle / Classic / Heavy / Blizzard**: four intensity presets. They scale flake count, falling speed and wind, and change smoothly while flakes already on screen keep falling.
+- **Glass**: Liquid or Frosted glass under the Christmas styling.
+- **Density, Fall speed, Wind, Flake size, Opacity, Quality**: fine tuning, with Quality at Low, Medium or High. If the panel stays clearly below 26 fps, the snow drops one quality step for that session without changing the saved setting.
+- **Fairy lights** and **Decorations**: the garland, bulbs and crown star, and the ornaments, ribbon, holly and glints.
+
+Every value is saved at once in the mod's saved data, comes back after a restart, and is not part of a level profile or the mod's Geode settings.
+
+The snowfall is native C++ inside the card: a fixed pool of up to 400 flakes in five kinds (tiny distant snow, soft flakes, large foreground flakes, six-arm crystals and occasional glowing flakes), delta-time motion, smooth wind that drifts and reverses, per-flake sway and spin, fade-in and recycling, and a gentle pointer push from mouse hover on desktop or the last touch on a phone. Wind and sway never need a pointer, so phones get the same effect. Snow is drawn in one batched GPU call with no textures and no per-frame allocations, clipped to the rounded card so it never covers controls or gameplay. If a device's shader cannot build, flat flakes are drawn instead. Both glass themes and Classic are untouched when Christmas is not picked.
 
 The glass lens maths follows [OverShifted/LiquidGlass](https://github.com/OverShifted/LiquidGlass) (MIT); see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
@@ -61,6 +74,7 @@ The tutorial pointer is rendered from [Bibata Cursor](https://github.com/ful1e5/
 ```
 c++ -std=c++20 tests/assist_test.cpp && ./a.out     # prints: assist_test: ok
 c++ -std=c++20 tests/theme_test.cpp && ./a.out      # prints: theme_test: ok
+c++ -std=c++20 tests/christmas_test.cpp -o christmas_test && ./christmas_test   # prints: christmas_test: ok
 c++ -std=c++20 tests/localization_test.cpp -o localization_test && ./localization_test
 python3 tools/preflight.py
 python3 tools/check_package.py path/to/the/built.geode

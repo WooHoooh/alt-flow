@@ -79,6 +79,7 @@ struct LensUniforms {
     GLint frost = -1;
     GLint borderRG = -1;
     GLint borderBA = -1;
+    GLint christmas = -1;
 } g_lens;
 bool g_programsFailed = false;
 bool g_programsRequested = false;
@@ -111,6 +112,9 @@ ccColor3B g_surfaceColor{27, 24, 41};
 
 // The look picked by the panel's theme switcher; read when each shape is drawn.
 GlassStyle g_style = GlassStyle::Liquid;
+
+// True while the Christmas theme is active: the lens shader adds its gold sheen and icy tint.
+bool g_christmas = false;
 
 CCPoint g_pointer{-1e6f, -1e6f};
 float g_lightX = 0.f;
@@ -253,6 +257,7 @@ bool ensurePrograms() {
     g_lens.frost = g_lensProgram->getUniformLocationForName("u_frost");
     g_lens.borderRG = g_lensProgram->getUniformLocationForName("u_borderRG");
     g_lens.borderBA = g_lensProgram->getUniformLocationForName("u_borderBA");
+    g_lens.christmas = g_lensProgram->getUniformLocationForName("u_christmas");
     g_blurStep = g_blurProgram->getUniformLocationForName("u_blurStep");
     return true;
 }
@@ -526,6 +531,14 @@ GlassStyle style() {
     return g_style;
 }
 
+void setChristmas(bool on) {
+    g_christmas = on;
+}
+
+bool christmas() {
+    return g_christmas;
+}
+
 void setSurfaceColor(ccColor3B colour) {
     g_surfaceColor = colour;
 }
@@ -783,6 +796,7 @@ void LiquidGlassPanel::draw() {
     g_lensProgram->setUniformLocationWith1f(g_lens.floorB, g_surfaceColor.b / 255.f);
     // One style for every surface of this panel until the theme changes.
     g_lensProgram->setUniformLocationWith1f(g_lens.frost, g_style == GlassStyle::Frosted ? 1.f : 0.f);
+    g_lensProgram->setUniformLocationWith1f(g_lens.christmas, g_christmas ? 1.f : 0.f);
 
     ccGLBindTexture2D(g_backdropTexture->getName());
     ccGLBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
