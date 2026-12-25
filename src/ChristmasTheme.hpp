@@ -29,7 +29,7 @@ inline constexpr int kSub = 0xC6D6CA;      // secondary text
 inline constexpr int kMute = 0x93AA9C;     // muted text
 inline constexpr int kIce = 0xBFE3EE;      // icy blue accent
 inline constexpr int kGood = 0x7BDDA5;     // the assist has the button
-inline constexpr int kInk = 0x152A21;      // dark ink on gold fills
+inline constexpr int kInk = 0x243C30;      // soft dark emerald ink on gold fills (less black than before)
 inline constexpr int kRed = 0xB63C33;      // rich Christmas red, used sparingly
 
 } // namespace aa::xmas

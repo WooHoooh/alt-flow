@@ -153,6 +153,9 @@ void testWords() {
           "an unknown total still shows the size");
     check(aa::update::restartText(1) == "Update complete. Restarting in 1 second...", "one second is singular");
     check(aa::update::restartText(3) == "Update complete. Restarting in 3 seconds...", "three seconds is plural");
+    check(aa::update::updateSizeText(0, 0).empty(), "no size line before the first bytes arrive");
+    check(aa::update::updateSizeText(1048576, 0) == "1.0 MB", "an unknown total shows the bytes so far");
+    check(aa::update::updateSizeText(1048576, 3145728) == "1.0 / 3.0 MB", "a known total shows both sizes");
 }
 
 void put16(std::vector<std::uint8_t>& out, std::uint16_t value) {

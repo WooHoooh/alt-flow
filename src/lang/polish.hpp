@@ -187,6 +187,9 @@ inline char const* textPolish(TextId id) {
         case TextId::HudOffMode: return "  (nie ten tryb)";
 
         case TextId::UpdTitle: return "Aktualizacja Alt Flow";
+        case TextId::UpdAvailable: return "Dostępna aktualizacja";
+        case TextId::UpdLater: return "Później";
+        case TextId::UpdUpdate: return "Zaktualizuj";
         case TextId::UpdStarting: return "Start...";
         case TextId::UpdTapCancel: return "Dotknij, aby anulować pobieranie";
         case TextId::UpdCancelledTitle: return "Anulowano aktualizację";

@@ -187,6 +187,9 @@ inline char const* textRussian(TextId id) {
         case TextId::HudOffMode: return "  (не этот режим)";
 
         case TextId::UpdTitle: return "Обновление Alt Flow";
+        case TextId::UpdAvailable: return "Доступно обновление";
+        case TextId::UpdLater: return "Позже";
+        case TextId::UpdUpdate: return "Обновить";
         case TextId::UpdStarting: return "Запуск...";
         case TextId::UpdTapCancel: return "Нажмите, чтобы отменить загрузку";
         case TextId::UpdCancelledTitle: return "Обновление отменено";

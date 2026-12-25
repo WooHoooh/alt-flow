@@ -187,6 +187,9 @@ inline char const* textEnglish(TextId id) {
         case TextId::HudOffMode: return "  (not this mode)";
 
         case TextId::UpdTitle: return "Updating Alt Flow";
+        case TextId::UpdAvailable: return "Update available";
+        case TextId::UpdLater: return "Later";
+        case TextId::UpdUpdate: return "Update";
         case TextId::UpdStarting: return "Starting...";
         case TextId::UpdTapCancel: return "Tap to cancel the download";
         case TextId::UpdCancelledTitle: return "Update cancelled";

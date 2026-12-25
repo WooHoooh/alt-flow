@@ -187,6 +187,9 @@ inline char const* textFrench(TextId id) {
         case TextId::HudOffMode: return "  (pas ce mode)";
 
         case TextId::UpdTitle: return "Mise à jour d'Alt Flow";
+        case TextId::UpdAvailable: return "Mise à jour disponible";
+        case TextId::UpdLater: return "Plus tard";
+        case TextId::UpdUpdate: return "Mettre à jour";
         case TextId::UpdStarting: return "Démarrage...";
         case TextId::UpdTapCancel: return "Touchez pour annuler le téléchargement";
         case TextId::UpdCancelledTitle: return "Mise à jour annulée";

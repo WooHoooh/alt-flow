@@ -187,6 +187,9 @@ inline char const* textGerman(TextId id) {
         case TextId::HudOffMode: return "  (nicht dieser Modus)";
 
         case TextId::UpdTitle: return "Alt Flow wird aktualisiert";
+        case TextId::UpdAvailable: return "Update verfügbar";
+        case TextId::UpdLater: return "Später";
+        case TextId::UpdUpdate: return "Aktualisieren";
         case TextId::UpdStarting: return "Startet...";
         case TextId::UpdTapCancel: return "Tippe, um den Download abzubrechen";
         case TextId::UpdCancelledTitle: return "Update abgebrochen";

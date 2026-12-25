@@ -388,6 +388,14 @@ inline std::string megabytes(double bytes) {
     return buf;
 }
 
+// The size line on the progress card: "1.0 / 3.1 MB", or "1.0 MB" while the total is unknown.
+// Empty until the first bytes arrive.
+inline std::string updateSizeText(double done, double total) {
+    if (total > 0.0) return megabytes(done) + " / " + megabytes(total) + " MB";
+    if (done > 0.0) return megabytes(done) + " MB";
+    return "";
+}
+
 // "Downloading: 45% (1.0 MB / 2.3 MB) @ 0.7 MB/s"
 inline std::string progressText(double done, double total, double bytesPerSecond) {
     std::string out = "Downloading: ";

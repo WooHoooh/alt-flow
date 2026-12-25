@@ -227,6 +227,18 @@ void roundRect(CCDrawNode* d, CCRect r, float rad, ccColor4F fill, float border 
     roundRect(d, r, {rad, rad, rad, rad}, fill, border, edge);
 }
 
+// The value bar inside a stepper capsule: a quiet pill that shows where the value sits. It is
+// inset so the capsule's rim stays visible, and it is never narrower than its own height, so
+// the end is always a half circle instead of a flat cut on small values.
+void valueFill(CCDrawNode* d, CCRect cap, float fill) {
+    fill = std::clamp(fill, 0.f, 1.f);
+    if (fill <= 0.f) return;
+    CCRect in{cap.getMinX() + 2.f, cap.getMinY() + 2.f, cap.size.width - 4.f, cap.size.height - 4.f};
+    if (in.size.width <= 0.f || in.size.height <= 0.f) return;
+    float w = std::max(in.size.height, in.size.width * fill);
+    roundRect(d, {in.getMinX(), in.getMinY(), w, in.size.height}, in.size.height / 2, c4(cAccent(), .34f));
+}
+
 // One translucent surface. Glass sends it through the lens shader; classic draws the same
 // rounded polygon as before. Solid fills (an accent pill, a switch that is on) stay flat.
 void surface(CCDrawNode* d, CCRect r, float rad, ccColor4F fill, float border = 0.f,
@@ -774,10 +786,7 @@ protected:
         int v = num(s.key);
         CCRect cap{r.getMaxX() - 94, r.getMinY() + 3, 88, r.size.height - 6};
         surface(m_draw, cap, cap.size.height / 2, surfaceInset());
-        if (isGlass()) { // a quiet bar that shows where the value sits, like a slider
-            float fill = std::clamp((v - s.min) / static_cast<float>(std::max(1, s.max - s.min)), 0.f, 1.f);
-            if (fill > 0.f) roundRect(m_draw, {cap.getMinX(), cap.getMinY(), cap.size.width * fill, cap.size.height}, cap.size.height / 2, c4(cAccent(), .38f));
-        }
+        if (isGlass()) valueFill(m_draw, cap, (v - s.min) / static_cast<float>(std::max(1, s.max - s.min))); // where the value sits, like a slider
         label(fmt::format("{}{}", v, s.unit), FontKind::Display, 12.f, cText(), {cap.getMidX(), cap.getMidY()}, {.5f, .5f}, nullptr, 34.f);
         for (int dir : {-1, 1}) {
             CCRect b{dir < 0 ? cap.getMinX() : cap.getMaxX() - 30, r.getMinY(), 30, r.size.height}; // the whole row height, easier to hit
@@ -1413,10 +1422,7 @@ protected:
         label(name, FontKind::Body, 10.5f, cSub(), {r.getMinX() + 10, r.getMidY()}, {0.f, .5f}, nullptr, r.size.width - 106);
         CCRect cap{r.getMaxX() - 90, r.getMinY() + 2, 84, r.size.height - 4};
         surface(m_draw, cap, cap.size.height / 2, surfaceInset());
-        if (isGlass()) { // a quiet bar that shows where the value sits, like a slider
-            float fill = std::clamp((value - min) / static_cast<float>(std::max(1, max - min)), 0.f, 1.f);
-            if (fill > 0.f) roundRect(m_draw, {cap.getMinX(), cap.getMinY(), cap.size.width * fill, cap.size.height}, cap.size.height / 2, c4(cAccent(), .38f));
-        }
+        if (isGlass()) valueFill(m_draw, cap, (value - min) / static_cast<float>(std::max(1, max - min))); // where the value sits, like a slider
         label(fmt::format("{}", value), FontKind::Display, 11.5f, cText(), {cap.getMidX(), cap.getMidY()}, {.5f, .5f}, nullptr, 32.f);
         for (int dir : {-1, 1}) {
             CCRect b{dir < 0 ? cap.getMinX() : cap.getMaxX() - 28, r.getMinY(), 28, r.size.height}; // the whole row height, easier to hit

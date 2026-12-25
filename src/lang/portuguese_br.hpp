@@ -187,6 +187,9 @@ inline char const* textPortugueseBr(TextId id) {
         case TextId::HudOffMode: return "  (não neste modo)";
 
         case TextId::UpdTitle: return "Atualizando o Alt Flow";
+        case TextId::UpdAvailable: return "Atualização disponível";
+        case TextId::UpdLater: return "Depois";
+        case TextId::UpdUpdate: return "Atualizar";
         case TextId::UpdStarting: return "Iniciando...";
         case TextId::UpdTapCancel: return "Toque para cancelar o download";
         case TextId::UpdCancelledTitle: return "Atualização cancelada";

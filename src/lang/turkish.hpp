@@ -187,6 +187,9 @@ inline char const* textTurkish(TextId id) {
         case TextId::HudOffMode: return "  (bu mod değil)";
 
         case TextId::UpdTitle: return "Alt Flow güncelleniyor";
+        case TextId::UpdAvailable: return "Güncelleme mevcut";
+        case TextId::UpdLater: return "Sonra";
+        case TextId::UpdUpdate: return "Güncelle";
         case TextId::UpdStarting: return "Başlıyor...";
         case TextId::UpdTapCancel: return "İndirmeyi iptal etmek için dokun";
         case TextId::UpdCancelledTitle: return "Güncelleme iptal edildi";

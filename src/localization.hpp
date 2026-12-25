@@ -241,6 +241,9 @@ enum class TextId {
     HudOffMode,
 
     UpdTitle,
+    UpdAvailable,
+    UpdLater,
+    UpdUpdate,
     UpdStarting,
     UpdTapCancel,
     UpdCancelledTitle,
