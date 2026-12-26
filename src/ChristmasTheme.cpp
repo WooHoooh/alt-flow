@@ -199,8 +199,8 @@ void ChristmasDecor::rebuildStatic() {
             int base, light;
         };
         Ornament const ornaments[] = {
-            {140.f, 284.3f, 3.6f, 0x9C7838, 0xD9B66C}, // champagne gold
-            {165.f, 281.0f, 2.8f, 0x123A2C, 0x2A6A50}, // emerald
+            {186.f, H - 19.7f, 3.6f, 0x9C7838, 0xD9B66C}, // champagne gold
+            {210.f, H - 23.0f, 2.8f, 0x123A2C, 0x2A6A50}, // emerald
         };
         for (auto const& o : ornaments) {
             CCPoint top = garlandAt(o.x);
@@ -244,15 +244,15 @@ void ChristmasDecor::rebuildStatic() {
             bool gold;
         };
         Spot const spots[] = {
-            {52.f, 289.f, .4f, .62f, 2.4f, true},
-            {104.f, 297.5f, 1.9f, .48f, 2.0f, false},
-            {238.f, 293.5f, 3.1f, .70f, 2.6f, true},
-            {300.f, 288.5f, 4.4f, .55f, 2.2f, false},
-            {338.f, 296.5f, 5.2f, .80f, 2.0f, true},
-            {9.5f, 232.f, 1.1f, .58f, 2.3f, true},
-            {386.5f, 176.f, 2.6f, .47f, 2.1f, false},
-            {9.5f, 118.f, 3.8f, .66f, 2.5f, true},
-            {386.5f, 66.f, 5.6f, .52f, 2.0f, true},
+            {52.f, H - 15.f, .4f, .62f, 2.4f, true},
+            {104.f, H - 6.5f, 1.9f, .48f, 2.0f, false},
+            {238.f, H - 10.5f, 3.1f, .70f, 2.6f, true},
+            {300.f, H - 15.5f, 4.4f, .55f, 2.2f, false},
+            {338.f, H - 7.5f, 5.2f, .80f, 2.0f, true},
+            {10.f, 232.f, 1.1f, .58f, 2.3f, true},
+            {W - 10.f, 176.f, 2.6f, .47f, 2.1f, false},
+            {10.f, 118.f, 3.8f, .66f, 2.5f, true},
+            {W - 10.f, 66.f, 5.6f, .52f, 2.0f, true},
         };
         for (auto const& s : spots) {
             if (m_glints < kMaxGlints) m_glint[m_glints++] = {s.x, s.y, s.phase, s.speed, s.size, s.gold};

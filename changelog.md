@@ -1,3 +1,8 @@
+# v2.14.0
+- **New panel look.** Alt Flow now has the Afterflow-style layout: a dark glass card with a warm coral-to-green glowing rim, a left sidebar of icon pages with a gliding active tile, a two-tone gradient title, the assist status pill and a round lens close button. Pages use pill rows, gradient value sliders with a white knob, rounded mode tiles and a live log whose newest line is green with a `>` prompt.
+- **Smoother motion.** The sidebar tile slides to the page you pick, the page content eases in, the card springs open and shrinks away when it closes, and taps keep their soft jiggle.
+- **All four themes stay.** Classic, Frosted Glass, Liquid Glass and Christmas use the new layout. Settings, saved levels, the wave page, languages, the tutorial and the Christmas snow and decorations work as before.
+
 # v2.13.4
 - **More jiggle on every tap.** The soft bounce on panel controls is larger and lasts a little longer: a deeper dip, a stronger overshoot and a wider side-to-side tilt that rocks a few times before it settles. Wide rows still move less than small buttons.
 

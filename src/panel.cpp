@@ -1,10 +1,11 @@
-// Alt Flow control panel: a card in the violet of the logo, drawn with plain cocos nodes inside a
-// Geode popup, so it works the same with a mouse or a finger. Opened from the pause menu (or F5 on
-// PC). Four themes, picked from the Theme row inside the panel: classic (flat and solid), frosted
-// glass (translucent surfaces over a GPU blur of the paused game), liquid glass (the same blur,
-// bent through a refractive lens at every rim) and Christmas Wonderland (the same glass in
-// emerald and champagne gold, with a garland, ornaments, fairy lights and interactive snowfall,
-// plus a Winter page for the snow settings). GD's own fonts, nothing borrowed from another mod.
+// Alt Flow control panel: a dark glass card with a warm coral-to-green glowing rim, a left
+// sidebar of icon pages and a big page title, drawn with plain cocos nodes inside a Geode popup,
+// so it works the same with a mouse or a finger. Opened from the pause menu (or F5 on PC). Four
+// themes, picked below the page: classic (flat and solid), frosted glass (translucent surfaces
+// over a GPU blur of the paused game), liquid glass (the same blur, bent through a refractive
+// lens at every rim) and Christmas Wonderland (the same glass in emerald and champagne gold,
+// with a garland, ornaments, fairy lights and interactive snowfall, plus a Winter page for the
+// snow settings). GD's own fonts, nothing borrowed from another mod.
 
 #include "shared.hpp"
 #include "LiquidGlassPanel.hpp"
@@ -34,12 +35,17 @@ namespace {
 using T = aa::TextId;
 
 // ---- layout, in panel units (the card is scaled to fit the screen) ----
-constexpr float W = 396.f, H = 304.f, PAD = 18.f;
-constexpr float HEAD = 48.f, FOOT = 30.f;
-constexpr float kGripX = 194.f; // the drag dots in the header
-constexpr float TOP = 186.f, BOTTOM = 36.f; // content area between the tabs and the footer
+constexpr float W = 472.f, H = 312.f, PAD = 16.f;
+constexpr float HEAD = 54.f, FOOT = 27.f;
+constexpr float CX = 84.f;                       // content column, right of the sidebar
+constexpr float CW = W - CX - PAD;               // content width
+constexpr float SIDE_X = 10.f, SIDE_W = 64.f;    // page list on the left
+constexpr float TOP = 220.f;                     // top of the page content
+constexpr float BOTTOM = 54.f;                   // bottom of the page content
+constexpr float PAGE_HEAD = H - 68.f;            // small page label and its action pills
+constexpr float kGripX = 276.f; // the drag dots in the header
 constexpr float GAP = 12.f;
-constexpr float kColW = (W - 2 * PAD - GAP) / 2;
+constexpr float kColW = (CW - GAP) / 2;
 
 // The build that is running. A phone cannot tell a new mod file from an old one any other way, so the
 // Live page shows this under the tabs when it has no level profile to show.
@@ -79,17 +85,18 @@ ccColor4F c4(ccColor3B c, float a = 1.f) {
 
 bool isChristmasTheme();
 
-// Classic, Frosted and Liquid keep the violet of the logo; Christmas swaps in deep emerald,
-// champagne gold and snow white from the shared Christmas palette.
-ccColor3B cBg() { return hex(isChristmasTheme() ? aa::xmas::kBg : 0x13101C); }                 // the card
-ccColor3B cCard() { return hex(isChristmasTheme() ? aa::xmas::kCard : 0x1B1829); }             // rows and tiles on the card
-ccColor3B cInset() { return hex(isChristmasTheme() ? aa::xmas::kInset : 0x262238); }           // controls sitting on a row
-ccColor3B cAccent() { return hex(isChristmasTheme() ? aa::xmas::kGold : 0x8B5CF6); }           // violet, or champagne gold
-ccColor3B cAccentSoft() { return hex(isChristmasTheme() ? aa::xmas::kGoldSoft : 0xB9A4FF); }   // accent for text and icons on dark
-ccColor3B cText() { return hex(isChristmasTheme() ? aa::xmas::kSnow : 0xF4F2FB); }
-ccColor3B cSub() { return hex(isChristmasTheme() ? aa::xmas::kSub : 0xB0AAC8); }
-ccColor3B cMute() { return hex(isChristmasTheme() ? aa::xmas::kMute : 0x8E89AB); }
-ccColor3B cGood() { return hex(isChristmasTheme() ? aa::xmas::kGood : 0x34D399); }             // the assist has the button
+// Classic, Frosted and Liquid use the Afterflow palette: warm near-black glass, coral on the
+// left and green on the right. Christmas swaps in deep emerald, champagne gold and snow white
+// from the shared Christmas palette.
+ccColor3B cBg() { return hex(isChristmasTheme() ? aa::xmas::kBg : 0x12100E); }                 // the card
+ccColor3B cCard() { return hex(isChristmasTheme() ? aa::xmas::kCard : 0x1E1915); }             // rows and tiles on the card
+ccColor3B cInset() { return hex(isChristmasTheme() ? aa::xmas::kInset : 0x2A231E); }           // controls sitting on a row
+ccColor3B cAccent() { return hex(isChristmasTheme() ? aa::xmas::kGold : 0xFF6B4A); }           // coral, or champagne gold
+ccColor3B cAccentSoft() { return hex(isChristmasTheme() ? aa::xmas::kGoldSoft : 0xFFA184); }   // accent for text and icons on dark
+ccColor3B cText() { return hex(isChristmasTheme() ? aa::xmas::kSnow : 0xF7F4EF); }
+ccColor3B cSub() { return hex(isChristmasTheme() ? aa::xmas::kSub : 0xCFC7BF); }
+ccColor3B cMute() { return hex(isChristmasTheme() ? aa::xmas::kMute : 0x9B938B); }
+ccColor3B cGood() { return hex(isChristmasTheme() ? aa::xmas::kGood : 0x4BE08D); }             // green, the right end of the glow
 ccColor3B cInk() { return isChristmasTheme() ? hex(aa::xmas::kInk) : ccc3(255, 255, 255); }    // text and knobs on an accent fill
 
 ccColor4F hairline(float a) {
@@ -129,7 +136,6 @@ void saveChristmasGlass(aa::ChristmasGlass glass) {
 // its original washes; frosted is a little fuller so the blur reads as a soft frosted pane.
 ccColor4F surfaceCard() { return isFrosted() ? hairline(.12f) : isLiquid() ? hairline(.09f) : c4(cCard()); }
 ccColor4F surfaceInset() { return isFrosted() ? hairline(.16f) : isLiquid() ? hairline(.13f) : c4(cInset()); }
-ccColor4F edgeLine() { return isFrosted() ? hairline(.28f) : isLiquid() ? hairline(.22f) : hairline(.07f); }
 
 // ---- settings ----
 Mod* mod() {
@@ -227,22 +233,131 @@ void roundRect(CCDrawNode* d, CCRect r, float rad, ccColor4F fill, float border 
     roundRect(d, r, {rad, rad, rad, rad}, fill, border, edge);
 }
 
-// The value bar inside a stepper capsule: a quiet pill that shows where the value sits. It is
-// inset so the capsule's rim stays visible, and it is never narrower than its own height, so
-// the end is always a half circle instead of a flat cut on small values.
-void valueFill(CCDrawNode* d, CCRect cap, float fill) {
+ccColor4F mix4(ccColor3B a, ccColor3B b, float t) {
+    t = std::clamp(t, 0.f, 1.f);
+    return ccc4f((a.r + (b.r - a.r) * t) / 255.f, (a.g + (b.g - a.g) * t) / 255.f,
+                 (a.b + (b.b - a.b) * t) / 255.f, 1.f);
+}
+
+// A rounded border that runs from the left colour to the right colour, with an outer glow
+// when the line is wide and faint. The glow passes behind the card make it look lit from both
+// sides, coral on the left and green on the right, like the Afterflow card.
+void gradientRing(CCDrawNode* d, CCRect r, float rad, float width, float alpha, ccColor3B left, ccColor3B right) {
+    if (!d || r.size.width <= 0.f || r.size.height <= 0.f || width <= 0.f) return;
+    rad = std::min({rad, r.size.width / 2, r.size.height / 2});
+    constexpr int seg = 8;
+    CCPoint corners[4] = {
+        {r.getMaxX() - rad, r.getMaxY() - rad}, {r.getMinX() + rad, r.getMaxY() - rad},
+        {r.getMinX() + rad, r.getMinY() + rad}, {r.getMaxX() - rad, r.getMinY() + rad},
+    };
+    CCPoint pts[4 * (seg + 1)];
+    int n = 0;
+    for (int c = 0; c < 4; ++c) {
+        for (int i = 0; i <= seg; ++i) {
+            float a = (c + i / static_cast<float>(seg)) * 1.5707963f;
+            pts[n++] = corners[c] + CCPoint{std::cos(a), std::sin(a)} * rad;
+        }
+    }
+    for (int i = 0; i < n; ++i) {
+        CCPoint a = pts[i], b = pts[(i + 1) % n];
+        auto col = mix4(left, right, ((a.x + b.x) * .5f - r.getMinX()) / r.size.width);
+        col.a = alpha;
+        d->drawSegment(a, b, width, col);
+        if (width <= 1.7f) { // round the joins of the crisp line only
+            auto join = mix4(left, right, (a.x - r.getMinX()) / r.size.width);
+            join.a = alpha * .5f;
+            d->drawCircle(a, width * .5f, join, 0, {0, 0, 0, 0}, 8);
+        }
+    }
+}
+
+// A value capsule that doubles as a small slider: the bar runs from coral to green and is
+// filled up to the value, with a white knob sitting at the value.
+void gradientBar(CCDrawNode* d, CCRect cap, float fill, ccColor3B from, ccColor3B to) {
     fill = std::clamp(fill, 0.f, 1.f);
-    if (fill <= 0.f) return;
-    CCRect in{cap.getMinX() + 2.f, cap.getMinY() + 2.f, cap.size.width - 4.f, cap.size.height - 4.f};
-    if (in.size.width <= 0.f || in.size.height <= 0.f) return;
-    float w = std::max(in.size.height, in.size.width * fill);
-    roundRect(d, {in.getMinX(), in.getMinY(), w, in.size.height}, in.size.height / 2, c4(cAccent(), .34f));
+    CCRect bar{cap.getMinX() + 5.f, cap.getMinY() + 2.2f, cap.size.width - 10.f, 3.6f};
+    if (bar.size.width <= 4.f) return;
+    roundRect(d, bar, bar.size.height / 2, ccc4f(1.f, 1.f, 1.f, .08f));
+    float endX = bar.getMinX() + bar.size.width * fill;
+    for (float x = bar.getMinX(); x < endX - .01f;) {
+        float x1 = std::min(endX, x + 2.f);
+        auto col = mix4(from, to, ((x + x1) * .5f - bar.getMinX()) / bar.size.width);
+        col.a = .85f;
+        d->drawSegment({x, bar.getMidY()}, {x1, bar.getMidY()}, bar.size.height, col);
+        x = x1;
+    }
+    CCPoint knob{endX, bar.getMidY()};
+    d->drawCircle({knob.x, knob.y - .4f}, 3.6f, ccc4f(0, 0, 0, .35f), 0, {0, 0, 0, 0}, 14);
+    d->drawCircle(knob, 2.9f, ccc4f(1.f, 1.f, 1.f, .97f), 0, {0, 0, 0, 0}, 14);
+}
+
+// The sidebar icons, one per page: terminal prompt, sliders, grid, wave, layers and snowflake.
+void sideIcon(CCDrawNode* d, int icon, CCPoint c, float s, ccColor4F col) {
+    float w = 1.6f;
+    switch (icon) {
+        case 0: // terminal prompt
+            d->drawSegment({c.x - s, c.y + s * .62f}, {c.x - s * .12f, c.y + s * .05f}, w, col);
+            d->drawSegment({c.x - s * .12f, c.y + s * .05f}, {c.x - s, c.y - s * .40f}, w, col);
+            d->drawSegment({c.x + s * .10f, c.y - s * .50f}, {c.x + s, c.y - s * .50f}, w, col);
+            break;
+        case 1: // sliders
+            for (int i = 0; i < 3; ++i) {
+                float y = c.y + (1 - i) * s * .62f;
+                d->drawSegment({c.x - s, y}, {c.x + s, y}, w, col);
+                float k = i == 0 ? c.x + s * .35f : i == 1 ? c.x - s * .35f : c.x + s * .10f;
+                d->drawCircle({k, y}, w + .7f, col, 0, {0, 0, 0, 0}, 12);
+            }
+            break;
+        case 2: { // 2x2 grid
+            float q = s * .38f, g = s * .16f;
+            for (int i = 0; i < 4; ++i) {
+                float x = c.x + ((i % 2) ? g * .5f : -2 * q - g * .5f);
+                float y = c.y + ((i < 2) ? g * .5f : -2 * q - g * .5f);
+                roundRect(d, {x, y, 2 * q, 2 * q}, 1.3f, {0, 0, 0, 0}, w, col);
+            }
+            break;
+        }
+        case 3: { // wave
+            CCPoint pts[7];
+            for (int i = 0; i < 7; ++i) {
+                float t = i / 6.f;
+                pts[i] = {c.x - s + 2 * s * t, c.y + std::sin(t * 6.2831853f) * s * .5f};
+            }
+            for (int i = 0; i < 6; ++i) d->drawSegment(pts[i], pts[i + 1], w, col);
+            break;
+        }
+        case 4: // layers
+            for (int i = 0; i < 3; ++i) {
+                float y = c.y + (1 - i) * s * .55f;
+                d->drawSegment({c.x - s, y}, {c.x, y + s * .5f}, w, col);
+                d->drawSegment({c.x, y + s * .5f}, {c.x + s, y}, w, col);
+            }
+            break;
+        default: { // snowflake
+            for (int i = 0; i < 3; ++i) {
+                float a = i * 1.0471976f;
+                CCPoint u{std::cos(a) * s, std::sin(a) * s};
+                d->drawSegment(c - u, c + u, w, col);
+                for (int k = 0; k < 2; ++k) {
+                    CCPoint tip = k == 0 ? c + u : c - u;
+                    CCPoint dir = k == 0 ? u * .55f : u * -.55f;
+                    d->drawSegment(tip, tip + CCPoint{-dir.y, dir.x} * .45f + dir * .3f, w * .8f, col);
+                    d->drawSegment(tip, tip + CCPoint{dir.y, -dir.x} * .45f + dir * .3f, w * .8f, col);
+                }
+            }
+        }
+    }
 }
 
 // One translucent surface. Glass sends it through the lens shader; classic draws the same
 // rounded polygon as before. Solid fills (an accent pill, a switch that is on) stay flat.
+// A translucent surface gets a thin light border by default.
 void surface(CCDrawNode* d, CCRect r, float rad, ccColor4F fill, float border = 0.f,
              ccColor4F edge = {0, 0, 0, 0}, float floor = -1.f) {
+    if (border <= 0.f && fill.a > .001f && fill.a < .95f) {
+        border = 1.f;
+        edge = hairline(isGlass() ? (isFrosted() ? .18f : .13f) : .085f);
+    }
     if (isGlass() && fill.a > .001f && fill.a < .95f) {
         if (auto* glass = aa::LiquidGlassPanel::attach(d)) {
             // Every surface carries a little of the panel accent, so glass reads as one material.
@@ -261,9 +376,11 @@ void surface(CCDrawNode* d, CCRect r, float rad, ccColor4F fill, float border = 
 // an on/off switch: a pill with a knob
 void drawSwitch(CCDrawNode* d, CCRect track, bool on) {
     float h = track.size.height;
-    surface(d, track, h / 2, on ? c4(cAccent()) : surfaceInset());
+    if (on) surface(d, track, h / 2, c4(cGood(), .92f), 1.f, c4(cGood(), .55f));
+    else surface(d, track, h / 2, surfaceInset(), 1.f, hairline(.10f));
     CCPoint knob{on ? track.getMaxX() - h / 2 : track.getMinX() + h / 2, track.getMidY()};
-    d->drawCircle(knob, h / 2 - 2.5f, on ? c4(cInk()) : c4(cMute()), 0, {0, 0, 0, 0}, 16);
+    d->drawCircle({knob.x, knob.y - .6f}, h / 2 - 2.f, ccc4f(0, 0, 0, .28f), 0, {0, 0, 0, 0}, 16);
+    d->drawCircle(knob, h / 2 - 2.2f, ccc4f(1.f, 1.f, 1.f, .97f), 0, {0, 0, 0, 0}, 16);
 }
 
 // a tiny picture of the wave's trail: dir 0 level, 1 climbing, -1 falling; the tilt is the Angle setting
@@ -300,43 +417,45 @@ CCRect join(CCRect a, CCRect b) {
 }
 
 // ---- where things sit, shared by the drawing and the tutorial spotlight ----
-CCRect masterRect() { return {W - PAD - 24 - 8 - 24 - 12 - 56, H - HEAD / 2 - 12, 56, 24}; }
-CCRect helpRect() { return {W - PAD - 24 - 8 - 24, H - HEAD / 2 - 12, 24, 24}; }
-CCRect closeRect() { return {W - PAD - 24, H - HEAD / 2 - 12, 24, 24}; }
-CCRect resetPosRect() { return {masterRect().getMinX() - 8 - 22, H - HEAD / 2 - 11, 22, 22}; }
-CCRect gripRect() { return {kGripX - 6, H - HEAD / 2 - 8, 18, 16}; }
-CCRect tabsRect() { return {PAD, H - HEAD - 8 - 26, W - 2 * PAD, 26}; }
+CCRect closeRect() { return {W - PAD - 28, H - HEAD / 2 - 14, 28, 28}; }
+CCRect masterRect() { return {closeRect().getMinX() - 8 - 68, H - HEAD / 2 - 10, 68, 20}; } // the status pill
+CCRect helpRect() { return {masterRect().getMinX() - 6 - 20, H - HEAD / 2 - 10, 20, 20}; }
+CCRect resetPosRect() { return {helpRect().getMinX() - 6 - 20, H - HEAD / 2 - 10, 20, 20}; }
+CCRect gripRect() { return {kGripX - 6, H - HEAD / 2 - 8, 12, 16}; }
 int tabCount() { return isChristmasTheme() ? kTabCountChristmas : kTabCount; }
-float tabSlot() { return (tabsRect().size.width - 6) / tabCount(); }
-float tabCenterX(int tab) { return tabsRect().getMinX() + 3 + tabSlot() * (tab + .5f); }
-// The theme row sits in the band between the tabs and the content, so the content rects stay put.
-CCRect themeRowRect() { return {PAD, TOP + 6, W - 2 * PAD, 22}; }
-// The Winter page: seven compact rows (18 high, 4 apart) fill the content area exactly.
-CCRect winterRowRect(int row) { return {PAD, TOP - 18.f - row * 22.f, W - 2 * PAD, 18}; }
+float sideSlot() { int c = std::max(1, tabCount()); return std::min(45.f, (H - HEAD - 16.f) / c); }
+CCRect sideItemRect(int i) { float s = sideSlot(); return {SIDE_X, H - HEAD - 8.f - s * (i + 1), SIDE_W, s}; }
+CCRect sideRect() { float s = sideSlot(); return {SIDE_X, H - HEAD - 8.f - s * tabCount(), SIDE_W, s * tabCount()}; }
+CCRect tabsRect() { return sideRect(); } // the whole page list, for the tour
+float tabCenterY(int tab) { return sideItemRect(tab).getMidY(); }
+// The theme row sits just above the footer, so the page area stays clear.
+CCRect themeRowRect() { return {CX, 30, CW, 18}; }
+// The Winter page: seven compact rows (19 high, 4 apart) fill the content area exactly.
+CCRect winterRowRect(int row) { return {CX, TOP - 19.f - row * 23.f, CW, 19}; }
 CCRect winterHalfRect(int row, int col) {
     CCRect r = winterRowRect(row);
     float w = (r.size.width - GAP) / 2;
     return {r.getMinX() + col * (w + GAP), r.getMinY(), w, r.size.height};
 }
-CCRect statusCardRect() { return {PAD, TOP - 120, 150, 120}; }
-CCRect showCpsRect() { return {PAD, BOTTOM, 150, 24}; }
-CCRect activityRect() { return {PAD + 158, BOTTOM, W - 2 * PAD - 158, TOP - BOTTOM}; }
-CCRect speedRow(int col, int i) { return {PAD + col * (kColW + GAP), TOP - 18 - 22.f * (i + 1) - 3.5f * i, kColW, 22}; }
+CCRect statusCardRect() { return {CX, 86, 150, TOP - 86}; }
+CCRect showCpsRect() { return {CX, 56, 150, 24}; }
+CCRect activityRect() { return {CX + 160, 56, CW - 160, TOP - 56}; }
+CCRect speedRow(int col, int i) { return {CX + col * (kColW + GAP), TOP - 25 - 29.f * i, kColW, 25}; }
 CCRect tileRect(int i) {
-    float w = (W - 2 * PAD - 18) / 4, h = 62;
-    return {PAD + (i % 4) * (w + 6), TOP - 6 - h * (i / 4 + 1) - 8.f * (i / 4), w, h};
+    float w = (CW - 24) / 4, h = 72;
+    return {CX + (i % 4) * (w + 8), TOP - h - (i / 4) * (h + 8), w, h};
 }
-CCRect controlRowRect() { return {PAD, TOP - 6 - 22, W - 2 * PAD, 22}; }
+CCRect controlRowRect() { return {CX, TOP - 24, CW, 24}; }
 CCRect pathTileRect(int i) {
-    float w = (W - 2 * PAD - 16) / 3, h = 54;
-    return {PAD + i * (w + 8), TOP - 6 - 22 - 8 - h, w, h};
+    float w = (CW - 16) / 3, h = 66;
+    return {CX + i * (w + 8), TOP - 24 - 8 - h, w, h};
 }
-CCRect angleRowRect() { return {PAD, TOP - 6 - 22 - 8 - 54 - 8 - 22, W - 2 * PAD, 22}; }
-CCRect savedRowRect(int i) { return {PAD, TOP - 24 - 21 - i * 24, W - 2 * PAD, 21}; }
-CCRect settingsRect() { return {W - PAD - 82, 5, 82, 20}; }
-CCRect resetRect() { return {W - PAD - 82 - 8 - 112, 5, 112, 20}; }
-CCRect levelResetRect() { return {W - PAD - 82 - 8 - 74, 5, 74, 20}; }
-CCRect levelSaveRect() { return {levelResetRect().getMinX() - 6 - 46, 5, 46, 20}; }
+CCRect angleRowRect() { return {CX, TOP - 24 - 8 - 66 - 8 - 24, CW, 24}; }
+CCRect savedRowRect(int i) { return {CX, TOP - 24 - 27.f * i, CW, 24}; }
+CCRect settingsRect() { return {W - PAD - 84, 2, 84, 22}; }
+CCRect resetRect() { return {settingsRect().getMinX() - 8 - 104, 2, 104, 22}; }
+CCRect levelResetRect() { return {settingsRect().getMinX() - 8 - 74, 2, 74, 22}; }
+CCRect levelSaveRect() { return {levelResetRect().getMinX() - 6 - 48, 2, 48, 22}; }
 
 // the settings the recommended preset resets (their defaults are the recommended values)
 constexpr char const* kPresetKeys[] = {
@@ -360,7 +479,7 @@ std::vector<TutorialStep> const& tutorialSteps() {
         {0, gripRect(), T::TutMoveTitle, T::TutMoveText, T::None},
         {0, tabsRect(), T::TutPagesTitle, T::TutPagesText, T::None},
         {0, statusCardRect(), T::TutLiveTitle, T::TutLiveText, T::None},
-        {0, {activityRect().getMinX(), TOP - 62, activityRect().size.width, 62}, T::TutActivityTitle, T::TutActivityText, T::None},
+        {0, {activityRect().getMinX(), activityRect().getMaxY() - 62, activityRect().size.width, 62}, T::TutActivityTitle, T::TutActivityText, T::None},
         {1, speedRow(0, 0), T::TutTriggerTitle, T::TutTriggerText, T::None},
         {1, speedRow(0, 2), T::TutStraightTitle, T::TutStraightText, T::None},
         {1, join(speedRow(1, 0), speedRow(1, 1)), T::TutCpsModeTitle, T::TutCpsModeText, T::None},
@@ -439,6 +558,13 @@ protected:
     float m_glassRetry = 0.f;      // asks for the capture again while it is missing
     CCSize m_builtFor{0.f, 0.f};   // window size the panel was laid out for
     CCMenu* m_menu = nullptr;
+    CCNode* m_page = nullptr;      // the current page, so a tab change can slide it in
+    CCDrawNode* m_pageDraw = nullptr;
+    CCMenu* m_pageMenu = nullptr;
+    bool m_inPage = false;         // labels and buttons go to the page while it is built
+    bool m_pageEnter = false;      // slide the page in on this build
+    bool m_closeAnim = false;      // the closing scale is playing; Popup::onClose follows
+    float m_closeTime = 0.f;
     int m_tab = 0;
     float m_pillFrom = -1.f;
     bool m_dirty = false;
@@ -450,7 +576,7 @@ protected:
     // Soft bounce on the control that was just clicked or tapped, in every theme. The panel
     // rebuilds its menu on each tap, so the bounce is timed in update() and found again by rect.
     CCRect m_jiggleRect{0.f, 0.f, 0.f, 0.f};
-    bool m_jiggleOnCard = false;    // the tap was on the tutorial card menu, not the panel menu
+    int m_jiggleLayer = 0;          // 0 = header/footer, 1 = page, 2 = tutorial card
     float m_jiggleTime = -1.f;      // < 0: no bounce running
     float m_jiggleDir = 1.f;        // tilt direction, alternating each tap for a little jiggle
     float m_jiggleFlip = 1.f;
@@ -520,12 +646,13 @@ protected:
         m_root->setAnchorPoint({.5f, .5f});
         m_root->setPosition({W / 2, H / 2});
         m_pan->addChild(m_root);
-        m_anim->setScale(.94f);
-        m_anim->runAction(CCEaseExponentialOut::create(CCScaleTo::create(.22f, 1.f)));
+        m_anim->setScale(.92f);
+        m_anim->runAction(CCEaseBackOut::create(CCScaleTo::create(.34f, 1.f)));
         if (!mod()->getSavedValue<bool>("tutorial-done", false) || flag("replay-tutorial")) startTutorial();
         // A new open may follow a lost GL context (the game was in the background), so drop the
         // old program handles and the old capture. Shaders compile again on a main-thread tick.
         aa::glass::invalidate();
+        m_pageEnter = true;
         build();
         this->scheduleUpdate();
         return true;
@@ -542,6 +669,13 @@ protected:
         if (m_tut >= 0) finishTutorial();
         aa::flushLevelProfile();
         aa::refreshDefaultProfile();
+        // Shrink away smoothly before the popup goes; update() finishes the close.
+        if (m_anim && !m_closeAnim) {
+            m_closeAnim = true;
+            m_closeTime = 0.f;
+            m_anim->stopAllActions();
+            return;
+        }
         Popup::onClose(sender);
     }
 
@@ -714,22 +848,26 @@ protected:
     // Does this point in the card's own space sit on a button, a switch, a stepper or a tile?
     // Hit areas come from the real menu items, so they stay right at every panel scale and font.
     bool overControl(CCPoint local) {
-        if (!m_menu || !m_root) return false;
+        if (!m_root) return false;
         for (auto const& r : m_noDrag) {
             if (r.containsPoint(local)) return true;
         }
-        auto* children = m_menu->getChildren();
-        if (!children) return false;
-        for (unsigned i = 0; i < children->count(); ++i) {
-            auto* item = typeinfo_cast<CCMenuItem*>(children->objectAtIndex(i));
-            if (!item || !item->isVisible() || !item->isEnabled()) continue;
-            CCPoint a = m_root->convertToNodeSpace(item->convertToWorldSpace(CCPointZero));
-            CCPoint b = m_root->convertToNodeSpace(item->convertToWorldSpace(
-                CCPoint(item->getContentSize().width, item->getContentSize().height)));
-            CCRect r{std::min(a.x, b.x), std::min(a.y, b.y), std::abs(b.x - a.x), std::abs(b.y - a.y)};
-            if (r.containsPoint(local)) return true;
-        }
-        return false;
+        auto hits = [&](CCMenu* menu) {
+            if (!menu) return false;
+            auto* children = menu->getChildren();
+            if (!children) return false;
+            for (unsigned i = 0; i < children->count(); ++i) {
+                auto* item = typeinfo_cast<CCMenuItem*>(children->objectAtIndex(i));
+                if (!item || !item->isVisible() || !item->isEnabled()) continue;
+                CCPoint a = m_root->convertToNodeSpace(item->convertToWorldSpace(CCPointZero));
+                CCPoint b = m_root->convertToNodeSpace(item->convertToWorldSpace(
+                    CCPoint(item->getContentSize().width, item->getContentSize().height)));
+                CCRect r{std::min(a.x, b.x), std::min(a.y, b.y), std::abs(b.x - a.x), std::abs(b.y - a.y)};
+                if (r.containsPoint(local)) return true;
+            }
+            return false;
+        };
+        return hits(m_menu) || hits(m_pageMenu);
     }
 
     // ---- building blocks ----
@@ -742,7 +880,8 @@ protected:
         l->setAnchorPoint(anchor);
         l->setPosition(pos);
         if (maxWidth > 0.f) limitNodeWidth(l, maxWidth, l->getScale(), .02f); // shrink to fit, never grow
-        (parent ? parent : m_root)->addChild(l, 5);
+        CCNode* host = parent ? parent : (m_inPage && m_page ? static_cast<CCNode*>(m_page) : static_cast<CCNode*>(m_root));
+        host->addChild(l, 5);
         return l;
     }
 
@@ -754,17 +893,18 @@ protected:
         auto d = drawNode();
         face->addChild(d);
         draw(d, face);
-        CCMenu* host = menu ? menu : m_menu;
-        auto item = CCMenuItemExt::createSpriteExtra(face, [this, action, r, host](auto) {
+        CCMenu* host = menu ? menu : (m_inPage && m_pageMenu ? m_pageMenu : m_menu);
+        int layer = host == m_menu ? 0 : host == m_pageMenu ? 1 : 2;
+        auto item = CCMenuItemExt::createSpriteExtra(face, [this, action, r, host, layer](auto) {
             if (isGlass()) {
                 m_springV -= .8f; // a gentle squash, sprung back in update()
-                // r is in the host menu's space (the panel root, or the tutorial card), not
-                // always in the root's, so convert from the menu this item really lives in.
+                // r is in the host menu's space (the panel root, the page or the tutorial card),
+                // not always in the root's, so convert from the menu this item really lives in.
                 aa::glass::pointer(host->convertToWorldSpace({r.getMidX(), r.getMidY()}), true);
             }
             // Start a soft bounce where the tap landed; the rebuild below picks it up again.
             m_jiggleRect = r;
-            m_jiggleOnCard = host != m_menu;
+            m_jiggleLayer = layer;
             m_jiggleTime = 0.f;
             m_jiggleFlip = -m_jiggleFlip;
             m_jiggleDir = m_jiggleFlip;
@@ -778,16 +918,16 @@ protected:
         face->setAnchorPoint({.5f, .5f});
         face->setPosition(r.size / 2);
         host->addChild(item);
-        if (m_jiggleTime >= 0.f && ((host != m_menu) == m_jiggleOnCard) && sameRect(r, m_jiggleRect)) m_jiggleFace = face;
+        if (m_jiggleTime >= 0.f && layer == m_jiggleLayer && sameRect(r, m_jiggleRect)) m_jiggleFace = face;
         return face;
     }
 
-    // a small pill button in the footer and the activity card
+    // a small pill button in the footer and the page headers
     void ghostButton(CCRect r, char const* name, std::function<void()> action) {
         button(r, [this, name](CCDrawNode* d, CCNode* face) {
             auto sz = face->getContentSize();
             surface(d, {0, 0, sz.width, sz.height}, sz.height / 2, surfaceCard());
-            label(name, FontKind::Body, 10.5f, cAccentSoft(), sz / 2, {.5f, .5f}, face, sz.width - 14);
+            label(name, FontKind::Body, 9.5f, cSub(), sz / 2, {.5f, .5f}, face, sz.width - 10);
         }, action);
     }
 
@@ -799,22 +939,22 @@ protected:
     // their +/- buttons do not accept taps, for example Wave angle when it does not apply.
     void stepperRow(CCRect r, Stepper const& s, bool enabled = true) {
         m_noDrag.push_back(r); // the whole row is a setting, so a press on it belongs to the value
-        surface(m_draw, r, 8, surfaceCard());
-        label(tr(s.name), FontKind::Body, 11.f, cSub(), {r.getMinX() + 10, r.getMidY()}, {0.f, .5f}, nullptr, r.size.width - 112);
+        surface(m_pageDraw, r, r.size.height / 2, surfaceCard());
+        label(tr(s.name), FontKind::Body, 10.5f, enabled ? cSub() : cMute(), {r.getMinX() + 11, r.getMidY()}, {0.f, .5f}, nullptr, r.size.width - 114);
         int v = num(s.key);
         CCRect cap{r.getMaxX() - 94, r.getMinY() + 3, 88, r.size.height - 6};
-        surface(m_draw, cap, cap.size.height / 2, surfaceInset());
-        if (isGlass()) valueFill(m_draw, cap, (v - s.min) / static_cast<float>(std::max(1, s.max - s.min))); // where the value sits, like a slider
-        label(fmt::format("{}{}", v, s.unit), FontKind::Display, 12.f, cText(), {cap.getMidX(), cap.getMidY()}, {.5f, .5f}, nullptr, 34.f);
+        surface(m_pageDraw, cap, cap.size.height / 2, surfaceInset(), 1.f, hairline(.09f));
+        if (enabled) gradientBar(m_pageDraw, cap, (v - s.min) / static_cast<float>(std::max(1, s.max - s.min)), cAccent(), cGood());
+        label(fmt::format("{}{}", v, s.unit), FontKind::Body, 10.5f, enabled ? cText() : cMute(), {cap.getMidX(), cap.getMidY() + 1.5f}, {.5f, .5f}, nullptr, 32.f);
         for (int dir : {-1, 1}) {
-            CCRect b{dir < 0 ? cap.getMinX() : cap.getMaxX() - 30, r.getMinY(), 30, r.size.height}; // the whole row height, easier to hit
+            CCRect b{dir < 0 ? cap.getMinX() : cap.getMaxX() - 29, r.getMinY(), 29, r.size.height}; // the whole row height, easier to hit
             bool can = enabled && (dir < 0 ? v > s.min : v < s.max);
             button(b, [dir, can](CCDrawNode* d, CCNode* face) {
                 auto sz = face->getContentSize();
-                ccColor4F ink = c4(can ? cAccentSoft() : cMute(), can ? 1.f : .5f);
-                float cx = sz.width / 2, cy = sz.height / 2;
-                d->drawSegment({cx - 4, cy}, {cx + 4, cy}, .9f, ink);
-                if (dir > 0) d->drawSegment({cx, cy - 4}, {cx, cy + 4}, .9f, ink);
+                ccColor4F ink = c4(can ? cText() : cMute(), can ? .92f : .45f);
+                float cx = sz.width / 2, cy = sz.height / 2 - 1.5f;
+                d->drawSegment({cx - 4, cy}, {cx + 4, cy}, 1.1f, ink);
+                if (dir > 0) d->drawSegment({cx, cy - 4}, {cx, cy + 4}, 1.1f, ink);
             }, [s, v, dir, enabled] {
                 if (!enabled) return;
                 mod()->setSettingValue<int64_t>(s.key, std::clamp(v + dir * s.step, s.min, s.max));
@@ -826,9 +966,9 @@ protected:
     void switchRow(CCRect r, char const* name, bool on, std::function<void()> flip) {
         button(r, [this, name, on](CCDrawNode* d, CCNode* face) {
             auto sz = face->getContentSize();
-            surface(d, {0, 0, sz.width, sz.height}, 8, surfaceCard());
-            label(name, FontKind::Body, 11.f, cSub(), {10, sz.height / 2}, {0.f, .5f}, face, sz.width - 62);
-            drawSwitch(d, {sz.width - 42, sz.height / 2 - 8, 32, 16}, on);
+            surface(d, {0, 0, sz.width, sz.height}, sz.height / 2, surfaceCard());
+            label(name, FontKind::Body, 10.5f, cSub(), {11, sz.height / 2}, {0.f, .5f}, face, sz.width - 62);
+            drawSwitch(d, {sz.width - 43, sz.height / 2 - 8, 32, 16}, on);
         }, flip, 1.02f);
     }
 
@@ -889,6 +1029,11 @@ protected:
         }
         m_root->removeAllChildren();
         m_jiggleFace = nullptr; // the old control is gone; the pending bounce reattaches below
+        m_page = nullptr;
+        m_pageDraw = nullptr;
+        m_pageMenu = nullptr;
+        m_inPage = false;
+        m_closeAnim = false;
         m_noDrag.clear();
         m_tutShade = nullptr;
         m_tutCursor = nullptr;
@@ -934,26 +1079,38 @@ protected:
         m_draw = drawNode();
         m_root->addChild(m_draw, 3);
         m_logo = geode::createModLogo(Mod::get()); // the icon, made fresh so the rebuild cannot leave it dangling
-        if (m_logo) m_root->addChild(m_logo, 4);
+        if (m_logo) m_root->addChild(m_logo, 6);
         m_menu = CCMenu::create();
         m_menu->setPosition({0, 0});
         m_root->addChild(m_menu, 10);
 
-        // The card is the largest glass surface; classic keeps its solid card exactly as before.
-        // It goes on the content layer, above the shadows but below every dot and line, so the
-        // glass never paints over the panel's own foreground.
-        float cardR = isGlass() ? 22.f : 14.f;
+        // The card: a dark pane with a coral-to-green glowing rim. The glow passes sit behind
+        // the card, the crisp rim on top, so the card looks lit from both sides.
+        float cardR = 20.f;
+        ccColor3B rimL = cAccent(), rimR = cGood();
         if (isGlass()) {
             aa::glass::setStyle(isFrosted() ? aa::GlassStyle::Frosted : aa::GlassStyle::Liquid);
             aa::glass::setChristmas(isChristmasTheme());
+            aa::glass::setSurfaceColor(cCard());
             for (int i = 4; i >= 1; --i) {
                 float g = i * 5.f;
                 roundRect(m_back, {-g + 2, -g - 6, W + 2 * g - 4, H + 2 * g}, cardR + g, ccc4f(0, 0, 0, .03f + (4 - i) * .012f));
             }
-            aa::glass::setSurfaceColor(cCard());
-            // Liquid keeps its original tint; frosted lets more of the blurred game through.
-            // Christmas keeps a little more emerald behind the gold and snow so they stay crisp.
-            float cardAlpha = isFrosted() ? (isChristmasTheme() ? .74f : .66f) : (isChristmasTheme() ? .82f : .80f);
+        }
+        else {
+            for (int i = 4; i >= 1; --i) {
+                float g = i * 3.5f;
+                roundRect(m_back, {-g, -g - 3, W + 2 * g, H + 2 * g}, cardR + g, ccc4f(0, 0, 0, .05f + (4 - i) * .018f));
+            }
+        }
+        for (int i = 3; i >= 0; --i) {
+            float g = 1.5f + i * 4.f;
+            gradientRing(m_back, grow({0, 0, W, H}, g), cardR + g, 9.f + i * 5.f, .020f + i * .008f, rimL, rimR);
+        }
+        if (isGlass()) {
+            // Liquid keeps its tint; frosted lets more of the blurred game through. Christmas
+            // keeps a little more emerald behind the gold and snow so they stay crisp.
+            float cardAlpha = isFrosted() ? (isChristmasTheme() ? .74f : .68f) : (isChristmasTheme() ? .82f : .80f);
             surface(m_draw, {0, 0, W, H}, cardR, c4(cBg(), cardAlpha), 1.f, c4(cAccent(), isChristmasTheme() ? .40f : .30f), 0.f);
             if (!m_glassSession) {
                 m_glassSession = true;
@@ -967,16 +1124,28 @@ protected:
                 m_glassSession = false;
                 aa::glass::endSession();
             }
-            for (int i = 4; i >= 1; --i) {
-                float g = i * 3.5f;
-                roundRect(m_back, {-g, -g - 3, W + 2 * g, H + 2 * g}, 14 + g, ccc4f(0, 0, 0, .05f + (4 - i) * .018f));
-            }
-            roundRect(m_back, {0, 0, W, H}, 14, c4(cBg(), .985f), 1, hairline(.09f));
+            roundRect(m_back, {0, 0, W, H}, cardR, c4(cBg(), .975f), 1.f, hairline(.08f));
         }
+        gradientRing(m_draw, {2.2f, 2.2f, W - 4.4f, H - 4.4f}, cardR - 2.2f, 5.f, .045f, rimL, rimR);
+        gradientRing(m_draw, {.7f, .7f, W - 1.4f, H - 1.4f}, cardR - .7f, 1.4f, .92f, rimL, rimR);
 
         header();
-        tabs();
+        sidebar();
         themeSwitcher();
+
+        // The page lives in its own node, so a tab change slides it in without moving the
+        // header, the sidebar or the footer. Its glass layer and its labels move with it.
+        m_page = CCNode::create();
+        m_page->setContentSize({W, H});
+        m_page->setAnchorPoint({0.f, 0.f});
+        m_page->setPosition({0.f, 0.f});
+        m_root->addChild(m_page, 4);
+        m_pageDraw = drawNode();
+        m_page->addChild(m_pageDraw, 0);
+        m_pageMenu = CCMenu::create();
+        m_pageMenu->setPosition({0, 0});
+        m_page->addChild(m_pageMenu, 10);
+        m_inPage = true;
         switch (m_tab) {
             case 0: liveTab(); break;
             case 1: speedTab(); break;
@@ -985,6 +1154,12 @@ protected:
             case 4: savedTab(); break;
             case 5: winterTab(); break;
             default: liveTab(); break;
+        }
+        m_inPage = false;
+        if (m_pageEnter) {
+            m_pageEnter = false;
+            m_page->setPosition({0.f, -12.f});
+            m_page->runAction(CCEaseExponentialOut::create(CCMoveTo::create(.30f, {0.f, 0.f})));
         }
         footer();
         if (m_tut >= 0) tutorial();
@@ -998,60 +1173,79 @@ protected:
     void header() {
         float cy = H - HEAD / 2;
 
-        // the mod's own icon, from the packaged logo.png (made from altflow.png)
+        // The mod's own icon inside a thin tile, then the two-tone title and the version.
         if (m_logo) {
-            m_logo->setScale(26.f / 50.f); // the logo node is 50x50
+            m_logo->setScale(22.f / 50.f); // the logo node is 50x50
             m_logo->setPosition({PAD + 13, cy});
         }
-        label("Alt Flow", FontKind::Display, 17.f, cText(), {PAD + 36, cy + 1}, {0.f, .5f}, nullptr, kGripX - 10 - PAD - 36);
+        roundRect(m_draw, {PAD + 1, cy - 12.5f, 25, 25}, 7.f, ccc4f(.06f, .05f, .045f, .85f), 1.2f, c4(cAccent(), .80f));
+        roundRect(m_draw, {PAD + 3.4f, cy - 10.1f, 20.2f, 20.2f}, 5.f, {0, 0, 0, 0}, 1.f, c4(cGood(), .45f));
+
+        float tx = PAD + 39;
+        auto alt = label("Alt", FontKind::Display, 18.f, cAccent(), {tx, cy + .5f}, {0.f, .5f}, nullptr, 70.f);
+        float aw = alt->getContentSize().width * alt->getScale();
+        auto flow = label("Flow", FontKind::Display, 18.f, isChristmasTheme() ? cAccentSoft() : cGood(),
+                          {tx + aw + 3.f, cy + .5f}, {0.f, .5f}, nullptr, 90.f);
+        float fw = flow->getContentSize().width * flow->getScale();
+        auto version = runningVersion();
+        if (!version.empty()) {
+            label(version, FontKind::Body, 9.5f, cSub(), {tx + aw + fw + 8.f, cy - .5f}, {0.f, .5f}, nullptr, 64.f);
+        }
 
         // The drag dots: a quiet handle that shows the whole card can be picked up and moved.
         for (int row = -1; row <= 1; ++row) {
             for (int col = 0; col < 2; ++col) {
-                m_draw->drawCircle({kGripX + col * 5.f, cy + row * 4.f}, 1.2f, c4(cMute(), .8f), 0, {0, 0, 0, 0}, 8);
+                m_draw->drawCircle({kGripX + col * 4.5f, cy + row * 4.f}, 1.05f, c4(cMute(), .55f), 0, {0, 0, 0, 0}, 8);
             }
         }
 
         // Back to the middle. The card glides there, and the saved place is cleared too.
         button(resetPosRect(), [this](CCDrawNode* d, CCNode* face) {
             auto sz = face->getContentSize();
-            if (isGlass()) surface(d, {0, 0, sz.width, sz.height}, sz.width / 2, surfaceInset());
-            else d->drawCircle({sz.width / 2, sz.height / 2}, sz.width / 2, surfaceInset(), 0, {0, 0, 0, 0}, 24);
+            surface(d, {0, 0, sz.width, sz.height}, sz.width / 2, surfaceInset(), 1.f, hairline(.09f));
             float cx = sz.width / 2, cyy = sz.height / 2;
             ccColor4F ink = c4(cSub());
-            d->drawCircle({cx, cyy}, 5.2f, {0, 0, 0, 0}, 1.f, ink, 20);
-            d->drawCircle({cx, cyy}, 1.5f, ink, 0, {0, 0, 0, 0}, 8);
+            d->drawCircle({cx, cyy}, 4.2f, {0, 0, 0, 0}, 1.f, ink, 20);
+            d->drawCircle({cx, cyy}, 1.2f, ink, 0, {0, 0, 0, 0}, 8);
             for (int i = 0; i < 4; ++i) {
                 float a = i * 1.5707963f;
-                d->drawSegment({cx + std::cos(a) * 7.f, cyy + std::sin(a) * 7.f},
-                               {cx + std::cos(a) * 9.f, cyy + std::sin(a) * 9.f}, 1.f, ink);
+                d->drawSegment({cx + std::cos(a) * 5.6f, cyy + std::sin(a) * 5.6f},
+                               {cx + std::cos(a) * 7.4f, cyy + std::sin(a) * 7.4f}, .9f, ink);
             }
         }, [this] { resetPan(); });
 
         bool on = flag("enabled");
         button(masterRect(), [this, on](CCDrawNode* d, CCNode* face) {
             auto sz = face->getContentSize();
-            surface(d, {0, 0, sz.width, sz.height}, sz.height / 2, on ? c4(cAccent()) : surfaceInset());
-            d->drawCircle({on ? sz.width - 13 : 13, sz.height / 2}, 8.5f, on ? c4(cInk()) : c4(cMute()), 0, {0, 0, 0, 0}, 18);
-            label(tr(on ? T::On : T::Off), FontKind::Display, 10.f, on ? cInk() : cSub(),
-                  {on ? 18.f : sz.width - 19, sz.height / 2}, {.5f, .5f}, face, 44.f);
+            surface(d, {0, 0, sz.width, sz.height}, sz.height / 2, surfaceCard(), 1.f, c4(on ? cGood() : cMute(), on ? .50f : .22f));
+            bool xmas = isChristmasTheme();
+            ccColor3B dotCol = on ? cGood() : cMute();
+            if (on) d->drawCircle({17, sz.height / 2}, 6.f, c4(dotCol, .22f), 0, {0, 0, 0, 0}, 16);
+            d->drawCircle({17, sz.height / 2}, 3.f, c4(dotCol), 0, {0, 0, 0, 0}, 16);
+            label(tr(on ? T::On : T::Off), FontKind::Body, 10.f, on ? (xmas ? cAccentSoft() : cGood()) : cSub(),
+                  {28, sz.height / 2}, {0.f, .5f}, face, sz.width - 34);
         }, [] { aa::toggleAssist(); }, 1.06f);
 
         button(helpRect(), [this](CCDrawNode* d, CCNode* face) {
             auto sz = face->getContentSize();
-            if (isGlass()) surface(d, {0, 0, sz.width, sz.height}, sz.width / 2, surfaceInset());
-            else d->drawCircle({sz.width / 2, sz.height / 2}, sz.width / 2, surfaceInset(), 0, {0, 0, 0, 0}, 24);
-            label("?", FontKind::Display, 12.f, cSub(), sz / 2, {.5f, .5f}, face);
+            float cx = sz.width / 2, cyy = sz.height / 2, rr = sz.width / 2 - .5f;
+            surface(d, {0, 0, sz.width, sz.height}, rr, surfaceInset(), 1.f, hairline(.09f));
+            d->drawCircle({cx, cyy}, rr, {0, 0, 0, 0}, 1.f, hairline(.09f), 24);
+            label("?", FontKind::Display, 11.f, cSub(), sz / 2, {.5f, .5f}, face);
         }, [this] { startTutorial(); });
 
-        button(closeRect(), [](CCDrawNode* d, CCNode* face) {
+        // A round lens close button, with a cool cyan rim like the reference card.
+        button(closeRect(), [this](CCDrawNode* d, CCNode* face) {
             auto sz = face->getContentSize();
-            if (isGlass()) surface(d, {0, 0, sz.width, sz.height}, sz.width / 2, surfaceInset());
-            else d->drawCircle({sz.width / 2, sz.height / 2}, sz.width / 2, surfaceInset(), 0, {0, 0, 0, 0}, 24);
-            float cx = sz.width / 2, cy = sz.height / 2;
-            d->drawSegment({cx - 3.6f, cy - 3.6f}, {cx + 3.6f, cy + 3.6f}, .9f, c4(cSub()));
-            d->drawSegment({cx - 3.6f, cy + 3.6f}, {cx + 3.6f, cy - 3.6f}, .9f, c4(cSub()));
-        }, [this] { this->close(); });
+            float cx = sz.width / 2, cyy = sz.height / 2;
+            ccColor3B ring = isChristmasTheme() ? cAccentSoft() : hex(0x9BE8F2);
+            d->drawCircle({cx, cyy}, 14.f, c4(ring, .16f), 0, {0, 0, 0, 0}, 28);
+            d->drawCircle({cx, cyy}, 12.6f, ccc4f(.05f, .09f, .10f, .90f), 0, {0, 0, 0, 0}, 28);
+            d->drawCircle({cx, cyy}, 11.4f, {0, 0, 0, 0}, 1.3f, c4(ring, .92f), 28);
+            d->drawCircle({cx - 3.2f, cyy + 3.6f}, 5.8f, {0, 0, 0, 0}, .9f, c4(ring, .40f), 20);
+            d->drawSegment({cx - 3.7f, cyy - 3.7f}, {cx + 3.7f, cyy + 3.7f}, 1.1f, c4(cText()));
+            d->drawSegment({cx - 3.7f, cyy + 3.7f}, {cx + 3.7f, cyy - 3.7f}, 1.1f, c4(cText()));
+        }, [this] { this->close(); }, 1.04f);
     }
 
     void disarmSaved() {
@@ -1060,120 +1254,144 @@ protected:
         m_savedArmClear = false;
     }
 
-    // a segmented control: the accent pill slides to the page you pick
-    void tabs() {
-        CCRect r = tabsRect();
-        surface(m_draw, r, 9, surfaceCard());
+    // The page list on the left: icon above a small label. The active tile is a single marker
+    // that glides to the page you pick, so changing pages moves smoothly instead of jumping.
+    void sidebar() {
+        m_draw->drawSegment({SIDE_X + SIDE_W + 3.f, 18}, {SIDE_X + SIDE_W + 3.f, H - HEAD - 4.f}, .5f, hairline(.05f));
         int count = tabCount();
-        float slot = tabSlot();
-        float pillH = r.size.height - 6;
+        float slot = sideSlot();
+        float tileH = slot - 5.f;
+        float cx = SIDE_X + SIDE_W / 2;
+        float cy = tabCenterY(m_tab);
 
-        auto pill = drawNode();
-        roundRect(pill, {-slot / 2, -pillH / 2, slot, pillH}, 7, c4(cAccent()));
-        float x = tabCenterX(m_tab), y = r.getMidY();
-        pill->setPosition({m_pillFrom >= 0 ? m_pillFrom : x, y});
-        m_root->addChild(pill, 6);
-        if (m_pillFrom >= 0) pill->runAction(CCEaseExponentialOut::create(CCMoveTo::create(.25f, {x, y})));
+        auto marker = drawNode();
+        roundRect(marker, {-23, -tileH / 2 - 3.f, 46, tileH + 6.f}, 14, c4(cAccent(), .09f));
+        if (isGlass()) roundRect(marker, {-20.5f, -tileH / 2, 41, tileH}, 11, hairline(.11f), 1.1f, c4(cAccent(), .80f));
+        else roundRect(marker, {-20.5f, -tileH / 2, 41, tileH}, 11, c4(cInset(), .88f), 1.1f, c4(cAccent(), .78f));
+        marker->setPosition({cx, m_pillFrom >= 0.f ? m_pillFrom : cy});
+        m_root->addChild(marker, 4);
+        if (m_pillFrom >= 0.f) marker->runAction(CCEaseExponentialOut::create(CCMoveTo::create(.28f, {cx, cy})));
         m_pillFrom = -1.f;
 
         for (int i = 0; i < count; ++i) {
-            button({r.getMinX() + 3 + slot * i, r.getMinY(), slot, r.size.height}, [this, i](CCDrawNode*, CCNode* face) {
+            button(sideItemRect(i), [this, i](CCDrawNode* d, CCNode* face) {
                 auto sz = face->getContentSize();
-                label(tr(kTabIds[i]), FontKind::Display, 11.f, i == m_tab ? cInk() : cSub(), sz / 2, {.5f, .5f}, face, sz.width - 4);
+                bool on = i == m_tab;
+                ccColor4F ink = c4(on ? cAccent() : cMute(), on ? 1.f : .90f);
+                sideIcon(d, i, {sz.width / 2, sz.height / 2 + 7.f}, 7.f, ink);
+                label(tr(kTabIds[i]), FontKind::Body, 9.f, on ? cAccent() : cMute(), {sz.width / 2, 9.f}, {.5f, .5f}, face, sz.width - 4);
             }, [this, i] {
-                m_pillFrom = tabCenterX(m_tab);
+                if (i == m_tab) return;
+                m_pillFrom = tabCenterY(m_tab);
                 m_tab = i;
+                m_pageEnter = true;
                 m_resetArm = 0.f;
                 disarmSaved();
             }, 1.f);
         }
     }
 
-    // The theme switcher: four segments inside the panel. A tap saves the choice at once and
+    // The theme switcher: four chips above the footer. A tap saves the choice at once and
     // rebuilds the open panel, so the look changes on the spot and survives a restart. Picking
     // Christmas carries over the glass look you already had (Frosted or Liquid).
     void themeSwitcher() {
         static constexpr aa::TextId names[aa::kThemeCount] = {T::ThemeClassic, T::ThemeFrosted, T::ThemeLiquid, T::ThemeChristmas};
         CCRect r = themeRowRect();
-        surface(m_draw, r, 8, surfaceCard());
-        label(tr(T::Theme), FontKind::Body, 10.5f, cSub(), {r.getMinX() + 10, r.getMidY()}, {0.f, .5f});
+        label(tr(T::Theme), FontKind::Body, 9.5f, cMute(), {CX + 2, r.getMidY()}, {0.f, .5f});
 
-        constexpr float gap = 3.f, segW = 66.f, segH = 18.f;
+        constexpr float gap = 4.f, segW = 54.f, segH = 16.f;
         constexpr float total = aa::kThemeCount * segW + (aa::kThemeCount - 1) * gap;
-        float x0 = r.getMaxX() - 4 - total;
+        float x0 = r.getMaxX() - total;
         for (int i = 0; i < aa::kThemeCount; ++i) {
             aa::Theme theme = aa::kThemeOrder[i];
             bool on = theme == g_theme;
             CCRect seg{x0 + i * (segW + gap), r.getMidY() - segH / 2, segW, segH};
             button(seg, [this, i, on](CCDrawNode* d, CCNode* face) {
                 auto sz = face->getContentSize();
-                if (on) roundRect(d, {0, 0, sz.width, sz.height}, 6, c4(cAccent()));
-                label(tr(names[i]), FontKind::Display, 9.5f, on ? cInk() : cSub(), sz / 2, {.5f, .5f}, face, sz.width - 6);
-            }, [theme] {
+                if (on) roundRect(d, {0, 0, sz.width, sz.height}, sz.height / 2, c4(cAccent(), .92f), 1.f, c4(cAccentSoft(), .70f));
+                else roundRect(d, {0, 0, sz.width, sz.height}, sz.height / 2, ccc4f(1.f, 1.f, 1.f, .045f), 1.f, hairline(.08f));
+                label(tr(names[i]), FontKind::Body, 9.f, on ? cInk() : cSub(), sz / 2, {.5f, .5f}, face, sz.width - 8);
+            }, [this, theme] {
                 if (theme == g_theme) return;
                 if (theme == aa::Theme::Christmas) {
                     if (g_theme == aa::Theme::Frosted) saveChristmasGlass(aa::ChristmasGlass::Frosted);
                     else if (g_theme == aa::Theme::Liquid) saveChristmasGlass(aa::ChristmasGlass::Liquid);
                 }
                 saveTheme(theme);
+                m_pageEnter = true;
             }, 1.f);
         }
     }
 
+    // Small page label with a short gradient bar at its left, like "log / 64 events".
+    void pageHeading(std::string const& text) {
+        m_pageDraw->drawSegment({CX + 2.f, PAGE_HEAD - 5.f}, {CX + 2.f, PAGE_HEAD + 5.f}, 2.f, c4(cAccent(), .9f));
+        label(text, FontKind::Body, 10.5f, cSub(), {CX + 9, PAGE_HEAD}, {0.f, .5f}, nullptr, CW - 120);
+    }
+
     void liveTab() {
         auto live = aa::liveView();
+        auto& log = aa::eventLog();
+        pageHeading(fmt::format("{} / {}", tr(T::TabLive), log.size()));
+        ghostButton({W - PAD - 52, PAGE_HEAD - 9, 52, 18}, T::Clear, [] { aa::clearLog(); });
 
-        // status
+        // status card
         CCRect card = statusCardRect();
-        surface(m_draw, card, 10, surfaceCard());
-        ccColor3B tone = !live.enabled ? cMute() : live.active ? cGood() : cAccentSoft();
+        surface(m_pageDraw, card, 12, surfaceCard());
+        ccColor3B tone = !live.enabled ? cMute() : live.active ? cGood() : cAccent();
         CCPoint dot{card.getMinX() + 16, card.getMaxY() - 16};
-        if (live.active) m_draw->drawCircle(dot, 7.5f, c4(cGood(), .18f), 0, {0, 0, 0, 0}, 20);
-        m_draw->drawCircle(dot, 3.5f, c4(tone), 0, {0, 0, 0, 0}, 16);
-        label(!live.enabled ? tr(T::Off) : live.active ? tr(T::Spamming) : tr(T::Watching), FontKind::Body, 11.f, cSub(), {dot.x + 11, dot.y});
+        if (live.active) m_pageDraw->drawCircle(dot, 7.5f, c4(cGood(), .18f), 0, {0, 0, 0, 0}, 20);
+        m_pageDraw->drawCircle(dot, 3.5f, c4(tone), 0, {0, 0, 0, 0}, 16);
+        label(!live.enabled ? tr(T::Off) : live.active ? tr(T::Spamming) : tr(T::Watching), FontKind::Body, 10.5f, cSub(), {dot.x + 11, dot.y}, {0.f, .5f}, nullptr, card.size.width - 42);
 
-        m_cpsLabel = label(cpsText(live), FontKind::Display, 36.f, live.active ? cGood() : cText(), {card.getMidX(), card.getMaxY() - 52},
-                           {.5f, .5f}, nullptr, card.size.width - 24);
+        m_cpsLabel = label(cpsText(live), FontKind::Display, 34.f, live.active ? cGood() : cText(), {card.getMidX(), card.getMaxY() - 46},
+                           {.5f, .5f}, nullptr, card.size.width - 20);
         std::string caption = live.active ? tr(T::AssistCps) : tr(T::YourCps);
         // only when what it really sends is far from what you set (so a problem can't hide)
         if (live.active && live.sent > 0.0 && std::abs(live.sent - live.cps) > std::max(2.0, live.cps * 0.2)) caption = fmt::format(fmt::runtime(tr(T::AssistCpsSending)), live.sent);
-        label(caption, FontKind::Body, 10.f, cMute(), {card.getMidX(), card.getMaxY() - 76}, {.5f, .5f}, nullptr, card.size.width - 16);
-        m_draw->drawSegment({card.getMinX() + 14, card.getMaxY() - 87}, {card.getMaxX() - 14, card.getMaxY() - 87}, .5f, hairline(.08f));
+        label(caption, FontKind::Body, 9.5f, cMute(), {card.getMidX(), card.getMaxY() - 68}, {.5f, .5f}, nullptr, card.size.width - 14);
+        m_pageDraw->drawSegment({card.getMinX() + 12, card.getMaxY() - 78}, {card.getMaxX() - 12, card.getMaxY() - 78}, .5f, hairline(.08f));
 
         std::string a, b;
         if (!live.enabled) a = tr(T::AssistOff), b = tr(T::TapOnCorner);
         else if (live.active) a = aa::modeKeyText(g_lang, live.mode), b = live.path ? live.path : live.straight ? tr(T::FlyingStraight) : tr(T::SteadyRhythm);
         else if (live.inLevel && !live.modeOn) a = fmt::format(fmt::runtime(tr(T::ModeIsOff)), aa::modeKeyText(g_lang, live.mode)), b = tr(T::TurnItOnInModes);
         else a = fmt::format(fmt::runtime(tr(T::SpamCps)), num("trigger-cps")), b = tr(T::ToHandItOver);
-        label(a, FontKind::Body, 11.f, cText(), {card.getMidX(), card.getMaxY() - 99}, {.5f, .5f}, nullptr, card.size.width - 20);
-        label(b, FontKind::Body, 10.f, cMute(), {card.getMidX(), card.getMaxY() - 110}, {.5f, .5f}, nullptr, card.size.width - 20);
+        label(a, FontKind::Body, 10.5f, cText(), {card.getMidX(), card.getMaxY() - 91}, {.5f, .5f}, nullptr, card.size.width - 16);
+        label(b, FontKind::Body, 9.5f, cMute(), {card.getMidX(), card.getMaxY() - 104}, {.5f, .5f}, nullptr, card.size.width - 16);
 
         switchRow(showCpsRect(), tr(T::CpsOnScreen), "show-cps");
 
-        // activity
+        // activity feed: newest line first, the newest in green with a "> " prompt like a log
         CCRect feed = activityRect();
-        surface(m_draw, feed, 10, surfaceCard());
-        label(tr(T::Activity), FontKind::Display, 12.f, cText(), {feed.getMinX() + 14, feed.getMaxY() - 17});
-        ghostButton({feed.getMaxX() - 56, feed.getMaxY() - 27, 46, 20}, T::Clear, [] { aa::clearLog(); });
-        m_draw->drawSegment({feed.getMinX() + 12, feed.getMaxY() - 34}, {feed.getMaxX() - 12, feed.getMaxY() - 34}, .5f, hairline(.08f));
-
-        auto& log = aa::eventLog();
+        surface(m_pageDraw, feed, 12, surfaceCard());
         if (log.empty()) {
-            label(tr(T::NothingYet), FontKind::Body, 11.f, cSub(), {feed.getMidX(), feed.getMidY() - 4}, {.5f, .5f});
-            label(tr(T::SpamShipSection), FontKind::Body, 10.f, cMute(), {feed.getMidX(), feed.getMidY() - 18}, {.5f, .5f}, nullptr,
-                  feed.size.width - 24);
+            label(tr(T::NothingYet), FontKind::Body, 11.f, cSub(), {feed.getMidX(), feed.getMidY() + 6}, {.5f, .5f});
+            label(tr(T::SpamShipSection), FontKind::Body, 9.5f, cMute(), {feed.getMidX(), feed.getMidY() - 9}, {.5f, .5f}, nullptr, feed.size.width - 24);
         }
+        float width = feed.size.width - 36;
+        float yy = feed.getMaxY() - 12;
         int row = 0;
-        for (auto it = log.rbegin(); it != log.rend() && row < 4; ++it, ++row) {
+        for (auto it = log.rbegin(); it != log.rend() && row < 6; ++it, ++row) {
             auto parts = splitLine(*it);
-            float cy = feed.getMaxY() - 48 - row * 26.f;
             bool latest = row == 0;
-            m_draw->drawCircle({feed.getMinX() + 18, cy}, 2.4f, c4(latest ? cAccentSoft() : cMute()), 0, {0, 0, 0, 0}, 10);
-            float width = feed.size.width - 42;
             bool two = !parts.second.empty();
-            label(parts.first, FontKind::Body, 11.f, latest ? cText() : cSub(), {feed.getMinX() + 30, cy + (two ? 6.f : 0.f)}, {0.f, .5f}, nullptr, width);
-            if (two) label(parts.second, FontKind::Body, 9.5f, cMute(), {feed.getMinX() + 30, cy - 6.f}, {0.f, .5f}, nullptr, width);
+            float need = two ? 25.f : 15.f;
+            if (yy - need < feed.getMinY() + 6) break;
+            if (latest) {
+                std::string line = "> " + parts.first;
+                label(line.c_str(), FontKind::Body, 10.5f, cGood(), {feed.getMinX() + 10, yy}, {0.f, 1.f}, nullptr, width);
+            } else {
+                label(parts.first, FontKind::Body, 10.5f, cSub(), {feed.getMinX() + 10, yy}, {0.f, 1.f}, nullptr, width);
+            }
+            if (two) label(parts.second, FontKind::Body, 9.f, cMute(), {feed.getMinX() + (latest ? 22.f : 10.f), yy - 13.f}, {0.f, 1.f}, nullptr, width - (latest ? 12.f : 0.f));
+            yy -= need;
         }
+        // slim scroll hint on the right edge
+        float trkX = feed.getMaxX() - 6.f;
+        roundRect(m_pageDraw, {trkX, feed.getMinY() + 10, 2.2f, feed.size.height - 20}, 1.1f, hairline(.06f));
+        float thumbH = std::clamp((feed.size.height - 24) * 6.f / std::max(6.f, static_cast<float>(log.size())), 14.f, feed.size.height - 24);
+        roundRect(m_pageDraw, {trkX, feed.getMaxY() - 10 - thumbH, 2.2f, thumbH}, 1.1f, c4(cAccent(), .9f));
     }
 
     // "took over at 12 cps - ship, flying straight" -> a headline and its detail
@@ -1199,8 +1417,9 @@ protected:
             {"cps-swing", T::ModeSwing, 2, 60, 1, ""},
             {"target-cps", T::OtherModes, 2, 60, 1, ""}, // cube, ball, robot, spider
         };
-        label(tr(T::Behavior), FontKind::Body, 9.f, cMute(), {PAD + 2, TOP - 7});
-        label(tr(T::CpsByMode), FontKind::Body, 9.f, cMute(), {PAD + kColW + GAP + 2, TOP - 7});
+        pageHeading(tr(T::TabSpeed));
+        label(tr(T::Behavior), FontKind::Body, 9.f, cMute(), {CX + 4, TOP + 8}, {0.f, .5f});
+        label(tr(T::CpsByMode), FontKind::Body, 9.f, cMute(), {CX + kColW + GAP + 4, TOP + 8}, {0.f, .5f});
 
         stepperRow(speedRow(0, 0), behavior[0]);
         stepperRow(speedRow(0, 1), behavior[1]);
@@ -1214,6 +1433,7 @@ protected:
     }
 
     void modesTab() {
+        pageHeading(tr(T::TabModes));
         auto gm = GameManager::get();
         auto c1 = gm->colorForIdx(gm->getPlayerColor());
         auto c2 = gm->colorForIdx(gm->getPlayerColor2());
@@ -1222,21 +1442,22 @@ protected:
             bool on = flag(key.c_str());
             button(tileRect(i), [this, i, on, c1, c2, gm](CCDrawNode* d, CCNode* face) {
                 auto sz = face->getContentSize();
-                surface(d, {0, 0, sz.width, sz.height}, 9, on ? c4(cAccent(), isGlass() ? .26f : .16f) : surfaceCard(), 1.f,
-                        on ? c4(cAccent(), .9f) : edgeLine());
+                if (on) surface(d, {0, 0, sz.width, sz.height}, 14, c4(cAccent(), .16f), 1.3f, c4(cAccent(), .85f));
+                else surface(d, {0, 0, sz.width, sz.height}, 14, surfaceCard());
                 auto type = static_cast<IconType>(i);
                 auto icon = SimplePlayer::create(1);
                 icon->updatePlayerFrame(gm->activeIconForType(type), type);
                 icon->setColors(c1, c2); // always your own icon in your own colors, on or off
                 icon->setScale(i == 5 || i == 6 ? .5f : .62f); // robot and spider are tall
-                icon->setPosition({sz.width / 2, sz.height / 2 + 7});
+                icon->setPosition({sz.width / 2, sz.height / 2 + 9});
                 face->addChild(icon, 2);
-                label(aa::modeText(g_lang, i), FontKind::Body, 10.5f, on ? cText() : cSub(), {sz.width / 2, 10}, {.5f, .5f}, face, sz.width - 4);
+                label(aa::modeText(g_lang, i), FontKind::Body, 10.5f, on ? cText() : cSub(), {sz.width / 2, 12}, {.5f, .5f}, face, sz.width - 4);
             }, [key, on] { mod()->setSettingValue<bool>(key, !on); }, 1.05f);
         }
     }
 
     void waveTab() {
+        pageHeading(tr(T::TabWave));
         static char const* const keys[] = {"straight", "up", "down"};
         static constexpr aa::TextId names[] = {T::PathLevel, T::PathUp, T::PathDown};
         std::string path = mod()->getSettingValue<std::string>("wave-path");
@@ -1250,9 +1471,10 @@ protected:
             bool on = !control && path == keys[i];
             button(pathTileRect(i), [this, i, on, angle](CCDrawNode* d, CCNode* face) {
                 auto sz = face->getContentSize();
-                surface(d, {0, 0, sz.width, sz.height}, 9, on ? c4(cAccent(), isGlass() ? .26f : .16f) : surfaceCard(), 1.f, on ? c4(cAccent(), .9f) : edgeLine());
-                drawTrail(d, {sz.width / 2, 35}, 60.f, i == 1 ? 1 : i == 2 ? -1 : 0, static_cast<float>(angle), on ? c4(cAccentSoft()) : c4(cSub()), 24.f);
-                label(tr(names[i]), FontKind::Body, 10.5f, on ? cText() : cSub(), {sz.width / 2, 9}, {.5f, .5f}, face, sz.width - 6);
+                if (on) surface(d, {0, 0, sz.width, sz.height}, 14, c4(cAccent(), .16f), 1.3f, c4(cAccent(), .85f));
+                else surface(d, {0, 0, sz.width, sz.height}, 14, surfaceCard());
+                drawTrail(d, {sz.width / 2, 39}, 72.f, i == 1 ? 1 : i == 2 ? -1 : 0, static_cast<float>(angle), on ? c4(cAccentSoft()) : c4(cSub()), 28.f);
+                label(tr(names[i]), FontKind::Body, 10.5f, on ? cText() : cSub(), {sz.width / 2, 11}, {.5f, .5f}, face, sz.width - 6);
             }, [i] {
                 mod()->setSettingValue<std::string>("wave-path", keys[i]);
                 mod()->setSettingValue<bool>("wave-control", false); // picking an automatic path means automatic
@@ -1264,10 +1486,9 @@ protected:
         stepperRow(angleRowRect(), angleStep, angleActive);
         if (!angleActive) { // the angle only tilts the automatic Up and Down paths
             auto dim = drawNode();
-            roundRect(dim, angleRowRect(), 8, c4(cBg(), .5f));
-            m_root->addChild(dim, 12);
+            roundRect(dim, angleRowRect(), 12, c4(cBg(), .55f));
+            m_page->addChild(dim, 12);
         }
-
     }
 
     // Saved levels: every level with its own profile, five per page. Delete one row with two
@@ -1278,15 +1499,16 @@ protected:
         int pages = std::max(1, static_cast<int>((list.size() + perPage - 1) / perPage));
         m_savedPage = std::clamp(m_savedPage, 0, pages - 1);
         bool hasAny = !list.empty();
-        label(fmt::format(fmt::runtime(tr(T::SavedLevels)), list.size()), FontKind::Body, 10.5f, cSub(), {PAD + 2, TOP - 8}, {0.f, .5f});
+        float midX = CX + CW / 2;
+        pageHeading(fmt::format(fmt::runtime(tr(T::SavedLevels)), list.size()));
 
         bool armClear = m_savedArm > 0.f && m_savedArmClear;
-        button({W - PAD - 68, TOP - 18, 68, 20}, [this, armClear, hasAny](CCDrawNode* d, CCNode* face) {
+        button({W - PAD - 72, PAGE_HEAD - 9, 72, 18}, [this, armClear, hasAny](CCDrawNode* d, CCNode* face) {
             auto sz = face->getContentSize();
             if (armClear) roundRect(d, {0, 0, sz.width, sz.height}, sz.height / 2, c4(cAccent()));
             else surface(d, {0, 0, sz.width, sz.height}, sz.height / 2, surfaceCard());
             label(tr(armClear ? T::Sure : T::ClearAll), FontKind::Body, 9.5f,
-                  armClear ? cInk() : hasAny ? cAccentSoft() : cMute(), sz / 2, {.5f, .5f}, face, sz.width - 8);
+                  armClear ? cInk() : hasAny ? cText() : cMute(), sz / 2, {.5f, .5f}, face, sz.width - 8);
         }, [this, hasAny] {
             if (!hasAny) return;
             if (m_savedArm > 0.f && m_savedArmClear) {
@@ -1304,19 +1526,20 @@ protected:
         }, 1.04f, nullptr, hasAny);
 
         if (pages > 1) {
-            label(fmt::format("{} / {}", m_savedPage + 1, pages), FontKind::Body, 9.5f, cMute(), {W / 2, TOP - 8}, {.5f, .5f});
+            float py = 68.f;
+            label(fmt::format("{} / {}", m_savedPage + 1, pages), FontKind::Body, 9.5f, cMute(), {midX, py}, {.5f, .5f});
             for (int dir : {-1, 1}) {
                 bool can = dir < 0 ? m_savedPage > 0 : m_savedPage + 1 < pages;
-                CCRect r{dir < 0 ? W / 2 - 42 : W / 2 + 18, TOP - 18, 24, 20};
+                CCRect r{dir < 0 ? midX - 46 : midX + 24, py - 10, 22, 20};
                 button(r, [dir, can](CCDrawNode* d, CCNode* face) {
                     auto sz = face->getContentSize();
-                    surface(d, {0, 0, sz.width, sz.height}, 7, surfaceCard());
-                    ccColor4F ink = c4(can ? cAccentSoft() : cMute(), can ? 1.f : .45f);
+                    surface(d, {0, 0, sz.width, sz.height}, 8, surfaceCard(), 1.f, hairline(.08f));
+                    ccColor4F ink = c4(can ? cText() : cMute(), can ? .9f : .40f);
                     float cx = sz.width / 2, cy = sz.height / 2;
                     float tip = cx + (dir < 0 ? -2.f : 2.f);
                     float back = cx + (dir < 0 ? 2.f : -2.f);
-                    d->drawSegment({back, cy + 4}, {tip, cy}, .9f, ink);
-                    d->drawSegment({tip, cy}, {back, cy - 4}, .9f, ink);
+                    d->drawSegment({back, cy + 4}, {tip, cy}, 1.1f, ink);
+                    d->drawSegment({tip, cy}, {back, cy - 4}, 1.1f, ink);
                 }, [this, dir] {
                     m_savedPage = std::max(0, m_savedPage + dir);
                     disarmSaved();
@@ -1325,9 +1548,8 @@ protected:
         }
 
         if (!hasAny) {
-            label(tr(T::NoSavedLevels), FontKind::Display, 13.f, cText(), {W / 2, TOP - 60}, {.5f, .5f}, nullptr, W - 2 * PAD - 20);
-            label(tr(T::ChangeSettingToSave), FontKind::Body, 10.f, cMute(), {W / 2, TOP - 80}, {.5f, .5f}, nullptr,
-                  W - 2 * PAD - 40);
+            label(tr(T::NoSavedLevels), FontKind::Display, 13.f, cText(), {midX, TOP - 56}, {.5f, .5f}, nullptr, CW - 20);
+            label(tr(T::ChangeSettingToSave), FontKind::Body, 10.f, cMute(), {midX, TOP - 76}, {.5f, .5f}, nullptr, CW - 40);
             return;
         }
 
@@ -1337,10 +1559,10 @@ protected:
             if (index >= static_cast<int>(list.size())) break;
             auto const& profile = list[index];
             CCRect r = savedRowRect(slot);
-            surface(m_draw, r, 7, surfaceCard());
+            surface(m_pageDraw, r, 12, surfaceCard());
             label(profile.name.empty() ? profile.key : profile.name, FontKind::Body, 10.5f, cText(),
-                  {r.getMinX() + 10, r.getMidY()}, {0.f, .5f}, nullptr, r.size.width - 130);
-            CCRect del{r.getMaxX() - 48, r.getMinY() + 1.5f, 42, r.size.height - 3};
+                  {r.getMinX() + 11, r.getMidY()}, {0.f, .5f}, nullptr, r.size.width - 130);
+            CCRect del{r.getMaxX() - 50, r.getMinY() + 2.5f, 44, r.size.height - 5};
             label(fmt::format(fmt::runtime(tr(T::SavedCps)), profile.trigger), FontKind::Body, 9.f, cMute(), {del.getMinX() - 8, r.getMidY()}, {1.f, .5f},
                   nullptr, 58.f);
             bool armed = m_savedArm > 0.f && !m_savedArmClear && m_savedArmKey == profile.key;
@@ -1348,7 +1570,7 @@ protected:
                 auto sz = face->getContentSize();
                 if (armed) roundRect(d, {0, 0, sz.width, sz.height}, sz.height / 2, c4(cAccent()));
                 else surface(d, {0, 0, sz.width, sz.height}, sz.height / 2, surfaceInset());
-                label(tr(armed ? T::Sure : T::Delete), FontKind::Body, 9.f, armed ? cInk() : cAccentSoft(), sz / 2,
+                label(tr(armed ? T::Sure : T::Delete), FontKind::Body, 9.f, armed ? cInk() : cSub(), sz / 2,
                       {.5f, .5f}, face, sz.width - 6);
             }, [this, key = profile.key] {
                 if (m_savedArm > 0.f && !m_savedArmClear && m_savedArmKey == key) {
@@ -1367,6 +1589,7 @@ protected:
     }
 
     void winterTab() {
+        pageHeading(tr(T::TabWinter));
         auto s = loadSnowSettings();
         // Row 0: snowfall and snow motion.
         switchRow(winterHalfRect(0, 0), tr(T::Snowfall), s.enabled, [on = s.enabled] { mod()->setSavedValue<bool>("snow-enabled", !on); });
@@ -1385,7 +1608,7 @@ protected:
         // Row 2: the glass look under the Christmas styling.
         {
             CCRect r = winterRowRect(2);
-            surface(m_draw, r, 7, surfaceCard());
+            surface(m_pageDraw, r, r.size.height / 2, surfaceCard());
             label(tr(T::SnowGlass), FontKind::Body, 10.5f, cSub(), {r.getMinX() + 10, r.getMidY()}, {0.f, .5f});
             CCRect segs{r.getMaxX() - 4 - 148, r.getMidY() - 8, 148, 16};
             int glassLook = g_xmasGlass == aa::ChristmasGlass::Frosted ? 1 : 0;
@@ -1403,7 +1626,7 @@ protected:
         snowStepperRow(winterHalfRect(5, 0), tr(T::SnowWind), "snow-wind", s.wind, 0, 100, 5);
         {
             CCRect r = winterHalfRect(5, 1);
-            surface(m_draw, r, 7, surfaceCard());
+            surface(m_pageDraw, r, r.size.height / 2, surfaceCard());
             CCRect inner{r.getMinX() + 2, r.getMinY() + 2, r.size.width - 4, r.size.height - 4};
             segmented(inner, aa::snow::kQualityCount, s.quality,
                       [](int i) { return i == 0 ? T::QualityLow : i == 1 ? T::QualityMedium : T::QualityHigh; },
@@ -1419,7 +1642,7 @@ protected:
     // A segmented control inside `r`: one solid accent pill marks the active choice.
     void segmented(CCRect r, int count, int active, std::function<aa::TextId(int)> name, std::function<void(int)> pick, bool track) {
         if (count <= 0) return;
-        if (track) surface(m_draw, r, 7, surfaceCard());
+        if (track) surface(m_pageDraw, r, r.size.height / 2, surfaceCard());
         float inset = track ? 2.f : 0.f;
         constexpr float gap = 3.f;
         float segW = (r.size.width - 2 * inset - gap * (count - 1)) / count;
@@ -1428,8 +1651,8 @@ protected:
             bool on = i == active;
             button(seg, [this, on, i, name](CCDrawNode* d, CCNode* face) {
                 auto sz = face->getContentSize();
-                if (on) roundRect(d, {0, 0, sz.width, sz.height}, 6, c4(cAccent()));
-                label(tr(name(i)), FontKind::Display, 9.5f, on ? cInk() : cSub(), sz / 2, {.5f, .5f}, face, sz.width - 4);
+                if (on) roundRect(d, {0, 0, sz.width, sz.height}, sz.height / 2, c4(cAccent(), .92f), 1.f, c4(cAccentSoft(), .6f));
+                label(tr(name(i)), FontKind::Body, 9.f, on ? cInk() : cSub(), sz / 2, {.5f, .5f}, face, sz.width - 4);
             }, [pick, i] { pick(i); }, 1.f);
         }
     }
@@ -1437,21 +1660,21 @@ protected:
     // A - value + capsule row whose value lives in the mod's saved values (the snow settings).
     void snowStepperRow(CCRect r, char const* name, char const* key, int value, int min, int max, int step) {
         m_noDrag.push_back(r);
-        surface(m_draw, r, 8, surfaceCard());
-        label(name, FontKind::Body, 10.5f, cSub(), {r.getMinX() + 10, r.getMidY()}, {0.f, .5f}, nullptr, r.size.width - 106);
-        CCRect cap{r.getMaxX() - 90, r.getMinY() + 2, 84, r.size.height - 4};
-        surface(m_draw, cap, cap.size.height / 2, surfaceInset());
-        if (isGlass()) valueFill(m_draw, cap, (value - min) / static_cast<float>(std::max(1, max - min))); // where the value sits, like a slider
-        label(fmt::format("{}", value), FontKind::Display, 11.5f, cText(), {cap.getMidX(), cap.getMidY()}, {.5f, .5f}, nullptr, 32.f);
+        surface(m_pageDraw, r, r.size.height / 2, surfaceCard());
+        label(name, FontKind::Body, 9.5f, cSub(), {r.getMinX() + 10, r.getMidY()}, {0.f, .5f}, nullptr, r.size.width - 104);
+        CCRect cap{r.getMaxX() - 86, r.getMinY() + 1, 82, r.size.height - 2};
+        surface(m_pageDraw, cap, cap.size.height / 2, surfaceInset(), 1.f, hairline(.09f));
+        gradientBar(m_pageDraw, cap, (value - min) / static_cast<float>(std::max(1, max - min)), cAccent(), cGood());
+        label(fmt::format("{}", value), FontKind::Body, 9.5f, cText(), {cap.getMidX(), cap.getMidY() + 2.f}, {.5f, .5f}, nullptr, 30.f);
         for (int dir : {-1, 1}) {
-            CCRect b{dir < 0 ? cap.getMinX() : cap.getMaxX() - 28, r.getMinY(), 28, r.size.height}; // the whole row height, easier to hit
+            CCRect b{dir < 0 ? cap.getMinX() : cap.getMaxX() - 26, r.getMinY(), 26, r.size.height}; // the whole row height, easier to hit
             bool can = dir < 0 ? value > min : value < max;
             button(b, [dir, can](CCDrawNode* d, CCNode* face) {
                 auto sz = face->getContentSize();
-                ccColor4F ink = c4(can ? cAccentSoft() : cMute(), can ? .95f : .45f);
+                ccColor4F ink = c4(can ? cText() : cMute(), can ? .92f : .45f);
                 float cx = sz.width / 2, cy = sz.height / 2;
-                d->drawSegment({cx - 4, cy}, {cx + 4, cy}, .9f, ink);
-                if (dir > 0) d->drawSegment({cx, cy - 4}, {cx, cy + 4}, .9f, ink);
+                d->drawSegment({cx - 3.5f, cy}, {cx + 3.5f, cy}, 1.f, ink);
+                if (dir > 0) d->drawSegment({cx, cy - 3.5f}, {cx, cy + 3.5f}, 1.f, ink);
             }, [key, value, dir, min, max, step, can] {
                 if (!can) return;
                 mod()->setSavedValue<double>(key, static_cast<double>(std::clamp(value + dir * step, min, max)));
@@ -1460,7 +1683,7 @@ protected:
     }
 
     void footer() {
-        m_draw->drawSegment({PAD, FOOT}, {W - PAD, FOOT}, .5f, hairline(.07f));
+        m_draw->drawSegment({CX, FOOT}, {W - PAD, FOOT}, .5f, hairline(.07f));
         aa::TextId hints[] = {
             isMobile() ? T::HintMobile : T::HintPc,
             T::HintSpeed,
@@ -1488,7 +1711,7 @@ protected:
             }
         }
         float right = (m_tab == 1 ? resetRect().getMinX() : levelButtons ? levelSaveRect().getMinX() : settingsRect().getMinX()) - 10;
-        label(hint, FontKind::Body, 10.f, cMute(), {PAD + 1, 15}, {0.f, .5f}, nullptr, right - PAD);
+        label(hint, FontKind::Body, 9.5f, cMute(), {CX + 1, 13.5f}, {0.f, .5f}, nullptr, right - CX);
         if (m_tab == 1) {
             ghostButton(resetRect(), T::Recommended, [] {
                 for (auto key : kPresetKeys) {
@@ -1532,7 +1755,7 @@ protected:
         auto const& steps = tutorialSteps();
         if (step >= static_cast<int>(steps.size())) return finishTutorial();
         if (steps[step].tab != m_tab) {
-            m_pillFrom = tabCenterX(m_tab);
+            m_pillFrom = tabCenterY(m_tab);
             m_tab = steps[step].tab;
         }
         m_tut = step;
@@ -1558,6 +1781,7 @@ protected:
 
     void tutorial() {
         m_menu->setEnabled(false); // only the card's buttons work during the tour
+        if (m_pageMenu) m_pageMenu->setEnabled(false);
         auto const& steps = tutorialSteps();
         auto const& step = steps[m_tut];
         auto layer = CCNode::create();
@@ -1840,6 +2064,17 @@ protected:
     }
 
     void update(float dt) override {
+        // Closing: shrink smoothly, then let the popup go.
+        if (m_closeAnim) {
+            m_closeTime += std::min(std::max(dt, 0.f), .05f);
+            float k = std::clamp(m_closeTime / .14f, 0.f, 1.f);
+            if (m_anim) m_anim->setScale(1.f - .10f * k * k);
+            if (k >= 1.f) {
+                m_closeAnim = false;
+                Popup::onClose(nullptr);
+            }
+            return;
+        }
         // A rotated phone or a resized desktop window gets the panel laid out again.
         {
             auto win = CCDirector::get()->getWinSize();
