@@ -1,3 +1,8 @@
+# v2.13.2
+- **Release notes are back in the update offer.** The offer card shows the latest release's notes in a small scroll box between the version line and **Later** / **Update**. Drag the box up to read on, or use the mouse wheel on a computer. A thin muted thumb on the right shows where you are when the notes are longer than the box, and the notes stay still when they fit. Long notes are kept in full instead of being cut at a fixed length.
+- **The notes box scrolls the right way.** The earlier card ignored an upward drag, so the text looked stuck at the top. The box now follows your finger down to the end of the notes.
+- **Clean finish for the countdown bar.** The bar now ends fully empty when the restart countdown reaches zero, with no small piece left behind. The short violet rule at the top left of each card is a crisp straight bar instead of a tiny rounded one.
+
 # v2.13.1
 - **Release notes removed from the update offer.** The offer card is now a short panel: the title, the version line, and **Later** / **Update**. It no longer shows the release text or a scroll area.
 - **Quieter updater card.** The card follows one 4-unit grid and one left text line. Text is left-aligned, the big figure sits on the right like an instrument readout, and the hairlines are faint white instead of violet. The anodized-violet accent is kept to three places: the short rule at the top left, the big figure, and the progress fill. **Update** is now off-white with dark text, and **Later** is a quiet graphene button. The bar is thinner (8 units) and the bright leading head is gone.

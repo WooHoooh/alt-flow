@@ -10,6 +10,7 @@
 #include <Geode/Geode.hpp>
 #include <Geode/modify/MenuLayer.hpp>
 #include <Geode/ui/Popup.hpp>
+#include <Geode/ui/ScrollLayer.hpp>
 #include <Geode/utils/async.hpp>
 #include <Geode/utils/file.hpp>
 #include <Geode/utils/web.hpp>
@@ -240,8 +241,9 @@ void uFit(CCLabelBMFont* l, aa::Lang lang, bool display, float size, float maxWi
 }
 
 // A short anodized rule at the top left of each card: the updater's one mark, used nowhere else.
+// A plain 24x2 bar, so it stays a crisp straight line at every size.
 void uRule(CCDrawNode* face, float x, float y) {
-    uRound(face, {x, y, 24.f, 2.f}, 1.f, ucol(look::kViolet));
+    uSolid(face, x, y, 24.f, 2.f, ucol(look::kViolet));
 }
 
 // The progress screen: a graphene card over the dimmed game. While downloading, the figure and
@@ -421,6 +423,8 @@ public:
                     m_done = false;
                     m_countdown = 0.f;
                     m_target = 0.f;
+                    m_shown = 0.f; // the bar ends empty, with no dot left behind
+                    drawBar();
                     if (!restartGame()) restartFailed();
                     return;
                 }
@@ -553,23 +557,34 @@ protected:
     }
 };
 
-// The offer card: graphene panel, the version line and two buttons. It replaces the stock alert
-// so the updater reads as one piece with the progress card. No release notes here: the card
-// stays short and the install is one tap away.
+// The offer card: graphene panel, the version line, the release notes in a small scroll box
+// when the release has them, and two buttons. It replaces the stock alert so the updater reads
+// as one piece with the progress card. The notes box scrolls with a finger drag or the mouse
+// wheel, and a thin muted thumb on its right shows how far down the notes are.
 class AAUpdateOffer : public Popup {
 public:
     static constexpr float W = 400.f;
     static constexpr float kPad = 24.f;
     static constexpr float kBtnY = 24.f;
     static constexpr float kBtnH = 32.f;
-    static constexpr float kHeight = 148.f;
+    static constexpr float kNotesY = 72.f;
+    static constexpr float kNotesH = 112.f;
+    static constexpr float kShortH = 148.f; // title, version line and buttons
+    static constexpr float kTallH = 276.f;  // with the notes box above the buttons
 
-    static AAUpdateOffer* create(std::string const& mine, std::string const& tag,
+    static AAUpdateOffer* create(std::string const& mine, std::string const& tag, std::string const& notes,
                                  std::function<void()> onUpdate, std::function<void()> onDismiss) {
         auto* card = new AAUpdateOffer();
         card->m_onUpdate = std::move(onUpdate);
         card->m_onDismiss = std::move(onDismiss);
         card->m_header = aa::update::offerText(mine, tag, "");
+        if (!notes.empty()) {
+            auto full = aa::update::offerText(mine, tag, notes);
+            auto at = full.find('\n');
+            auto start = at == std::string::npos ? std::string::npos : full.find_first_not_of('\n', at);
+            if (start != std::string::npos) card->m_notes = full.substr(start); // starts at "What's new:"
+        }
+        card->m_height = card->m_notes.empty() ? kShortH : kTallH;
         if (card->init()) {
             card->autorelease();
             return card;
@@ -587,46 +602,162 @@ public:
 
 protected:
     std::string m_header;
+    std::string m_notes;
+    float m_height = kShortH;
     bool m_closed = false;
     std::function<void()> m_onUpdate;
     std::function<void()> m_onDismiss;
+    // The notes scroll by mouse wheel (ScrollLayer) and by finger drag, handled here so it
+    // works on phones whatever the popup's own touch priority is.
+    CCNode* m_root = nullptr;
+    geode::ScrollLayer* m_scroll = nullptr;
+    CCDrawNode* m_thumb = nullptr;
+    CCRect m_notesRect{0.f, 0.f, 0.f, 0.f};
+    float m_viewH = 0.f, m_contentH = 0.f, m_thumbAt = 0.f;
+    bool m_scrollable = false;
+    CCTouch* m_dragTouch = nullptr;
+    CCPoint m_dragStart{0.f, 0.f};
+    float m_dragContentY = 0.f;
 
     bool init() override {
-        if (!Popup::init(W, kHeight)) return false;
+        if (!Popup::init(W, m_height)) return false;
         m_bgSprite->setVisible(false);
         m_closeBtn->setVisible(false);
         auto lang = aa::currentLanguage();
         auto win = CCDirector::get()->getWinSize();
-        float fit = std::min({1.f, (win.width - 12.f) / W, (win.height - 12.f) / kHeight});
+        float fit = std::min({1.f, (win.width - 12.f) / W, (win.height - 12.f) / m_height});
         auto root = CCNode::create();
-        root->setContentSize({W, kHeight});
+        root->setContentSize({W, m_height});
         root->setAnchorPoint({.5f, .5f});
-        root->setPosition({W / 2, kHeight / 2});
+        root->setPosition({W / 2, m_height / 2});
         root->setScale(fit);
         m_mainLayer->addChild(root, 2);
+        m_root = root;
 
         auto face = uDraw();
         root->addChild(face, 0);
-        uRound(face, {0, 0, W, kHeight}, 16.f, ucol(look::kCard, .98f), 1.f, ucol(0xFFFFFF, .08f));
-        uRule(face, kPad, kHeight - 28.f);
+        uRound(face, {0, 0, W, m_height}, 16.f, ucol(look::kCard, .98f), 1.f, ucol(0xFFFFFF, .08f));
+        uRule(face, kPad, m_height - 28.f);
+        if (!m_notes.empty())
+            uRound(face, {kPad, kNotesY, W - 2 * kPad, kNotesH}, 10.f, ucol(look::kRaised), 1.f, ucol(0xFFFFFF, .08f));
 
         auto title = uLabel(root, lang, aa::text(lang, aa::TextId::UpdAvailable), true, 15.f, look::kText);
         title->setAnchorPoint({0.f, .5f});
-        title->setPosition({kPad, kHeight - 52.f});
+        title->setPosition({kPad, m_height - 52.f});
         uFit(title, lang, true, 15.f, W - 2 * kPad);
 
         auto header = uLabel(root, lang, m_header, false, 10.5f, look::kSub);
         header->setAnchorPoint({0.f, .5f});
-        header->setPosition({kPad, kHeight - 76.f});
+        header->setPosition({kPad, m_height - 76.f});
         uFit(header, lang, false, 10.5f, W - 2 * kPad);
+
+        if (!m_notes.empty()) {
+            constexpr float pad = 12.f; // the text column inside the inset
+            float boxW = W - 2 * kPad - 2 * pad;
+            float boxH = kNotesH - 2 * pad;
+            auto scroll = geode::ScrollLayer::create(CCSize{boxW, boxH}, true, true);
+            if (scroll) {
+                scroll->setPosition({W / 2, kNotesY + kNotesH / 2});
+                root->addChild(scroll, 1);
+                auto wrapped = aa::update::wrapText(m_notes, 60);
+                char const* font = aa::fontFor(lang, false);
+                auto text = CCLabelBMFont::create(wrapped.c_str(), font);
+                if (text && scroll->m_contentLayer) {
+                    text->setScale(10.f / lineHeight(font));
+                    text->setColor(uhex(look::kSub));
+                    text->setAnchorPoint({0.f, 1.f});
+                    limitNodeWidth(text, boxW, text->getScale(), .02f);
+                    float textH = text->getContentSize().height * text->getScale();
+                    float contentH = std::max(boxH, textH + 2.f);
+                    scroll->m_contentLayer->setContentSize({boxW, contentH});
+                    text->setPosition({0.f, contentH});
+                    scroll->m_contentLayer->addChild(text);
+                    scroll->scrollToTop();
+                    m_scroll = scroll;
+                    m_viewH = boxH;
+                    m_contentH = contentH;
+                    m_scrollable = contentH > boxH + 1.f;
+                    m_notesRect = {kPad, kNotesY, W - 2 * kPad, kNotesH};
+                    if (m_scrollable) {
+                        m_thumb = uDraw();
+                        root->addChild(m_thumb, 2);
+                        m_thumbAt = scroll->m_contentLayer->getPositionY();
+                        drawThumb();
+                        this->scheduleUpdate();
+                    }
+                }
+            }
+        }
 
         auto menu = CCMenu::create();
         menu->setPosition(CCPointZero);
         root->addChild(menu, 3);
-        float btnW = (W - 2 * kPad - 10.f) / 2.f;
+        float btnW = (W - 2 * kPad - 8.f) / 2.f;
         addButton(menu, lang, {kPad, kBtnY, btnW, kBtnH}, false, aa::text(lang, aa::TextId::UpdLater), [this] { pick(false); });
-        addButton(menu, lang, {kPad + btnW + 10.f, kBtnY, btnW, kBtnH}, true, aa::text(lang, aa::TextId::UpdUpdate), [this] { pick(true); });
+        addButton(menu, lang, {kPad + btnW + 8.f, kBtnY, btnW, kBtnH}, true, aa::text(lang, aa::TextId::UpdUpdate), [this] { pick(true); });
         return true;
+    }
+
+    // The scroll thumb follows the notes whether they were moved by a drag or the mouse wheel.
+    void update(float) override {
+        if (!m_scrollable || !m_scroll || !m_scroll->m_contentLayer || !m_thumb) return;
+        float y = m_scroll->m_contentLayer->getPositionY();
+        if (std::fabs(y - m_thumbAt) < .25f) return;
+        m_thumbAt = y;
+        drawThumb();
+    }
+
+    void drawThumb() {
+        if (!m_thumb) return;
+        m_thumb->clear();
+        float trackTop = kNotesY + kNotesH - 10.f;
+        float trackH = kNotesH - 20.f;
+        float thumbH = std::clamp(trackH * m_viewH / std::max(1.f, m_contentH), 14.f, trackH);
+        float low = m_viewH - m_contentH; // the top of the notes sits at the lowest offset
+        float p = low < -.5f ? std::clamp((m_thumbAt - low) / -low, 0.f, 1.f) : 0.f;
+        float top = trackTop - p * (trackH - thumbH);
+        uSolid(m_thumb, W - kPad - 10.f, top - thumbH, 2.f, thumbH, ucol(look::kMute, .55f));
+    }
+
+    bool ccTouchBegan(CCTouch* touch, CCEvent* event) override {
+        if (m_scrollable && m_scroll && m_root && !m_closed) {
+            CCPoint local = m_root->convertToNodeSpace(touch->getLocation());
+            if (m_notesRect.containsPoint(local)) {
+                m_dragTouch = touch;
+                m_dragStart = local;
+                m_dragContentY = m_scroll->m_contentLayer->getPositionY();
+                return true;
+            }
+        }
+        return Popup::ccTouchBegan(touch, event);
+    }
+
+    void ccTouchMoved(CCTouch* touch, CCEvent* event) override {
+        if (m_dragTouch && touch == m_dragTouch && m_scroll && m_root) {
+            CCPoint local = m_root->convertToNodeSpace(touch->getLocation());
+            float low = m_viewH - m_contentH; // the top of the notes sits at the lowest offset
+            // Dragging up moves the text up and shows what lies further down.
+            float y = std::clamp(m_dragContentY - (local.y - m_dragStart.y), low, 0.f);
+            m_scroll->m_contentLayer->setPositionY(y);
+            return;
+        }
+        Popup::ccTouchMoved(touch, event);
+    }
+
+    void ccTouchEnded(CCTouch* touch, CCEvent* event) override {
+        if (m_dragTouch && touch == m_dragTouch) {
+            m_dragTouch = nullptr;
+            return;
+        }
+        Popup::ccTouchEnded(touch, event);
+    }
+
+    void ccTouchCancelled(CCTouch* touch, CCEvent* event) override {
+        if (m_dragTouch && touch == m_dragTouch) {
+            m_dragTouch = nullptr;
+            return;
+        }
+        Popup::ccTouchCancelled(touch, event);
     }
 
     void onClose(CCObject* sender) override {
@@ -719,11 +850,12 @@ public:
                 return;
             }
             m_checkPending = false;
-            offer(tag, url, mine);
+            auto notesBody = aa::update::stringField(json, "body");
+            offer(tag, url, aa::update::releaseNotes(notesBody), mine);
         });
     }
 
-    // The same offer from the releases feed (which has no plain body).
+    // The same offer from the releases feed, without release notes (the feed has no plain body).
     void checkFeed(unsigned id, std::string const& mine, std::string const& game) {
         auto req = web::WebRequest();
         req.header("User-Agent", "AltFlow-Updater");
@@ -747,11 +879,11 @@ public:
             }
             log::info("Alt Flow update feed: latest tag '{}'", tag);
             auto asset = aa::update::assetName(game);
-            offer(tag, aa::update::releaseDownloadUrl(tag, asset), mine);
+            offer(tag, aa::update::releaseDownloadUrl(tag, asset), "", mine);
         });
     }
 
-    void offer(std::string const& tag, std::string const& url, std::string const& mine) {
+    void offer(std::string const& tag, std::string const& url, std::string const& notes, std::string const& mine) {
         if (!aa::update::newer(tag, mine)) {
             log::info("Alt Flow is up to date: installed '{}', latest '{}'", mine, tag);
             return;
@@ -760,7 +892,7 @@ public:
         m_url = url;
         m_alertPending = true;
         log::info("Alt Flow update available: '{}' -> '{}'", mine, tag);
-        auto* card = AAUpdateOffer::create(mine, tag,
+        auto* card = AAUpdateOffer::create(mine, tag, notes,
             [this] {
                 m_alertPending = false;
                 start();

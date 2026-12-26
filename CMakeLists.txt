@@ -11,7 +11,7 @@ else()
 endif()
 set(CMAKE_CXX_VISIBILITY_PRESET hidden)
 
-project(AltFlow VERSION 2.13.1)
+project(AltFlow VERSION 2.13.2)
 
 # every .cpp in src/ is built, so adding a file never needs a change here
 file(GLOB_RECURSE SOURCES CONFIGURE_DEPENDS src/*.cpp)

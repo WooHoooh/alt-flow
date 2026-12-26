@@ -170,7 +170,7 @@ inline std::string stringField(std::string_view json, std::string_view key, size
 
 // The short release notes from GitHub's Markdown release body: the changelog lines before the
 // packages and install lists, with Markdown marks removed. Empty if the release has no notes.
-inline std::string releaseNotes(std::string_view body, std::size_t maxChars = 560) {
+inline std::string releaseNotes(std::string_view body, std::size_t maxChars = 4000) {
     auto asciiLower = [](std::string_view text) {
         std::string out;
         out.reserve(text.size());
