@@ -69,10 +69,9 @@ inline float distance(int icon, float x, float y) {
     P p{x, y};
     constexpr float r = kStroke * .5f;
     switch (icon) {
-        case 0: { // Live: a terminal window with a prompt and a cursor line
-            float d = std::abs(roundBox(p, {0.f, 0.f}, 7.0f, 5.8f, 2.2f)) - r;
-            d = std::min(d, stroke(p, {{-3.9f, 2.3f}, {-1.5f, 0.f}, {-3.9f, -2.3f}}, r));
-            d = std::min(d, stroke(p, {{0.6f, -2.2f}, {3.6f, -2.2f}}, r));
+        case 0: { // Live: a terminal prompt chevron and a cursor line, no box
+            float d = stroke(p, {{-6.6f, 5.2f}, {-2.0f, 0.f}, {-6.6f, -5.2f}}, r);
+            d = std::min(d, stroke(p, {{0.8f, -5.2f}, {6.6f, -5.2f}}, r));
             return d;
         }
         case 1: { // Speed: a stopwatch with a crown, one hand and a hub

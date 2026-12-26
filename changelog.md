@@ -1,3 +1,7 @@
+# v2.14.4
+- **Bigger sidebar icons.** All six page icons are about 25% larger, so they are easier to see at a glance. Each icon and its label stay centred as one group in its tile.
+- **Simpler Live icon.** The Live icon is now only the terminal prompt chevron and the cursor line (`>_`). The window box around them is removed.
+
 # v2.14.3
 - **New sidebar icons.** All six page icons are redrawn as clean vector shapes on one 16 x 16 grid: a terminal window for Live, a stopwatch for Speed, three sliders for Modes, a rising arrow for Wave, a bookmark for Saved and a snowflake for Winter. Every icon uses the same stroke width, round caps, round joins and matching proportions.
 - **Smooth edges at every size.** The icons are drawn at the real pixel size of the screen with smooth anti-aliased edges instead of thick overlapping lines and low-sided circles, so they stay sharp at every panel size, window size and screen density. No bitmap icons are used.

@@ -74,37 +74,30 @@ void testIcons() {
     }
 }
 
-// The Live icon is a window outline whose left side is one straight stroke; measure it.
-void testStrokeWidth() {
+// The Live icon is a prompt chevron and a cursor line with no window box; measure the line.
+void testLivePrompt() {
     auto px = render(0);
     float gridPerPx = aa::icons::kBox / kSize;
-    int y = kSize / 2; // grid y = 0, between the prompt and the left side
+    int col = static_cast<int>(((3.7f / aa::icons::kBox) + .5f) * kSize); // grid x = 3.7, on the line only
     int first = -1, last = -1;
-    for (int x = 0; x < kSize; ++x) {
-        float gx = ((x + .5f) / kSize - .5f) * aa::icons::kBox;
-        if (gx > -5.4f) break; // the window's left side only; the prompt sits inside
-        unsigned a = px[(static_cast<size_t>(y) * kSize + x) * 4 + 3];
+    for (int y = 0; y < kSize; ++y) {
+        float gy = (.5f - (y + .5f) / kSize) * aa::icons::kBox;
+        if (gy > -2.4f) continue; // skip the chevron above
+        unsigned a = px[(static_cast<size_t>(y) * kSize + col) * 4 + 3];
         if (a >= 128) {
-            if (first < 0) first = x;
-            last = x;
+            if (first < 0) first = y;
+            last = y;
         }
     }
-    check(first >= 0 && last > first, "the window outline is found");
+    check(first >= 0 && last > first, "the cursor line is found");
     float width = (last - first + 1) * gridPerPx;
     check(width > 1.25f && width < 2.15f, "one stroke is about the shared 1.7 grid units wide");
-    // The right side of the same window is one more stroke of the same width.
-    int rFirst = -1, rLast = -1;
-    for (int x = kSize - 1; x >= 0; --x) {
-        float gx = ((x + .5f) / kSize - .5f) * aa::icons::kBox;
-        if (gx < 5.4f) break;
-        unsigned a = px[(static_cast<size_t>(y) * kSize + x) * 4 + 3];
-        if (a >= 128) {
-            if (rLast < 0) rLast = x;
-            rFirst = x;
-        }
-    }
-    float rWidth = (rLast - rFirst + 1) * gridPerPx;
-    check(std::abs(width - rWidth) < .25f, "both sides of the window use the same stroke width");
+    // No window box: the old top, bottom and right edges are empty, while the prompt is drawn.
+    check(aa::icons::distance(0, 0.f, 5.9f) > 0.f, "the terminal box top is gone");
+    check(aa::icons::distance(0, 7.0f, 0.f) > 0.f, "the terminal box right side is gone");
+    check(aa::icons::distance(0, -3.0f, -6.2f) > 0.f, "the terminal box bottom is gone");
+    check(aa::icons::distance(0, -5.1f, 3.5f) < 0.f, "the prompt chevron is drawn");
+    check(aa::icons::distance(0, 3.5f, -5.2f) < 0.f, "the cursor line is drawn");
 }
 
 // The sliders icon cuts a clean gap in the rail around each handle.
@@ -122,7 +115,7 @@ void testSliderGap() {
 int main() {
     testSizes();
     testIcons();
-    testStrokeWidth();
+    testLivePrompt();
     testSliderGap();
 
     if (g_failed) {

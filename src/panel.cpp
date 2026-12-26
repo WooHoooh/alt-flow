@@ -1285,7 +1285,7 @@ protected:
                 bool on = i == m_tab;
                 ccColor3B tone = on ? cAccent() : cMute();
                 // Centre the icon and its label as one group in the tile, with one fixed gap.
-                constexpr float half = 7.4f, gap = 2.4f, labelHalf = 4.5f;
+                constexpr float half = 9.2f, gap = 2.0f, labelHalf = 4.5f;
                 float top = std::max(1.f, (sz.height - (2 * half + gap + 2 * labelHalf)) / 2.f);
                 float iconY = sz.height - top - half;
                 float labelY = top + labelHalf;
