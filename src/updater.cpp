@@ -10,7 +10,6 @@
 #include <Geode/Geode.hpp>
 #include <Geode/modify/MenuLayer.hpp>
 #include <Geode/ui/Popup.hpp>
-#include <Geode/ui/ScrollLayer.hpp>
 #include <Geode/utils/async.hpp>
 #include <Geode/utils/file.hpp>
 #include <Geode/utils/web.hpp>
@@ -161,19 +160,20 @@ bool installPackage(ByteVector const& bytes, std::string& why) {
     return true;
 }
 
-// ---- the updater look: graphene gray panels with an anodized violet accent ----
+// ---- the updater look: graphene gray panels with one anodized violet mark ----
+// Direction: exact, quiet, machined. One neutral ramp and one accent. The accent stays in three
+// places only: the rule at the top left of each card, the one figure that matters and the
+// progress fill. The primary button is off-white, so the accent never has to shout.
 namespace look {
-constexpr int kCard = 0x17181C;         // graphene, the card surface
-constexpr int kRaised = 0x202228;       // graphene, the notes inset and the quiet button
-constexpr int kTrack = 0x2A2C34;        // the progress track
-constexpr int kText = 0xF2F1F6;         // primary text
-constexpr int kSub = 0xB4B2C4;          // secondary text
-constexpr int kMute = 0x85839A;         // muted text and units
-constexpr int kViolet = 0x7C6CBE;       // anodized violet: the progress fill
-constexpr int kVioletHead = 0xB3A7E6;   // the fill's leading head
-constexpr int kVioletButton = 0x6556A4; // primary button fill; white text reaches 5.6 to 1
-constexpr int kError = 0xE3A0A0;        // toned-down red, only for error lines
-constexpr int kDim = 0x4E505B;          // a frozen bar after a failure or a cancel
+constexpr int kCard = 0x18181B;   // graphene, the card surface
+constexpr int kRaised = 0x232327; // graphene, the quiet button
+constexpr int kTrack = 0x2B2B31;  // the progress track
+constexpr int kText = 0xF2F1F6;   // primary text, and the primary button fill
+constexpr int kSub = 0xB6B4C2;    // secondary text
+constexpr int kMute = 0x86849A;   // muted text and units
+constexpr int kViolet = 0x8C7BD0; // anodized violet: the mark, the figure and the fill
+constexpr int kError = 0xE3A0A0;  // toned-down red, only for error lines
+constexpr int kDim = 0x4A4A52;    // a frozen bar after a failure or a cancel
 } // namespace look
 
 ccColor3B uhex(int rgb) {
@@ -239,9 +239,9 @@ void uFit(CCLabelBMFont* l, aa::Lang lang, bool display, float size, float maxWi
     limitNodeWidth(l, maxWidth, want, .02f);
 }
 
-// A short anodized rule at the top of each card: the updater's one mark, used nowhere else.
-void uRule(CCDrawNode* face, float cardW, float cardH, float top) {
-    uRound(face, {cardW / 2 - 15.f, cardH - top, 30.f, 3.f}, 1.5f, ucol(look::kViolet, .95f));
+// A short anodized rule at the top left of each card: the updater's one mark, used nowhere else.
+void uRule(CCDrawNode* face, float x, float y) {
+    uRound(face, {x, y, 24.f, 2.f}, 1.f, ucol(look::kViolet));
 }
 
 // The progress screen: a graphene card over the dimmed game. While downloading, the figure and
@@ -277,35 +277,36 @@ public:
 
         auto face = uDraw();
         m_card->addChild(face, 0);
-        uRound(face, {0, 0, CW, CH}, 16.f, ucol(look::kCard, .97f), 1.f, ucol(look::kViolet, .30f));
-        uRule(face, CW, CH, 26.f);
+        uRound(face, {0, 0, CW, CH}, 16.f, ucol(look::kCard, .98f), 1.f, ucol(0xFFFFFF, .08f));
+        uRule(face, kPad, CH - 28.f);
 
         m_bar = uDraw();
         m_card->addChild(m_bar, 1);
 
+        // One left line for the words and one right line for the figure, like an instrument readout.
         m_title = uLabel(m_card, m_lang, t(aa::TextId::UpdTitle), true, 15.f, look::kText);
         m_status = uLabel(m_card, m_lang, t(aa::TextId::UpdStarting), false, 10.5f, look::kSub);
-        m_figure = uLabel(m_card, m_lang, "0%", true, 36.f, look::kText);
+        m_figure = uLabel(m_card, m_lang, "0%", true, 32.f, look::kViolet);
         m_metaLeft = uLabel(m_card, m_lang, "", false, 9.5f, look::kMute);
         m_metaRight = uLabel(m_card, m_lang, "", false, 9.5f, look::kMute);
         m_hint = uLabel(m_card, m_lang, t(aa::TextId::UpdTapCancel), false, 9.5f, look::kMute);
-        m_title->setAnchorPoint({.5f, .5f});
-        m_title->setPosition({CW / 2, CH - 46.f});
-        uFit(m_title, m_lang, true, 15.f, CW - 2 * kPad);
-        m_status->setAnchorPoint({.5f, .5f});
-        m_status->setPosition({CW / 2, CH - 66.f});
-        uFit(m_status, m_lang, false, 10.5f, CW - 2 * kPad);
-        m_figure->setAnchorPoint({.5f, .5f});
-        m_figure->setPosition({CW / 2, CH - 112.f});
+        m_title->setAnchorPoint({0.f, .5f});
+        m_title->setPosition({kPad, CH - 52.f});
+        uFit(m_title, m_lang, true, 15.f, kHeadW);
+        m_status->setAnchorPoint({0.f, .5f});
+        m_status->setPosition({kPad, CH - 76.f});
+        uFit(m_status, m_lang, false, 10.5f, kHeadW);
+        m_figure->setAnchorPoint({1.f, .5f});
+        m_figure->setPosition({CW - kPad, CH - 64.f});
         m_figureBase = m_figure->getScale();
         m_metaLeft->setAnchorPoint({0.f, .5f});
-        m_metaLeft->setPosition({kPad, 52.f});
+        m_metaLeft->setPosition({kPad, 88.f});
         m_metaLeft->setVisible(false);
         m_metaRight->setAnchorPoint({1.f, .5f});
-        m_metaRight->setPosition({CW - kPad, 52.f});
+        m_metaRight->setPosition({CW - kPad, 88.f});
         m_metaRight->setVisible(false);
-        m_hint->setAnchorPoint({.5f, .5f});
-        m_hint->setPosition({CW / 2, 24.f});
+        m_hint->setAnchorPoint({0.f, .5f});
+        m_hint->setPosition({kPad, 40.f});
         uFit(m_hint, m_lang, false, 9.5f, CW - 2 * kPad);
 
         // One short entrance: the card settles from 97% to full size. No bounce.
@@ -350,8 +351,8 @@ public:
         m_figure->setVisible(false);
         m_metaLeft->setVisible(false);
         m_metaRight->setVisible(false);
-        setLine(m_title, true, 15.f, look::kText, t(aa::TextId::UpdCancelledTitle), CW - 2 * kPad);
-        setLine(m_status, false, 10.5f, look::kSub, t(aa::TextId::UpdCancelledStatus), CW - 2 * kPad);
+        setLine(m_title, true, 15.f, look::kText, t(aa::TextId::UpdCancelledTitle), kHeadW);
+        setLine(m_status, false, 10.5f, look::kSub, t(aa::TextId::UpdCancelledStatus), kHeadW);
         setLine(m_hint, false, 9.5f, look::kMute, t(aa::TextId::UpdTapClose), CW - 2 * kPad);
         drawBar();
     }
@@ -375,6 +376,7 @@ public:
         if (!m_started) {
             m_started = true;
             m_status->setString(""); // the figure and the size line say the rest
+            m_status->setVisible(false);
         }
     }
 
@@ -402,8 +404,8 @@ public:
         m_figure->setVisible(false);
         m_metaLeft->setVisible(false);
         m_metaRight->setVisible(false);
-        setLine(m_title, true, 15.f, look::kText, t(aa::TextId::UpdFailedTitle), CW - 2 * kPad);
-        setLine(m_status, false, 10.5f, look::kError, why, CW - 2 * kPad);
+        setLine(m_title, true, 15.f, look::kText, t(aa::TextId::UpdFailedTitle), kHeadW);
+        setLine(m_status, false, 10.5f, look::kError, why, kHeadW);
         setLine(m_hint, false, 9.5f, look::kMute, t(aa::TextId::UpdTapClose), CW - 2 * kPad);
         drawBar();
     }
@@ -439,9 +441,10 @@ public:
 protected:
     static constexpr float CW = 420.f;
     static constexpr float CH = 224.f;
-    static constexpr float kPad = 28.f;
-    static constexpr float kBarY = 72.f;
-    static constexpr float kBarH = 10.f;
+    static constexpr float kPad = 24.f;
+    static constexpr float kHeadW = CW - 2 * kPad - 96.f; // title and status stop before the figure
+    static constexpr float kBarY = 104.f;
+    static constexpr float kBarH = 8.f;
 
     aa::Lang m_lang = aa::Lang::English;
     CCSize m_win;
@@ -471,6 +474,7 @@ protected:
         if (!l) return;
         l->setString(s.c_str());
         l->setColor(uhex(rgb));
+        l->setVisible(true);
         uFit(l, m_lang, display, size, maxWidth);
     }
 
@@ -480,12 +484,12 @@ protected:
         if (digit != m_digit) {
             m_digit = digit;
             m_digitT = 0.f;
-            if (digit == 1) setLine(m_status, false, 10.5f, look::kSub, t(aa::TextId::UpdRestartOne), CW - 2 * kPad);
-            else setLine(m_status, false, 10.5f, look::kSub, fmt::format(fmt::runtime(t(aa::TextId::UpdRestartMany)), digit), CW - 2 * kPad);
+            if (digit == 1) setLine(m_status, false, 10.5f, look::kSub, t(aa::TextId::UpdRestartOne), kHeadW);
+            else setLine(m_status, false, 10.5f, look::kSub, fmt::format(fmt::runtime(t(aa::TextId::UpdRestartMany)), digit), kHeadW);
         }
         // Each new digit eases in: a little larger and softer at first, settling to full size.
         float pop = std::exp(-m_digitT * 11.f);
-        m_figure->setScale(m_figureBase * (1.f + .08f * pop));
+        m_figure->setScale(m_figureBase * (1.f + .06f * pop));
         m_figure->setOpacity(static_cast<GLubyte>(255.f * (1.f - .45f * pop)));
     }
 
@@ -538,42 +542,34 @@ protected:
         if (frac <= 0.f) return;
         float w = std::max(kBarH, trackW * frac);
         uRound(m_bar, {kPad, kBarY, w, kBarH}, kBarH / 2, ucol(look::kViolet));
-        if (w < trackW - .5f) uRound(m_bar, {kPad + w - kBarH, kBarY, kBarH, kBarH}, kBarH / 2, ucol(look::kVioletHead)); // leading head
     }
 
     void restartFailed() {
         m_failed = true;
         m_figure->setVisible(false);
-        setLine(m_status, false, 10.5f, look::kSub, t(aa::TextId::UpdRestartHint), CW - 2 * kPad);
+        setLine(m_status, false, 10.5f, look::kSub, t(aa::TextId::UpdRestartHint), kHeadW);
         setLine(m_hint, false, 9.5f, look::kMute, t(aa::TextId::UpdTapClose), CW - 2 * kPad);
         drawBar();
     }
 };
 
-// The offer card: graphene panel, the version line, the release notes in a scroll area and two
-// buttons. It replaces the stock alert so the updater reads as one piece with the progress card.
+// The offer card: graphene panel, the version line and two buttons. It replaces the stock alert
+// so the updater reads as one piece with the progress card. No release notes here: the card
+// stays short and the install is one tap away.
 class AAUpdateOffer : public Popup {
 public:
-    static constexpr float W = 396.f;
-    static constexpr float kPad = 22.f;
-    static constexpr float kBtnY = 20.f;
-    static constexpr float kBtnH = 28.f;
-    static constexpr float kNotesY = 60.f;
-    static constexpr float kNotesH = 122.f;
+    static constexpr float W = 400.f;
+    static constexpr float kPad = 24.f;
+    static constexpr float kBtnY = 24.f;
+    static constexpr float kBtnH = 32.f;
+    static constexpr float kHeight = 148.f;
 
-    static AAUpdateOffer* create(std::string const& mine, std::string const& tag, std::string const& notes,
+    static AAUpdateOffer* create(std::string const& mine, std::string const& tag,
                                  std::function<void()> onUpdate, std::function<void()> onDismiss) {
         auto* card = new AAUpdateOffer();
         card->m_onUpdate = std::move(onUpdate);
         card->m_onDismiss = std::move(onDismiss);
         card->m_header = aa::update::offerText(mine, tag, "");
-        if (!notes.empty()) {
-            auto full = aa::update::offerText(mine, tag, notes);
-            auto at = full.find('\n');
-            auto start = at == std::string::npos ? std::string::npos : full.find_first_not_of('\n', at);
-            if (start != std::string::npos) card->m_notes = full.substr(start); // starts at "What's new:"
-        }
-        card->m_height = card->m_notes.empty() ? 134.f : 268.f;
         if (card->init()) {
             card->autorelease();
             return card;
@@ -591,82 +587,38 @@ public:
 
 protected:
     std::string m_header;
-    std::string m_notes;
-    float m_height = 134.f;
     bool m_closed = false;
     std::function<void()> m_onUpdate;
     std::function<void()> m_onDismiss;
-    // The notes scroll by mouse wheel (ScrollLayer) and by finger drag, handled here so it
-    // works on phones whatever the popup's own touch priority is.
-    CCNode* m_root = nullptr;
-    geode::ScrollLayer* m_scroll = nullptr;
-    CCRect m_notesRect{0.f, 0.f, 0.f, 0.f};
-    float m_viewH = 0.f, m_contentH = 0.f;
-    bool m_scrollable = false;
-    CCTouch* m_dragTouch = nullptr;
-    CCPoint m_dragStart{0.f, 0.f};
-    float m_dragContentY = 0.f;
 
     bool init() override {
-        if (!Popup::init(W, m_height)) return false;
+        if (!Popup::init(W, kHeight)) return false;
         m_bgSprite->setVisible(false);
         m_closeBtn->setVisible(false);
         auto lang = aa::currentLanguage();
         auto win = CCDirector::get()->getWinSize();
-        float fit = std::min({1.f, (win.width - 12.f) / W, (win.height - 12.f) / m_height});
+        float fit = std::min({1.f, (win.width - 12.f) / W, (win.height - 12.f) / kHeight});
         auto root = CCNode::create();
-        root->setContentSize({W, m_height});
+        root->setContentSize({W, kHeight});
         root->setAnchorPoint({.5f, .5f});
-        root->setPosition({W / 2, m_height / 2});
+        root->setPosition({W / 2, kHeight / 2});
         root->setScale(fit);
         m_mainLayer->addChild(root, 2);
-        m_root = root;
 
         auto face = uDraw();
         root->addChild(face, 0);
-        uRound(face, {0, 0, W, m_height}, 16.f, ucol(look::kCard, .97f), 1.f, ucol(look::kViolet, .30f));
-        uRule(face, W, m_height, 26.f);
-        if (!m_notes.empty()) uRound(face, {kPad, kNotesY, W - 2 * kPad, kNotesH}, 10.f, ucol(look::kRaised), 1.f, ucol(0xFFFFFF, .05f));
+        uRound(face, {0, 0, W, kHeight}, 16.f, ucol(look::kCard, .98f), 1.f, ucol(0xFFFFFF, .08f));
+        uRule(face, kPad, kHeight - 28.f);
 
         auto title = uLabel(root, lang, aa::text(lang, aa::TextId::UpdAvailable), true, 15.f, look::kText);
         title->setAnchorPoint({0.f, .5f});
-        title->setPosition({kPad, m_height - 50.f});
+        title->setPosition({kPad, kHeight - 52.f});
         uFit(title, lang, true, 15.f, W - 2 * kPad);
 
         auto header = uLabel(root, lang, m_header, false, 10.5f, look::kSub);
         header->setAnchorPoint({0.f, .5f});
-        header->setPosition({kPad, m_height - 72.f});
+        header->setPosition({kPad, kHeight - 76.f});
         uFit(header, lang, false, 10.5f, W - 2 * kPad);
-
-        if (!m_notes.empty()) {
-            float boxW = W - 2 * kPad - 24.f; // the text column inside the inset
-            float boxH = kNotesH - 20.f;      // 10 of padding above and below
-            auto scroll = geode::ScrollLayer::create(CCSize{boxW, boxH}, true, true);
-            if (scroll) {
-                scroll->setPosition({W / 2, kNotesY + kNotesH / 2});
-                root->addChild(scroll, 1);
-                auto wrapped = aa::update::wrapText(m_notes, 60);
-                char const* font = aa::fontFor(lang, false);
-                auto text = CCLabelBMFont::create(wrapped.c_str(), font);
-                if (text && scroll->m_contentLayer) {
-                    text->setScale(10.f / lineHeight(font));
-                    text->setColor(uhex(look::kSub));
-                    text->setAnchorPoint({0.f, 1.f});
-                    limitNodeWidth(text, boxW, text->getScale(), .02f);
-                    float textH = text->getContentSize().height * text->getScale();
-                    float contentH = std::max(boxH, textH + 2.f);
-                    scroll->m_contentLayer->setContentSize({boxW, contentH});
-                    text->setPosition({0.f, contentH});
-                    scroll->m_contentLayer->addChild(text);
-                    scroll->scrollToTop();
-                    m_scroll = scroll;
-                    m_viewH = boxH;
-                    m_contentH = contentH;
-                    m_scrollable = contentH > boxH + 1.f;
-                    m_notesRect = {kPad, kNotesY, W - 2 * kPad, kNotesH};
-                }
-            }
-        }
 
         auto menu = CCMenu::create();
         menu->setPosition(CCPointZero);
@@ -675,46 +627,6 @@ protected:
         addButton(menu, lang, {kPad, kBtnY, btnW, kBtnH}, false, aa::text(lang, aa::TextId::UpdLater), [this] { pick(false); });
         addButton(menu, lang, {kPad + btnW + 10.f, kBtnY, btnW, kBtnH}, true, aa::text(lang, aa::TextId::UpdUpdate), [this] { pick(true); });
         return true;
-    }
-
-    bool ccTouchBegan(CCTouch* touch, CCEvent* event) override {
-        if (m_scrollable && m_scroll && m_root && !m_closed) {
-            CCPoint local = m_root->convertToNodeSpace(touch->getLocation());
-            if (m_notesRect.containsPoint(local)) {
-                m_dragTouch = touch;
-                m_dragStart = local;
-                m_dragContentY = m_scroll->m_contentLayer->getPositionY();
-                return true;
-            }
-        }
-        return Popup::ccTouchBegan(touch, event);
-    }
-
-    void ccTouchMoved(CCTouch* touch, CCEvent* event) override {
-        if (m_dragTouch && touch == m_dragTouch && m_scroll && m_root) {
-            CCPoint local = m_root->convertToNodeSpace(touch->getLocation());
-            float low = m_viewH - m_contentH; // the top of the notes sits at the lowest offset
-            float y = std::clamp(m_dragContentY + (local.y - m_dragStart.y), low, 0.f);
-            m_scroll->m_contentLayer->setPositionY(y);
-            return;
-        }
-        Popup::ccTouchMoved(touch, event);
-    }
-
-    void ccTouchEnded(CCTouch* touch, CCEvent* event) override {
-        if (m_dragTouch && touch == m_dragTouch) {
-            m_dragTouch = nullptr;
-            return;
-        }
-        Popup::ccTouchEnded(touch, event);
-    }
-
-    void ccTouchCancelled(CCTouch* touch, CCEvent* event) override {
-        if (m_dragTouch && touch == m_dragTouch) {
-            m_dragTouch = nullptr;
-            return;
-        }
-        Popup::ccTouchCancelled(touch, event);
     }
 
     void onClose(CCObject* sender) override {
@@ -735,9 +647,9 @@ protected:
         face->setContentSize(r.size);
         auto d = uDraw();
         face->addChild(d);
-        if (primary) uRound(d, {0, 0, r.size.width, r.size.height}, 9.f, ucol(look::kVioletButton));
-        else uRound(d, {0, 0, r.size.width, r.size.height}, 9.f, ucol(look::kRaised), 1.f, ucol(0xFFFFFF, .10f));
-        auto label = uLabel(face, lang, name, false, 11.f, primary ? look::kText : look::kSub);
+        if (primary) uRound(d, {0, 0, r.size.width, r.size.height}, 10.f, ucol(look::kText));
+        else uRound(d, {0, 0, r.size.width, r.size.height}, 10.f, ucol(look::kRaised), 1.f, ucol(0xFFFFFF, .08f));
+        auto label = uLabel(face, lang, name, false, 11.f, primary ? look::kCard : look::kText);
         label->setAnchorPoint({.5f, .5f});
         label->setPosition({r.size.width / 2, r.size.height / 2});
         uFit(label, lang, false, 11.f, r.size.width - 14.f);
@@ -807,12 +719,11 @@ public:
                 return;
             }
             m_checkPending = false;
-            auto notesBody = aa::update::stringField(json, "body");
-            offer(tag, url, aa::update::releaseNotes(notesBody), mine);
+            offer(tag, url, mine);
         });
     }
 
-    // The same offer from the releases feed, without release notes (the feed has no plain body).
+    // The same offer from the releases feed (which has no plain body).
     void checkFeed(unsigned id, std::string const& mine, std::string const& game) {
         auto req = web::WebRequest();
         req.header("User-Agent", "AltFlow-Updater");
@@ -836,11 +747,11 @@ public:
             }
             log::info("Alt Flow update feed: latest tag '{}'", tag);
             auto asset = aa::update::assetName(game);
-            offer(tag, aa::update::releaseDownloadUrl(tag, asset), "", mine);
+            offer(tag, aa::update::releaseDownloadUrl(tag, asset), mine);
         });
     }
 
-    void offer(std::string const& tag, std::string const& url, std::string const& notes, std::string const& mine) {
+    void offer(std::string const& tag, std::string const& url, std::string const& mine) {
         if (!aa::update::newer(tag, mine)) {
             log::info("Alt Flow is up to date: installed '{}', latest '{}'", mine, tag);
             return;
@@ -849,7 +760,7 @@ public:
         m_url = url;
         m_alertPending = true;
         log::info("Alt Flow update available: '{}' -> '{}'", mine, tag);
-        auto* card = AAUpdateOffer::create(mine, tag, notes,
+        auto* card = AAUpdateOffer::create(mine, tag,
             [this] {
                 m_alertPending = false;
                 start();
