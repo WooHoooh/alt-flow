@@ -107,6 +107,7 @@ jobs:
 
     name: ${{ matrix.config.name }}
     runs-on: ${{ matrix.config.os }}
+    timeout-minutes: 40 # a stuck runner must not hold the release for hours
 
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -200,6 +201,7 @@ jobs:
   build-2081:
     name: ${{ matrix.config.name }} (GD 2.2081)
     runs-on: ${{ matrix.config.os }}
+    timeout-minutes: 40 # a stuck runner must not hold the release for hours
     if: ${{ vars.SKIP_GD_2081 != 'true' }}
     strategy:
       fail-fast: false
