@@ -297,9 +297,18 @@ inline char const* text(Lang lang, TextId id) {
 
 // Every language uses the bundled Inter bitmap fonts: Inter SemiBold for display text and Inter
 // Regular for body text, which carry accents, Cyrillic and Turkish letters.
+// Geode keeps mod resources in a folder named after the mod ID, so the game finds them only by the
+// "mod-id/name" path (what the "..."_spr literal makes). A bare name is searched only in the
+// game's own fonts, and CCLabelBMFont::create then returns nullptr.
+#ifdef GEODE_MOD_ID
+#define AA_FONT_FILE(name) GEODE_MOD_ID "/" name
+#else
+#define AA_FONT_FILE(name) name
+#endif
 inline char const* fontFor(Lang, bool display) {
-    return display ? "altflow-display.fnt" : "altflow-body.fnt";
+    return display ? AA_FONT_FILE("altflow-display.fnt") : AA_FONT_FILE("altflow-body.fnt");
 }
+#undef AA_FONT_FILE
 
 // Mode order matches kModes in main.cpp and panel.cpp: cube, ship, ball, ufo, wave, robot, spider, swing.
 inline char const* modeText(Lang lang, int mode) {

@@ -1,3 +1,6 @@
+# v2.14.6
+- **Fixed a crash when joining a level.** The panel font is stored in the mod's resource folder, and the game now loads it from the correct path (`lumin.altflow/...`) in every language, including English. If the font still cannot load, the CPS label and panel fall back to the game's font instead of crashing.
+
 # v2.14.5
 - **New panel font: Inter.** The panel, tutorial, notifications, CPS label and update screen now use Inter in every language, including English. Body text uses Inter Regular and headings and figures use Inter SemiBold.
 - **Same layout and text size.** The bundled Inter atlases keep the old line height and baseline, so every label stays in the same place and fits the same controls. They cover Latin, Latin Extended-A, Cyrillic and Turkish letters.

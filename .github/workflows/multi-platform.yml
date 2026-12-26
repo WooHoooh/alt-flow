@@ -57,7 +57,7 @@ jobs:
       - name: Check the translations and fonts
         shell: bash
         run: |
-          g++ -std=c++20 -Wall -Wextra -Werror tests/localization_test.cpp -o localization_test
+          g++ -std=c++20 -Wall -Wextra -Werror -DGEODE_MOD_ID='"lumin.altflow"' tests/localization_test.cpp -o localization_test
           ./localization_test
 
       - name: Check the Christmas snowfall

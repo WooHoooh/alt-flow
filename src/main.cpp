@@ -701,7 +701,13 @@ class $modify(AAPlayLayer, PlayLayer) {
             aa::toast(aa::TextId::NotifOldCopy, aa::ToastKind::Warning, 4.f);
         }
         auto lang = aa::currentLanguage();
-        auto label = CCLabelBMFont::create(fmt::format(fmt::runtime(aa::text(lang, aa::TextId::HudCps)), 0, "").c_str(), aa::fontFor(lang, true));
+        auto text = fmt::format(fmt::runtime(aa::text(lang, aa::TextId::HudCps)), 0, "");
+        auto label = CCLabelBMFont::create(text.c_str(), aa::fontFor(lang, true));
+        if (!label) { // a missing atlas must never crash the level: fall back to the game's font
+            log::warn("Alt Flow: custom font failed to load, using bigFont.fnt for the CPS label");
+            label = CCLabelBMFont::create(text.c_str(), "bigFont.fnt");
+        }
+        if (!label) return;
         m_fields->labelLang = lang;
         label->setScale(.4f);
         label->setAnchorPoint({0.f, 0.f});

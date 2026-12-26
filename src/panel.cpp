@@ -192,7 +192,7 @@ float lineHeightOf(FontKind kind) {
     if (lang < 0 || lang >= aa::kLangCount) lang = 0;
     float& h = cache[lang][slot];
     if (h <= 0.f) {
-        h = CCLabelBMFont::create("Ag", fontFile(kind))->getContentSize().height;
+        if (auto probe = CCLabelBMFont::create("Ag", fontFile(kind))) h = probe->getContentSize().height;
         if (h <= 1.f) h = 40.f; // never divide by nothing
     }
     return h;
@@ -882,6 +882,8 @@ protected:
     CCLabelBMFont* label(std::string const& text, FontKind kind, float size, ccColor3B color, CCPoint pos,
                          CCPoint anchor = {0.f, .5f}, CCNode* parent = nullptr, float maxWidth = 0.f) {
         auto l = CCLabelBMFont::create(text.c_str(), fontFile(kind));
+        if (!l) l = CCLabelBMFont::create(text.c_str(), kind == FontKind::Display ? "bigFont.fnt" : "chatFont.fnt"); // fallback
+        if (!l) return nullptr;
         l->setScale(size / lineHeightOf(kind));
         l->setColor(color);
         l->setAnchorPoint(anchor);

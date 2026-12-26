@@ -61,7 +61,7 @@ float lineHeight(char const* font) {
     static float cache = 0.f;
     if (cache <= 0.f || cachedFont != font) {
         cachedFont = font;
-        cache = CCLabelBMFont::create("Ag", font)->getContentSize().height;
+        if (auto probe = CCLabelBMFont::create("Ag", font)) cache = probe->getContentSize().height;
         if (cache <= 1.f) cache = 40.f;
     }
     return cache;
@@ -252,6 +252,10 @@ void uPill(CCDrawNode* d, float x, float y, float w, float h, ccColor4F c) {
 CCLabelBMFont* uLabel(CCNode* parent, aa::Lang lang, std::string const& s, bool display, float size, int rgb, float opacity = 1.f) {
     char const* font = aa::fontFor(lang, display);
     auto l = CCLabelBMFont::create(s.c_str(), font);
+    if (!l) { // a missing atlas must never crash the screen: fall back to the game's font
+        font = display ? "bigFont.fnt" : "chatFont.fnt";
+        l = CCLabelBMFont::create(s.c_str(), font);
+    }
     if (!l) return nullptr;
     l->setScale(size / lineHeight(font));
     l->setColor(uhex(rgb));

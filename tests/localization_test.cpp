@@ -124,9 +124,14 @@ void testText() {
 }
 
 void testFonts() {
+#ifdef GEODE_MOD_ID
+    std::string const fontDir = GEODE_MOD_ID "/"; // mod resources live under the mod ID folder
+#else
+    std::string const fontDir;
+#endif
     for (auto const& option : aa::kLangOptions) {
-        check(std::string_view(aa::fontFor(option.lang, true)) == "altflow-display.fnt", "display text uses the bundled Inter display font in every language");
-        check(std::string_view(aa::fontFor(option.lang, false)) == "altflow-body.fnt", "body text uses the bundled Inter body font in every language");
+        check(std::string_view(aa::fontFor(option.lang, true)) == fontDir + "altflow-display.fnt", "display text uses the bundled Inter display font in every language");
+        check(std::string_view(aa::fontFor(option.lang, false)) == fontDir + "altflow-body.fnt", "body text uses the bundled Inter body font in every language");
     }
     check(fontLine("resources/altflow-body.fnt", 0).find("face=\"Inter Regular\"") != std::string::npos, "the body atlas is rendered from Inter Regular");
     check(fontLine("resources/altflow-display.fnt", 0).find("face=\"Inter SemiBold\"") != std::string::npos, "the display atlas is rendered from Inter SemiBold");
