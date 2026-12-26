@@ -1,7 +1,6 @@
-// Geode-style notifications with the right font for the picked language.
-// English keeps the original Geode notification unchanged; other languages use a small subclass
-// of geode::Notification so it can reach the protected label and swap in the bundled Noto Sans
-// bitmap font before the layout is built.
+// Geode-style notifications in the bundled Inter font.
+// A small subclass of geode::Notification reaches the protected label and swaps in the bundled
+// Inter bitmap font before the layout is built, in every language.
 
 #include "shared.hpp"
 
@@ -47,9 +46,5 @@ void aa::toast(TextId id, ToastKind kind, float seconds) {
     auto lang = aa::currentLanguage();
     char const* words = aa::text(lang, id);
     auto icon = iconFor(kind);
-    if (lang == Lang::English) {
-        if (auto* note = geode::Notification::create(words, icon, seconds)) note->show();
-        return;
-    }
     if (auto* note = LocalNotification::createWords(words, icon, seconds, aa::fontFor(lang, false))) note->show();
 }

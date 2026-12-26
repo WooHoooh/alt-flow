@@ -52,6 +52,14 @@ std::set<std::uint32_t> codepoints(std::string_view s) {
     return out;
 }
 
+// Read one line of an AngelCode .fnt text file (0 = info, 1 = common, ...).
+std::string fontLine(char const* path, int index) {
+    std::ifstream in(path);
+    std::string line;
+    for (int i = 0; i <= index && std::getline(in, line); ++i) {}
+    return line;
+}
+
 // Read the character ids from an AngelCode .fnt text file.
 std::set<std::uint32_t> fontGlyphs(char const* path) {
     std::set<std::uint32_t> out;
@@ -116,26 +124,28 @@ void testText() {
 }
 
 void testFonts() {
-    check(std::string_view(aa::fontFor(aa::Lang::English, true)) == "bigFont.fnt", "English display text keeps GD's font");
-    check(std::string_view(aa::fontFor(aa::Lang::English, false)) == "chatFont.fnt", "English body text keeps GD's font");
     for (auto const& option : aa::kLangOptions) {
-        if (option.lang == aa::Lang::English) continue;
-        check(std::string_view(aa::fontFor(option.lang, true)) == "altflow-display.fnt", "translated display text uses the bundled display font");
-        check(std::string_view(aa::fontFor(option.lang, false)) == "altflow-body.fnt", "translated body text uses the bundled body font");
+        check(std::string_view(aa::fontFor(option.lang, true)) == "altflow-display.fnt", "display text uses the bundled Inter display font in every language");
+        check(std::string_view(aa::fontFor(option.lang, false)) == "altflow-body.fnt", "body text uses the bundled Inter body font in every language");
     }
+    check(fontLine("resources/altflow-body.fnt", 0).find("face=\"Inter Regular\"") != std::string::npos, "the body atlas is rendered from Inter Regular");
+    check(fontLine("resources/altflow-display.fnt", 0).find("face=\"Inter SemiBold\"") != std::string::npos, "the display atlas is rendered from Inter SemiBold");
+    // The panel sizes text by line height, so keep the old metrics and every label stays the same size.
+    check(fontLine("resources/altflow-body.fnt", 1).find("lineHeight=67 base=52") != std::string::npos, "the body font keeps the panel line height and baseline");
+    check(fontLine("resources/altflow-display.fnt", 1).find("lineHeight=67 base=52") != std::string::npos, "the display font keeps the panel line height and baseline");
 
     auto body = fontGlyphs("resources/altflow-body.fnt");
     auto display = fontGlyphs("resources/altflow-display.fnt");
     check(body.size() > 300, "the body font has its glyphs packed");
     check(display.size() > 300, "the display font has its glyphs packed");
     check(body == display, "both bundled fonts cover the same characters");
+    check(body.count('A') && body.count(0x041F) && body.count(0x0130) && body.count(0x20AC), "the bundled fonts cover Latin, Cyrillic, Turkish and symbols");
 
-    // Every character that a translated string can show must exist in the atlas, or the game
+    // Every character that any language can show must exist in the atlas, or the game
     // would draw a blank box instead of a letter.
     for (int i = 0; i <= static_cast<int>(aa::TextId::UpdErrNotMod); ++i) {
         auto id = static_cast<aa::TextId>(i);
         for (auto const& option : aa::kLangOptions) {
-            if (option.lang == aa::Lang::English) continue;
             for (auto cp : codepoints(aa::text(option.lang, id))) {
                 if (cp == '\n' || cp == '\r' || cp == '\t') continue;
                 if (!body.count(cp)) {

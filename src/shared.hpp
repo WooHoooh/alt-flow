@@ -36,8 +36,8 @@ bool panelOpen(); // the control panel is on screen (the draggable pause button 
 // The language picked in the mod's Language setting (main.cpp reads the setting).
 Lang currentLanguage();
 
-// A short message shown in Geode's notification style. English uses Geode's own font;
-// other languages swap in the bundled Noto Sans font so accents and Cyrillic draw cleanly.
+// A short message shown in Geode's notification style, in the bundled Inter font so accents
+// and Cyrillic draw cleanly in every language.
 enum class ToastKind { Info, Success, Warning };
 void toast(TextId id, ToastKind kind, float seconds);
 

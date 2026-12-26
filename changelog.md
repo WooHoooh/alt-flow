@@ -1,3 +1,7 @@
+# v2.14.5
+- **New panel font: Inter.** The panel, tutorial, notifications, CPS label and update screen now use Inter in every language, including English. Body text uses Inter Regular and headings and figures use Inter SemiBold.
+- **Same layout and text size.** The bundled Inter atlases keep the old line height and baseline, so every label stays in the same place and fits the same controls. They cover Latin, Latin Extended-A, Cyrillic and Turkish letters.
+
 # v2.14.4
 - **Bigger sidebar icons.** All six page icons are about 25% larger, so they are easier to see at a glance. Each icon and its label stay centred as one group in its tile.
 - **Simpler Live icon.** The Live icon is now only the terminal prompt chevron and the cursor line (`>_`). The window box around them is removed.

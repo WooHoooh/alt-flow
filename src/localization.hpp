@@ -295,10 +295,9 @@ inline char const* text(Lang lang, TextId id) {
     }
 }
 
-// English keeps Geometry Dash's own fonts, so its panel looks exactly as before. Every other
-// language uses the bundled Noto Sans bitmap fonts, which carry accents and Cyrillic.
-inline char const* fontFor(Lang lang, bool display) {
-    if (lang == Lang::English) return display ? "bigFont.fnt" : "chatFont.fnt";
+// Every language uses the bundled Inter bitmap fonts: Inter SemiBold for display text and Inter
+// Regular for body text, which carry accents, Cyrillic and Turkish letters.
+inline char const* fontFor(Lang, bool display) {
     return display ? "altflow-display.fnt" : "altflow-body.fnt";
 }
 

@@ -5,7 +5,7 @@
 // over a GPU blur of the paused game), liquid glass (the same blur, bent through a refractive
 // lens at every rim) and Christmas Wonderland (the same glass in emerald and champagne gold,
 // with a garland, ornaments, fairy lights and interactive snowfall, plus a Winter page for the
-// snow settings). GD's own fonts, nothing borrowed from another mod.
+// snow settings). Bundled Inter bitmap fonts, nothing borrowed from another mod.
 
 #include "shared.hpp"
 #include "LiquidGlassPanel.hpp"
@@ -178,7 +178,7 @@ aa::snow::SnowSettings loadSnowSettings() {
 bool snowLights() { return mod()->getSavedValue<bool>("snow-lights", true); }
 bool snowDecor() { return mod()->getSavedValue<bool>("snow-decor", true); }
 
-// ---- text: GD's own fonts, sized by line height so the look doesn't depend on a font's metrics ----
+// ---- text: bundled Inter bitmap fonts, sized by line height so the look doesn't depend on a font's metrics ----
 enum class FontKind { Display, Body };
 
 char const* fontFile(FontKind kind) {
