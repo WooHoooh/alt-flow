@@ -1,4 +1,4 @@
-// Alt Flow control panel: a dark glass card with a warm coral-to-green glowing rim, a left
+// Alt Flow control panel: a violet glass card with a soft violet glowing rim, a left
 // sidebar of icon pages and a big page title, drawn with plain cocos nodes inside a Geode popup,
 // so it works the same with a mouse or a finger. Opened from the pause menu (or F5 on PC). Four
 // themes, picked below the page: classic (flat and solid), frosted glass (translucent surfaces
@@ -84,18 +84,17 @@ ccColor4F c4(ccColor3B c, float a = 1.f) {
 
 bool isChristmasTheme();
 
-// Classic, Frosted and Liquid use the Afterflow palette: warm near-black glass, coral on the
-// left and green on the right. Christmas swaps in deep emerald, champagne gold and snow white
-// from the shared Christmas palette.
-ccColor3B cBg() { return hex(isChristmasTheme() ? aa::xmas::kBg : 0x12100E); }                 // the card
-ccColor3B cCard() { return hex(isChristmasTheme() ? aa::xmas::kCard : 0x1E1915); }             // rows and tiles on the card
-ccColor3B cInset() { return hex(isChristmasTheme() ? aa::xmas::kInset : 0x2A231E); }           // controls sitting on a row
-ccColor3B cAccent() { return hex(isChristmasTheme() ? aa::xmas::kGold : 0xFF6B4A); }           // coral, or champagne gold
-ccColor3B cAccentSoft() { return hex(isChristmasTheme() ? aa::xmas::kGoldSoft : 0xFFA184); }   // accent for text and icons on dark
-ccColor3B cText() { return hex(isChristmasTheme() ? aa::xmas::kSnow : 0xF7F4EF); }
-ccColor3B cSub() { return hex(isChristmasTheme() ? aa::xmas::kSub : 0xCFC7BF); }
-ccColor3B cMute() { return hex(isChristmasTheme() ? aa::xmas::kMute : 0x9B938B); }
-ccColor3B cGood() { return hex(isChristmasTheme() ? aa::xmas::kGood : 0x4BE08D); }             // green, the right end of the glow
+// Classic, Frosted and Liquid keep the violet of the logo, on the Afterflow-style layout.
+// Christmas swaps in deep emerald, champagne gold and snow white from the shared Christmas palette.
+ccColor3B cBg() { return hex(isChristmasTheme() ? aa::xmas::kBg : 0x13101C); }                 // the card
+ccColor3B cCard() { return hex(isChristmasTheme() ? aa::xmas::kCard : 0x1B1829); }             // rows and tiles on the card
+ccColor3B cInset() { return hex(isChristmasTheme() ? aa::xmas::kInset : 0x262238); }           // controls sitting on a row
+ccColor3B cAccent() { return hex(isChristmasTheme() ? aa::xmas::kGold : 0x8B5CF6); }           // violet, or champagne gold
+ccColor3B cAccentSoft() { return hex(isChristmasTheme() ? aa::xmas::kGoldSoft : 0xB9A4FF); }   // accent for text and icons on dark
+ccColor3B cText() { return hex(isChristmasTheme() ? aa::xmas::kSnow : 0xF4F2FB); }
+ccColor3B cSub() { return hex(isChristmasTheme() ? aa::xmas::kSub : 0xB0AAC8); }
+ccColor3B cMute() { return hex(isChristmasTheme() ? aa::xmas::kMute : 0x8E89AB); }
+ccColor3B cGood() { return hex(isChristmasTheme() ? aa::xmas::kGood : 0x34D399); }             // the assist has the button
 ccColor3B cInk() { return isChristmasTheme() ? hex(aa::xmas::kInk) : ccc3(255, 255, 255); }    // text and knobs on an accent fill
 
 ccColor4F hairline(float a) {
@@ -240,7 +239,7 @@ ccColor4F mix4(ccColor3B a, ccColor3B b, float t) {
 
 // A rounded border that runs from the left colour to the right colour, with an outer glow
 // when the line is wide and faint. The glow passes behind the card make it look lit from both
-// sides, coral on the left and green on the right, like the Afterflow card.
+// sides: violet to lilac, or gold in the Christmas theme.
 void gradientRing(CCDrawNode* d, CCRect r, float rad, float width, float alpha, ccColor3B left, ccColor3B right) {
     if (!d || r.size.width <= 0.f || r.size.height <= 0.f || width <= 0.f) return;
     rad = std::min({rad, r.size.width / 2, r.size.height / 2});
@@ -270,8 +269,8 @@ void gradientRing(CCDrawNode* d, CCRect r, float rad, float width, float alpha, 
     }
 }
 
-// A value capsule that doubles as a small slider: the bar runs from coral to green and is
-// filled up to the value, with a white knob sitting at the value.
+// A value capsule that doubles as a small slider: the bar runs from the accent to its soft
+// tint and is filled up to the value, with a white knob sitting at the value.
 void gradientBar(CCDrawNode* d, CCRect cap, float fill, ccColor3B from, ccColor3B to) {
     fill = std::clamp(fill, 0.f, 1.f);
     CCRect bar{cap.getMinX() + 5.f, cap.getMinY() + 2.2f, cap.size.width - 10.f, 3.6f};
@@ -290,48 +289,80 @@ void gradientBar(CCDrawNode* d, CCRect cap, float fill, ccColor3B from, ccColor3
     d->drawCircle(knob, 2.9f, ccc4f(1.f, 1.f, 1.f, .97f), 0, {0, 0, 0, 0}, 14);
 }
 
-// The sidebar icons, one per page: terminal prompt, sliders, grid, wave, layers and snowflake.
+// The sidebar icons, one per page: terminal window, stopwatch with speed lines, sliders,
+// rising zigzag arrow, bookmark ribbon and snowflake.
 void sideIcon(CCDrawNode* d, int icon, CCPoint c, float s, ccColor4F col) {
     float w = 1.6f;
     switch (icon) {
-        case 0: // terminal prompt
-            d->drawSegment({c.x - s, c.y + s * .62f}, {c.x - s * .12f, c.y + s * .05f}, w, col);
-            d->drawSegment({c.x - s * .12f, c.y + s * .05f}, {c.x - s, c.y - s * .40f}, w, col);
-            d->drawSegment({c.x + s * .10f, c.y - s * .50f}, {c.x + s, c.y - s * .50f}, w, col);
+        case 0: { // terminal window with a prompt and an underscore
+            float q = s * .92f;
+            roundRect(d, {c.x - q, c.y - q, 2 * q, 2 * q}, 3.2f, {0, 0, 0, 0}, w, col);
+            d->drawSegment({c.x - s * .48f, c.y + s * .42f}, {c.x - s * .10f, c.y + s * .06f}, w, col);
+            d->drawSegment({c.x - s * .10f, c.y + s * .06f}, {c.x - s * .48f, c.y - s * .30f}, w, col);
+            d->drawSegment({c.x + s * .06f, c.y - s * .32f}, {c.x + s * .50f, c.y - s * .32f}, w, col);
             break;
-        case 1: // sliders
+        }
+        case 1: { // stopwatch with speed lines
+            float cx = c.x + s * .30f, cy = c.y - s * .10f, r = s * .64f;
+            constexpr int seg = 14;
+            CCPoint prev;
+            for (int i = 0; i <= seg; ++i) {
+                float a = (-132.f + i * (264.f / seg)) * 0.0174533f;
+                CCPoint p{cx + std::cos(a) * r, cy + std::sin(a) * r};
+                if (i > 0) d->drawSegment(prev, p, w * .92f, col);
+                prev = p;
+            }
+            d->drawSegment({cx, cy + r + s * .02f}, {cx, cy + r + s * .26f}, w * .9f, col);
+            d->drawSegment({cx - s * .24f, cy + r + s * .30f}, {cx + s * .24f, cy + r + s * .30f}, w, col);
+            d->drawSegment({cx, cy}, {cx + std::cos(0.86f) * r * .58f, cy + std::sin(0.86f) * r * .58f}, w, col);
+            d->drawCircle({cx, cy}, s * .18f, {0, 0, 0, 0}, w * .9f, col, 10);
+            for (int i = 0; i < 4; ++i) {
+                float yy = cy + s * .33f - i * s * .22f;
+                d->drawSegment({c.x - s * .98f + i * s * .17f, yy}, {c.x - s * .28f - i * s * .04f, yy}, w * .9f, col);
+            }
+            break;
+        }
+        case 2: // three sliders with ring knobs
             for (int i = 0; i < 3; ++i) {
                 float y = c.y + (1 - i) * s * .62f;
-                d->drawSegment({c.x - s, y}, {c.x + s, y}, w, col);
-                float k = i == 0 ? c.x + s * .35f : i == 1 ? c.x - s * .35f : c.x + s * .10f;
-                d->drawCircle({k, y}, w + .7f, col, 0, {0, 0, 0, 0}, 12);
+                float k = c.x + (i == 1 ? s * .34f : -s * .34f);
+                float r = s * .30f;
+                d->drawSegment({c.x - s, y}, {k - r, y}, w, col);
+                d->drawSegment({k + r, y}, {c.x + s, y}, w, col);
+                d->drawCircle({k, y}, r, {0, 0, 0, 0}, w, col, 12);
             }
             break;
-        case 2: { // 2x2 grid
-            float q = s * .38f, g = s * .16f;
-            for (int i = 0; i < 4; ++i) {
-                float x = c.x + ((i % 2) ? g * .5f : -2 * q - g * .5f);
-                float y = c.y + ((i < 2) ? g * .5f : -2 * q - g * .5f);
-                roundRect(d, {x, y, 2 * q, 2 * q}, 1.3f, {0, 0, 0, 0}, w, col);
-            }
+        case 3: { // rising zigzag arrow
+            CCPoint p0{c.x - s * .95f, c.y - s * .90f};
+            CCPoint p1{c.x - s * .32f, c.y - s * .16f};
+            CCPoint p2{c.x + s * .12f, c.y - s * .62f};
+            CCPoint tip{c.x + s * .95f, c.y + s * .92f};
+            float dx = tip.x - p2.x, dy = tip.y - p2.y;
+            float len = std::max(1.f, std::sqrt(dx * dx + dy * dy));
+            dx /= len;
+            dy /= len;
+            CCPoint neck{tip.x - dx * s * .40f, tip.y - dy * s * .40f};
+            d->drawSegment(p0, p1, w, col);
+            d->drawSegment(p1, p2, w, col);
+            d->drawSegment(p2, neck, w, col);
+            float hl = s * .68f, hw = s * .34f;
+            CCPoint head[3] = {tip, {tip.x - dx * hl - dy * hw, tip.y - dy * hl + dx * hw},
+                               {tip.x - dx * hl + dy * hw, tip.y - dy * hl - dx * hw}};
+            d->drawPolygon(head, 3, col, 0, col);
             break;
         }
-        case 3: { // wave
-            CCPoint pts[7];
-            for (int i = 0; i < 7; ++i) {
-                float t = i / 6.f;
-                pts[i] = CCPoint(c.x - s + 2 * s * t, c.y + std::sin(t * 6.2831853f) * s * .5f);
-            }
-            for (int i = 0; i < 6; ++i) d->drawSegment(pts[i], pts[i + 1], w, col);
+        case 4: { // bookmark ribbon with a bottom notch
+            float q = s * .88f, rad = s * .24f;
+            float top = c.y + q, bot = c.y - q, peak = c.y - q * .28f;
+            d->drawSegment({c.x - q, bot}, {c.x - q, top - rad}, w, col);
+            d->drawSegment({c.x + q, bot}, {c.x + q, top - rad}, w, col);
+            d->drawSegment({c.x - q, bot}, {c.x, peak}, w, col);
+            d->drawSegment({c.x, peak}, {c.x + q, bot}, w, col);
+            d->drawSegment({c.x - q, top - rad}, {c.x - q + rad, top}, w, col);
+            d->drawSegment({c.x - q + rad, top}, {c.x + q - rad, top}, w, col);
+            d->drawSegment({c.x + q - rad, top}, {c.x + q, top - rad}, w, col);
             break;
         }
-        case 4: // layers
-            for (int i = 0; i < 3; ++i) {
-                float y = c.y + (1 - i) * s * .55f;
-                d->drawSegment({c.x - s, y}, {c.x, y + s * .5f}, w, col);
-                d->drawSegment({c.x, y + s * .5f}, {c.x + s, y}, w, col);
-            }
-            break;
         default: { // snowflake
             for (int i = 0; i < 3; ++i) {
                 float a = i * 1.0471976f;
@@ -375,11 +406,11 @@ void surface(CCDrawNode* d, CCRect r, float rad, ccColor4F fill, float border = 
 // an on/off switch: a pill with a knob
 void drawSwitch(CCDrawNode* d, CCRect track, bool on) {
     float h = track.size.height;
-    if (on) surface(d, track, h / 2, c4(cGood(), .92f), 1.f, c4(cGood(), .55f));
+    if (on) surface(d, track, h / 2, c4(cAccent(), .92f), 1.f, c4(cAccentSoft(), .55f));
     else surface(d, track, h / 2, surfaceInset(), 1.f, hairline(.10f));
     CCPoint knob{on ? track.getMaxX() - h / 2 : track.getMinX() + h / 2, track.getMidY()};
     d->drawCircle({knob.x, knob.y - .6f}, h / 2 - 2.f, ccc4f(0, 0, 0, .28f), 0, {0, 0, 0, 0}, 16);
-    d->drawCircle(knob, h / 2 - 2.2f, ccc4f(1.f, 1.f, 1.f, .97f), 0, {0, 0, 0, 0}, 16);
+    d->drawCircle(knob, h / 2 - 2.2f, on ? c4(cInk(), .97f) : ccc4f(1.f, 1.f, 1.f, .97f), 0, {0, 0, 0, 0}, 16);
 }
 
 // a tiny picture of the wave's trail: dir 0 level, 1 climbing, -1 falling; the tilt is the Angle setting
@@ -943,7 +974,7 @@ protected:
         int v = num(s.key);
         CCRect cap{r.getMaxX() - 94, r.getMinY() + 3, 88, r.size.height - 6};
         surface(m_pageDraw, cap, cap.size.height / 2, surfaceInset(), 1.f, hairline(.09f));
-        if (enabled) gradientBar(m_pageDraw, cap, (v - s.min) / static_cast<float>(std::max(1, s.max - s.min)), cAccent(), cGood());
+        if (enabled) gradientBar(m_pageDraw, cap, (v - s.min) / static_cast<float>(std::max(1, s.max - s.min)), cAccent(), cAccentSoft());
         label(fmt::format("{}{}", v, s.unit), FontKind::Body, 10.5f, enabled ? cText() : cMute(), {cap.getMidX(), cap.getMidY() + 1.5f}, {.5f, .5f}, nullptr, 32.f);
         for (int dir : {-1, 1}) {
             CCRect b{dir < 0 ? cap.getMinX() : cap.getMaxX() - 29, r.getMinY(), 29, r.size.height}; // the whole row height, easier to hit
@@ -1083,10 +1114,10 @@ protected:
         m_menu->setPosition({0, 0});
         m_root->addChild(m_menu, 10);
 
-        // The card: a dark pane with a coral-to-green glowing rim. The glow passes sit behind
-        // the card, the crisp rim on top, so the card looks lit from both sides.
+        // The card: a dark violet pane with a violet-to-lilac glowing rim (gold in the
+        // Christmas theme). The glow passes sit behind the card, the crisp rim on top.
         float cardR = 20.f;
-        ccColor3B rimL = cAccent(), rimR = cGood();
+        ccColor3B rimL = cAccent(), rimR = isChristmasTheme() ? cGood() : cAccentSoft();
         if (isGlass()) {
             aa::glass::setStyle(isFrosted() ? aa::GlassStyle::Frosted : aa::GlassStyle::Liquid);
             aa::glass::setChristmas(isChristmasTheme());
@@ -1177,13 +1208,13 @@ protected:
             m_logo->setScale(22.f / 50.f); // the logo node is 50x50
             m_logo->setPosition({PAD + 13, cy});
         }
-        roundRect(m_draw, {PAD + 1, cy - 12.5f, 25, 25}, 7.f, ccc4f(.06f, .05f, .045f, .85f), 1.2f, c4(cAccent(), .80f));
-        roundRect(m_draw, {PAD + 3.4f, cy - 10.1f, 20.2f, 20.2f}, 5.f, {0, 0, 0, 0}, 1.f, c4(cGood(), .45f));
+        roundRect(m_draw, {PAD + 1, cy - 12.5f, 25, 25}, 7.f, c4(cBg(), .85f), 1.2f, c4(cAccent(), .80f));
+        roundRect(m_draw, {PAD + 3.4f, cy - 10.1f, 20.2f, 20.2f}, 5.f, {0, 0, 0, 0}, 1.f, c4(cAccentSoft(), .45f));
 
         float tx = PAD + 39;
         auto alt = label("Alt", FontKind::Display, 18.f, cAccent(), {tx, cy + .5f}, {0.f, .5f}, nullptr, 70.f);
         float aw = alt->getContentSize().width * alt->getScale();
-        auto flow = label("Flow", FontKind::Display, 18.f, isChristmasTheme() ? cAccentSoft() : cGood(),
+        auto flow = label("Flow", FontKind::Display, 18.f, cAccentSoft(),
                           {tx + aw + 3.f, cy + .5f}, {0.f, .5f}, nullptr, 90.f);
         float fw = flow->getContentSize().width * flow->getScale();
         auto version = runningVersion();
@@ -1216,12 +1247,11 @@ protected:
         bool on = flag("enabled");
         button(masterRect(), [this, on](CCDrawNode* d, CCNode* face) {
             auto sz = face->getContentSize();
-            surface(d, {0, 0, sz.width, sz.height}, sz.height / 2, surfaceCard(), 1.f, c4(on ? cGood() : cMute(), on ? .50f : .22f));
-            bool xmas = isChristmasTheme();
-            ccColor3B dotCol = on ? cGood() : cMute();
+            surface(d, {0, 0, sz.width, sz.height}, sz.height / 2, surfaceCard(), 1.f, c4(on ? cAccent() : cMute(), on ? .50f : .22f));
+            ccColor3B dotCol = on ? cAccent() : cMute();
             if (on) d->drawCircle({17, sz.height / 2}, 6.f, c4(dotCol, .22f), 0, {0, 0, 0, 0}, 16);
             d->drawCircle({17, sz.height / 2}, 3.f, c4(dotCol), 0, {0, 0, 0, 0}, 16);
-            label(tr(on ? T::On : T::Off), FontKind::Body, 10.f, on ? (xmas ? cAccentSoft() : cGood()) : cSub(),
+            label(tr(on ? T::On : T::Off), FontKind::Body, 10.f, on ? cText() : cSub(),
                   {28, sz.height / 2}, {0.f, .5f}, face, sz.width - 34);
         }, [] { aa::toggleAssist(); }, 1.06f);
 
@@ -1233,13 +1263,13 @@ protected:
             label("?", FontKind::Display, 11.f, cSub(), sz / 2, {.5f, .5f}, face);
         }, [this] { startTutorial(); });
 
-        // A round lens close button, with a cool cyan rim like the reference card.
+        // A round lens close button with the soft accent rim.
         button(closeRect(), [this](CCDrawNode* d, CCNode* face) {
             auto sz = face->getContentSize();
             float cx = sz.width / 2, cyy = sz.height / 2;
-            ccColor3B ring = isChristmasTheme() ? cAccentSoft() : hex(0x9BE8F2);
+            ccColor3B ring = cAccentSoft();
             d->drawCircle({cx, cyy}, 14.f, c4(ring, .16f), 0, {0, 0, 0, 0}, 28);
-            d->drawCircle({cx, cyy}, 12.6f, ccc4f(.05f, .09f, .10f, .90f), 0, {0, 0, 0, 0}, 28);
+            d->drawCircle({cx, cyy}, 12.6f, c4(cCard(), .90f), 0, {0, 0, 0, 0}, 28);
             d->drawCircle({cx, cyy}, 11.4f, {0, 0, 0, 0}, 1.3f, c4(ring, .92f), 28);
             d->drawCircle({cx - 3.2f, cyy + 3.6f}, 5.8f, {0, 0, 0, 0}, .9f, c4(ring, .40f), 20);
             d->drawSegment({cx - 3.7f, cyy - 3.7f}, {cx + 3.7f, cyy + 3.7f}, 1.1f, c4(cText()));
@@ -1663,7 +1693,7 @@ protected:
         label(name, FontKind::Body, 9.5f, cSub(), {r.getMinX() + 10, r.getMidY()}, {0.f, .5f}, nullptr, r.size.width - 104);
         CCRect cap{r.getMaxX() - 86, r.getMinY() + 1, 82, r.size.height - 2};
         surface(m_pageDraw, cap, cap.size.height / 2, surfaceInset(), 1.f, hairline(.09f));
-        gradientBar(m_pageDraw, cap, (value - min) / static_cast<float>(std::max(1, max - min)), cAccent(), cGood());
+        gradientBar(m_pageDraw, cap, (value - min) / static_cast<float>(std::max(1, max - min)), cAccent(), cAccentSoft());
         label(fmt::format("{}", value), FontKind::Body, 9.5f, cText(), {cap.getMidX(), cap.getMidY() + 2.f}, {.5f, .5f}, nullptr, 30.f);
         for (int dir : {-1, 1}) {
             CCRect b{dir < 0 ? cap.getMinX() : cap.getMaxX() - 26, r.getMinY(), 26, r.size.height}; // the whole row height, easier to hit

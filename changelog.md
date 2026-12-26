@@ -1,3 +1,7 @@
+# v2.14.1
+- **Back to the purple look.** Classic, Frosted Glass and Liquid Glass now use Alt Flow's own violet palette again: near-black violet card, violet and lilac rim and sliders, violet title and switches. Only the Afterflow layout stays. The Christmas theme keeps its emerald, champagne gold and snow palette.
+- **New sidebar icons.** Live shows a terminal window, Speed shows a stopwatch with speed lines, Modes shows three sliders, Wave shows a rising zigzag arrow, Saved shows a bookmark ribbon, and Winter keeps its snowflake. The close button has a violet rim instead of cyan.
+
 # v2.14.0
 - **New panel look.** Alt Flow now has the Afterflow-style layout: a dark glass card with a warm coral-to-green glowing rim, a left sidebar of icon pages with a gliding active tile, a two-tone gradient title, the assist status pill and a round lens close button. Pages use pill rows, gradient value sliders with a white knob, rounded mode tiles and a live log whose newest line is green with a `>` prompt.
 - **Smoother motion.** The sidebar tile slides to the page you pick, the page content eases in, the card springs open and shrinks away when it closes, and taps keep their soft jiggle.
