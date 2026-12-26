@@ -41,7 +41,6 @@ constexpr float CX = 84.f;                       // content column, right of the
 constexpr float CW = W - CX - PAD;               // content width
 constexpr float SIDE_X = 10.f, SIDE_W = 64.f;    // page list on the left
 constexpr float TOP = 220.f;                     // top of the page content
-constexpr float BOTTOM = 54.f;                   // bottom of the page content
 constexpr float PAGE_HEAD = H - 68.f;            // small page label and its action pills
 constexpr float kGripX = 276.f; // the drag dots in the header
 constexpr float GAP = 12.f;
@@ -321,7 +320,7 @@ void sideIcon(CCDrawNode* d, int icon, CCPoint c, float s, ccColor4F col) {
             CCPoint pts[7];
             for (int i = 0; i < 7; ++i) {
                 float t = i / 6.f;
-                pts[i] = {c.x - s + 2 * s * t, c.y + std::sin(t * 6.2831853f) * s * .5f};
+                pts[i] = CCPoint(c.x - s + 2 * s * t, c.y + std::sin(t * 6.2831853f) * s * .5f);
             }
             for (int i = 0; i < 6; ++i) d->drawSegment(pts[i], pts[i + 1], w, col);
             break;
