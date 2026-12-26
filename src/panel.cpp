@@ -13,6 +13,7 @@
 #include "ChristmasTheme.hpp"
 #include "SnowParticle.hpp"
 #include "theme_logic.hpp"
+#include "side_icons.hpp"
 
 #include <Geode/Geode.hpp>
 #include <Geode/cocos/sprite_nodes/CCSprite.h>
@@ -27,6 +28,7 @@
 #include <cmath>
 #include <functional>
 #include <string>
+#include <vector>
 
 using namespace geode::prelude;
 
@@ -329,94 +331,29 @@ void valueSlider(CCDrawNode* d, CCRect cap, float fill, ccColor3B from, ccColor3
     pill(d, tx - thumbW / 2, cy - thumbH / 2, thumbW, thumbH, ccc4f(1.f, 1.f, 1.f, .98f));
 }
 
-// The sidebar icons, one per page: terminal window, stopwatch with speed lines, sliders,
-// rising zigzag arrow, bookmark ribbon and snowflake.
-void sideIcon(CCDrawNode* d, int icon, CCPoint c, float s, ccColor4F col) {
-    float w = 1.6f;
-    switch (icon) {
-        case 0: { // terminal window with a prompt and an underscore
-            float q = s * .92f;
-            roundRect(d, {c.x - q, c.y - q, 2 * q, 2 * q}, 3.2f, {0, 0, 0, 0}, w, col);
-            d->drawSegment({c.x - s * .48f, c.y + s * .42f}, {c.x - s * .10f, c.y + s * .06f}, w, col);
-            d->drawSegment({c.x - s * .10f, c.y + s * .06f}, {c.x - s * .48f, c.y - s * .30f}, w, col);
-            d->drawSegment({c.x + s * .06f, c.y - s * .32f}, {c.x + s * .50f, c.y - s * .32f}, w, col);
-            break;
-        }
-        case 1: { // stopwatch with speed lines
-            float cx = c.x + s * .30f, cy = c.y - s * .10f, r = s * .64f;
-            constexpr int seg = 14;
-            CCPoint prev;
-            for (int i = 0; i <= seg; ++i) {
-                float a = (-132.f + i * (264.f / seg)) * 0.0174533f;
-                CCPoint p{cx + std::cos(a) * r, cy + std::sin(a) * r};
-                if (i > 0) d->drawSegment(prev, p, w * .92f, col);
-                prev = p;
-            }
-            d->drawSegment({cx, cy + r + s * .02f}, {cx, cy + r + s * .26f}, w * .9f, col);
-            d->drawSegment({cx - s * .24f, cy + r + s * .30f}, {cx + s * .24f, cy + r + s * .30f}, w, col);
-            d->drawSegment({cx, cy}, {cx + std::cos(0.86f) * r * .58f, cy + std::sin(0.86f) * r * .58f}, w, col);
-            d->drawCircle({cx, cy}, s * .18f, {0, 0, 0, 0}, w * .9f, col, 10);
-            for (int i = 0; i < 4; ++i) {
-                float yy = cy + s * .33f - i * s * .22f;
-                d->drawSegment({c.x - s * .98f + i * s * .17f, yy}, {c.x - s * .28f - i * s * .04f, yy}, w * .9f, col);
-            }
-            break;
-        }
-        case 2: // three sliders with ring knobs
-            for (int i = 0; i < 3; ++i) {
-                float y = c.y + (1 - i) * s * .62f;
-                float k = c.x + (i == 1 ? s * .34f : -s * .34f);
-                float r = s * .30f;
-                d->drawSegment({c.x - s, y}, {k - r, y}, w, col);
-                d->drawSegment({k + r, y}, {c.x + s, y}, w, col);
-                d->drawCircle({k, y}, r, {0, 0, 0, 0}, w, col, 12);
-            }
-            break;
-        case 3: { // rising zigzag arrow
-            CCPoint p0{c.x - s * .95f, c.y - s * .90f};
-            CCPoint p1{c.x - s * .32f, c.y - s * .16f};
-            CCPoint p2{c.x + s * .12f, c.y - s * .62f};
-            CCPoint tip{c.x + s * .95f, c.y + s * .92f};
-            float dx = tip.x - p2.x, dy = tip.y - p2.y;
-            float len = std::max(1.f, std::sqrt(dx * dx + dy * dy));
-            dx /= len;
-            dy /= len;
-            CCPoint neck{tip.x - dx * s * .40f, tip.y - dy * s * .40f};
-            d->drawSegment(p0, p1, w, col);
-            d->drawSegment(p1, p2, w, col);
-            d->drawSegment(p2, neck, w, col);
-            float hl = s * .68f, hw = s * .34f;
-            CCPoint head[3] = {tip, {tip.x - dx * hl - dy * hw, tip.y - dy * hl + dx * hw},
-                               {tip.x - dx * hl + dy * hw, tip.y - dy * hl - dx * hw}};
-            d->drawPolygon(head, 3, col, 0, col);
-            break;
-        }
-        case 4: { // bookmark ribbon with a bottom notch
-            float q = s * .88f, rad = s * .24f;
-            float top = c.y + q, bot = c.y - q, peak = c.y - q * .28f;
-            d->drawSegment({c.x - q, bot}, {c.x - q, top - rad}, w, col);
-            d->drawSegment({c.x + q, bot}, {c.x + q, top - rad}, w, col);
-            d->drawSegment({c.x - q, bot}, {c.x, peak}, w, col);
-            d->drawSegment({c.x, peak}, {c.x + q, bot}, w, col);
-            d->drawSegment({c.x - q, top - rad}, {c.x - q + rad, top}, w, col);
-            d->drawSegment({c.x - q + rad, top}, {c.x + q - rad, top}, w, col);
-            d->drawSegment({c.x + q - rad, top}, {c.x + q, top - rad}, w, col);
-            break;
-        }
-        default: { // snowflake
-            for (int i = 0; i < 3; ++i) {
-                float a = i * 1.0471976f;
-                CCPoint u{std::cos(a) * s, std::sin(a) * s};
-                d->drawSegment(c - u, c + u, w, col);
-                for (int k = 0; k < 2; ++k) {
-                    CCPoint tip = k == 0 ? c + u : c - u;
-                    CCPoint dir = k == 0 ? u * .55f : u * -.55f;
-                    d->drawSegment(tip, tip + CCPoint{-dir.y, dir.x} * .45f + dir * .3f, w * .8f, col);
-                    d->drawSegment(tip, tip + CCPoint{dir.y, -dir.x} * .45f + dir * .3f, w * .8f, col);
-                }
-            }
-        }
+// One sidebar icon as a crisp sprite: the vector shapes in side_icons.hpp (one 16 x 16 grid,
+// one stroke width, round caps and joins) are rasterised at the screen's real pixel size with
+// smooth anti-aliased edges, then tinted to the ink colour. Nothing is stretched from a fixed
+// bitmap, so the icons stay sharp at every panel size, window size and DPI.
+CCSprite* sideIconSprite(int icon, float halfUnits, float pixelsPerUnit, ccColor4F ink) {
+    float unitsPerGrid = halfUnits / aa::icons::kGridHalf;
+    int size = aa::icons::textureSize(pixelsPerUnit * unitsPerGrid);
+    std::vector<std::uint8_t> px(static_cast<size_t>(size) * static_cast<size_t>(size) * 4);
+    aa::icons::rasterize(icon, size, px.data());
+    auto* tex = new CCTexture2D();
+    if (!tex->initWithData(px.data(), kCCTexture2DPixelFormat_RGBA8888, static_cast<unsigned int>(size),
+                           static_cast<unsigned int>(size), CCSize{static_cast<float>(size), static_cast<float>(size)})) {
+        tex->release();
+        return nullptr;
     }
+    tex->setAntiAliasTexParameters();
+    auto* sp = CCSprite::createWithTexture(tex);
+    tex->release(); // the sprite keeps the texture alive
+    if (!sp) return nullptr;
+    sp->setBlendFunc({GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA});
+    sp->setScale(unitsPerGrid * aa::icons::kBox / static_cast<float>(size));
+    sp->setOpacity(static_cast<GLubyte>(std::clamp(ink.a, 0.f, 1.f) * 255.f + .5f));
+    return sp;
 }
 
 // One translucent surface. Glass sends it through the lens shader; classic draws the same
@@ -1343,12 +1280,22 @@ protected:
         m_pillFrom = -1.f;
 
         for (int i = 0; i < count; ++i) {
-            button(sideItemRect(i), [this, i](CCDrawNode* d, CCNode* face) {
+            button(sideItemRect(i), [this, i](CCDrawNode*, CCNode* face) {
                 auto sz = face->getContentSize();
                 bool on = i == m_tab;
-                ccColor4F ink = c4(on ? cAccent() : cMute(), on ? 1.f : .90f);
-                sideIcon(d, i, {sz.width / 2, sz.height / 2 + 7.f}, 7.f, ink);
-                label(tr(kTabIds[i]), FontKind::Body, 9.f, on ? cAccent() : cMute(), {sz.width / 2, 9.f}, {.5f, .5f}, face, sz.width - 4);
+                ccColor3B tone = on ? cAccent() : cMute();
+                // Centre the icon and its label as one group in the tile, with one fixed gap.
+                constexpr float half = 7.4f, gap = 2.4f, labelHalf = 4.5f;
+                float top = std::max(1.f, (sz.height - (2 * half + gap + 2 * labelHalf)) / 2.f);
+                float iconY = sz.height - top - half;
+                float labelY = top + labelHalf;
+                float dpr = std::max(1.f, CCDirector::get()->getContentScaleFactor());
+                if (auto* icon = sideIconSprite(i, half, m_baseScale * dpr, c4(tone, on ? 1.f : .90f))) {
+                    icon->setColor(tone);
+                    icon->setPosition({sz.width / 2, iconY});
+                    face->addChild(icon, 5);
+                }
+                label(tr(kTabIds[i]), FontKind::Body, 9.f, tone, {sz.width / 2, labelY}, {.5f, .5f}, face, sz.width - 4);
             }, [this, i] {
                 if (i == m_tab) return;
                 m_pillFrom = tabCenterY(m_tab);

@@ -1,3 +1,8 @@
+# v2.14.3
+- **New sidebar icons.** All six page icons are redrawn as clean vector shapes on one 16 x 16 grid: a terminal window for Live, a stopwatch for Speed, three sliders for Modes, a rising arrow for Wave, a bookmark for Saved and a snowflake for Winter. Every icon uses the same stroke width, round caps, round joins and matching proportions.
+- **Smooth edges at every size.** The icons are drawn at the real pixel size of the screen with smooth anti-aliased edges instead of thick overlapping lines and low-sided circles, so they stay sharp at every panel size, window size and screen density. No bitmap icons are used.
+- **Better icon and label alignment.** Each sidebar icon and its label are centred as one group in the tile with one fixed gap between them.
+
 # v2.14.2
 - **Cleaner sliders.** The value capsules on the Speed, Wave and Winter pages now keep the number on the top line, next to the - and +, with a slim rail under it. The rail fills from violet to lilac (gold in Christmas) up to the value and carries a small white pill thumb, so the bar and thumb no longer cover the number. The rail and thumb are built from simple pieces, so their ends stay clean.
 - **Cleaner update progress bar.** The updater's progress bar is a little slimmer and is built from a plain bar and two round caps. Its leading end stays a smooth curve at every width instead of drawing a thin spike.
