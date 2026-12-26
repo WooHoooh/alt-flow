@@ -1,3 +1,6 @@
+# v2.13.3
+- **Soft bounce on every tap.** Every button, switch, tab, stepper arrow and tile in the panel now gives a small soft bounce when you click or tap it: a quick dip, one gentle overshoot and a slight tilt that settles. It works in all four themes (Classic, Frosted Glass, Liquid Glass and Christmas) and plays through the panel's redraw right after the tap, so the bounce is not cut short.
+
 # v2.13.2
 - **Release notes are back in the update offer.** The offer card shows the latest release's notes in a small scroll box between the version line and **Later** / **Update**. Drag the box up to read on, or use the mouse wheel on a computer. A thin muted thumb on the right shows where you are when the notes are longer than the box, and the notes stay still when they fit. Long notes are kept in full instead of being cut at a fixed length.
 - **The notes box scrolls the right way.** The earlier card ignored an upward drag, so the text looked stuck at the top. The box now follows your finger down to the end of the notes.

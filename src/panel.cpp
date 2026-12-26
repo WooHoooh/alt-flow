@@ -447,6 +447,14 @@ protected:
     float m_spring = 1.f;     // glass only: 1 = rest; a tap kicks it below 1 and it springs back
     float m_springV = 0.f;
     float m_hoverTarget = 1.f; // glass only: 1 at rest, a little more over the card
+    // Soft bounce on the control that was just clicked or tapped, in every theme. The panel
+    // rebuilds its menu on each tap, so the bounce is timed in update() and found again by rect.
+    CCRect m_jiggleRect{0.f, 0.f, 0.f, 0.f};
+    bool m_jiggleOnCard = false;    // the tap was on the tutorial card menu, not the panel menu
+    float m_jiggleTime = -1.f;      // < 0: no bounce running
+    float m_jiggleDir = 1.f;        // tilt direction, alternating each tap for a little jiggle
+    float m_jiggleFlip = 1.f;
+    CCNode* m_jiggleFace = nullptr; // the face of the control bouncing in the current build
     CCLabelBMFont* m_cpsLabel = nullptr;
     unsigned m_seenLog = 0;
     bool m_seenActive = false;
@@ -754,13 +762,23 @@ protected:
                 // always in the root's, so convert from the menu this item really lives in.
                 aa::glass::pointer(host->convertToWorldSpace({r.getMidX(), r.getMidY()}), true);
             }
+            // Start a soft bounce where the tap landed; the rebuild below picks it up again.
+            m_jiggleRect = r;
+            m_jiggleOnCard = host != m_menu;
+            m_jiggleTime = 0.f;
+            m_jiggleFlip = -m_jiggleFlip;
+            m_jiggleDir = m_jiggleFlip;
             action();
             m_dirty = true; // redraw next frame, never from inside the tap
         });
         item->m_scaleMultiplier = bounce;
         item->setEnabled(enabled);
         item->setPosition(r.origin + r.size / 2);
+        // Pivot the bounce on the centre of the control, whatever anchor the item setup used.
+        face->setAnchorPoint({.5f, .5f});
+        face->setPosition(r.size / 2);
         host->addChild(item);
+        if (m_jiggleTime >= 0.f && ((host != m_menu) == m_jiggleOnCard) && sameRect(r, m_jiggleRect)) m_jiggleFace = face;
         return face;
     }
 
@@ -870,6 +888,7 @@ protected:
             disarmSaved();
         }
         m_root->removeAllChildren();
+        m_jiggleFace = nullptr; // the old control is gone; the pending bounce reattaches below
         m_noDrag.clear();
         m_tutShade = nullptr;
         m_tutCursor = nullptr;
@@ -1789,6 +1808,36 @@ protected:
         }
     }
 
+    static bool sameRect(CCRect const& a, CCRect const& b) {
+        return std::abs(a.origin.x - b.origin.x) < .01f && std::abs(a.origin.y - b.origin.y) < .01f &&
+               std::abs(a.size.width - b.size.width) < .01f && std::abs(a.size.height - b.size.height) < .01f;
+    }
+
+    // A small soft bounce on the control that was just clicked or tapped: a quick dip, one
+    // gentle overshoot and a slight tilt that settles. It works in every theme and stays on
+    // the control even though the panel rebuilds its menu right after the tap.
+    void stepJiggle(float dt) {
+        if (m_jiggleTime < 0.f) return;
+        constexpr float life = .55f, decay = 9.f, speed = 22.f;
+        m_jiggleTime += std::max(0.f, dt);
+        if (m_jiggleTime >= life) {
+            if (m_jiggleFace) {
+                m_jiggleFace->setScale(1.f);
+                m_jiggleFace->setRotation(0.f);
+                m_jiggleFace = nullptr;
+            }
+            m_jiggleTime = -1.f;
+            return;
+        }
+        if (!m_jiggleFace) return;
+        // Small controls bounce more than wide rows, so a whole switch row does not wobble hard.
+        float big = std::max({m_jiggleRect.size.width, m_jiggleRect.size.height, 1.f});
+        float fit = std::clamp(90.f / big, .45f, 1.f);
+        float wave = std::exp(-m_jiggleTime * decay) * std::sin(m_jiggleTime * speed);
+        m_jiggleFace->setScale(1.f - .15f * fit * wave);
+        m_jiggleFace->setRotation(3.f * fit * m_jiggleDir * wave);
+    }
+
     void update(float dt) override {
         // A rotated phone or a resized desktop window gets the panel laid out again.
         {
@@ -1904,6 +1953,7 @@ protected:
             m_dirty = false;
             build();
         }
+        stepJiggle(dt);
     }
 };
 
