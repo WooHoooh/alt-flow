@@ -1,3 +1,6 @@
+# v2.13.4
+- **More jiggle on every tap.** The soft bounce on panel controls is larger and lasts a little longer: a deeper dip, a stronger overshoot and a wider side-to-side tilt that rocks a few times before it settles. Wide rows still move less than small buttons.
+
 # v2.13.3
 - **Soft bounce on every tap.** Every button, switch, tab, stepper arrow and tile in the panel now gives a small soft bounce when you click or tap it: a quick dip, one gentle overshoot and a slight tilt that settles. It works in all four themes (Classic, Frosted Glass, Liquid Glass and Christmas) and plays through the panel's redraw right after the tap, so the bounce is not cut short.
 

@@ -1813,12 +1813,13 @@ protected:
                std::abs(a.size.width - b.size.width) < .01f && std::abs(a.size.height - b.size.height) < .01f;
     }
 
-    // A small soft bounce on the control that was just clicked or tapped: a quick dip, one
-    // gentle overshoot and a slight tilt that settles. It works in every theme and stays on
-    // the control even though the panel rebuilds its menu right after the tap.
+    // A soft jiggle on the control that was just clicked or tapped: a quick dip, a clear
+    // overshoot and a side-to-side tilt that rocks a few times before it settles. It works in
+    // every theme and stays on the control even though the panel rebuilds its menu right after
+    // the tap.
     void stepJiggle(float dt) {
         if (m_jiggleTime < 0.f) return;
-        constexpr float life = .55f, decay = 9.f, speed = 22.f;
+        constexpr float life = .80f, decay = 6.2f, speed = 19.f;
         m_jiggleTime += std::max(0.f, dt);
         if (m_jiggleTime >= life) {
             if (m_jiggleFace) {
@@ -1832,10 +1833,10 @@ protected:
         if (!m_jiggleFace) return;
         // Small controls bounce more than wide rows, so a whole switch row does not wobble hard.
         float big = std::max({m_jiggleRect.size.width, m_jiggleRect.size.height, 1.f});
-        float fit = std::clamp(90.f / big, .45f, 1.f);
+        float fit = std::clamp(90.f / big, .5f, 1.f);
         float wave = std::exp(-m_jiggleTime * decay) * std::sin(m_jiggleTime * speed);
-        m_jiggleFace->setScale(1.f - .15f * fit * wave);
-        m_jiggleFace->setRotation(3.f * fit * m_jiggleDir * wave);
+        m_jiggleFace->setScale(1.f - .19f * fit * wave);
+        m_jiggleFace->setRotation(5.5f * fit * m_jiggleDir * wave);
     }
 
     void update(float dt) override {
