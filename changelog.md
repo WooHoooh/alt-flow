@@ -1,3 +1,7 @@
+# v2.14.2
+- **Cleaner sliders.** The value capsules on the Speed, Wave and Winter pages now keep the number on the top line, next to the - and +, with a slim rail under it. The rail fills from violet to lilac (gold in Christmas) up to the value and carries a small white pill thumb, so the bar and thumb no longer cover the number. The rail and thumb are built from simple pieces, so their ends stay clean.
+- **Cleaner update progress bar.** The updater's progress bar is a little slimmer and is built from a plain bar and two round caps. Its leading end stays a smooth curve at every width instead of drawing a thin spike.
+
 # v2.14.1
 - **Back to the purple look.** Classic, Frosted Glass and Liquid Glass now use Alt Flow's own violet palette again: near-black violet card, violet and lilac rim and sliders, violet title and switches. Only the Afterflow layout stays. The Christmas theme keeps its emerald, champagne gold and snow palette.
 - **New sidebar icons.** Live shows a terminal window, Speed shows a stopwatch with speed lines, Modes shows three sliders, Wave shows a rising zigzag arrow, Saved shows a bookmark ribbon, and Winter keeps its snowflake. The close button has a violet rim instead of cyan.

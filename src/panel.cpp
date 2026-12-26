@@ -214,17 +214,30 @@ void roundRect(CCDrawNode* d, CCRect r, std::array<float, 4> rad, ccColor4F fill
     constexpr int seg = 6;
     CCPoint pts[4 * (seg + 1)];
     int n = 0;
+    // A corner can land on the point before it (a pill whose width is its height), so skip
+    // repeated points. Zero-length edges make some GPUs draw a thin spike.
+    auto push = [&](CCPoint p) {
+        if (n > 0) {
+            float dx = pts[n - 1].x - p.x, dy = pts[n - 1].y - p.y;
+            if (dx * dx + dy * dy < 1e-8f) return;
+        }
+        pts[n++] = p;
+    };
     for (int c = 0; c < 4; ++c) {
         if (rad[c] <= 0.f) {
-            pts[n++] = corners[c];
+            push(corners[c]);
             continue;
         }
         for (int i = 0; i <= seg; ++i) {
             float a = (c + i / static_cast<float>(seg)) * 1.5707963f;
-            pts[n++] = corners[c] + CCPoint{std::cos(a), std::sin(a)} * rad[c];
+            push(corners[c] + CCPoint{std::cos(a), std::sin(a)} * rad[c]);
         }
     }
-    d->drawPolygon(pts, n, fill, border, border > 0.f ? edge : fill);
+    if (n > 1) {
+        float dx = pts[n - 1].x - pts[0].x, dy = pts[n - 1].y - pts[0].y;
+        if (dx * dx + dy * dy < 1e-8f) --n;
+    }
+    if (n >= 3) d->drawPolygon(pts, n, fill, border, border > 0.f ? edge : fill);
 }
 
 void roundRect(CCDrawNode* d, CCRect r, float rad, ccColor4F fill, float border = 0.f, ccColor4F edge = {0, 0, 0, 0}) {
@@ -269,24 +282,51 @@ void gradientRing(CCDrawNode* d, CCRect r, float rad, float width, float alpha, 
     }
 }
 
-// A value capsule that doubles as a small slider: the bar runs from the accent to its soft
-// tint and is filled up to the value, with a white knob sitting at the value.
-void gradientBar(CCDrawNode* d, CCRect cap, float fill, ccColor3B from, ccColor3B to) {
-    fill = std::clamp(fill, 0.f, 1.f);
-    CCRect bar{cap.getMinX() + 5.f, cap.getMinY() + 2.2f, cap.size.width - 10.f, 3.6f};
-    if (bar.size.width <= 4.f) return;
-    roundRect(d, bar, bar.size.height / 2, ccc4f(1.f, 1.f, 1.f, .08f));
-    float endX = bar.getMinX() + bar.size.width * fill;
-    for (float x = bar.getMinX(); x < endX - .01f;) {
-        float x1 = std::min(endX, x + 2.f);
-        auto col = mix4(from, to, ((x + x1) * .5f - bar.getMinX()) / bar.size.width);
-        col.a = .85f;
-        d->drawSegment({x, bar.getMidY()}, {x1, bar.getMidY()}, bar.size.height, col);
-        x = x1;
+// One pill from a plain quad and two round caps. A long rounded outline can draw a thin
+// sliver at its right end on some GPUs, so the small slider parts are built from primitives.
+void pill(CCDrawNode* d, float x, float y, float w, float h, ccColor4F c) {
+    if (w <= 0.f || h <= 0.f) return;
+    if (w <= h) {
+        d->drawCircle({x + w / 2.f, y + h / 2.f}, w / 2.f, c, 0, {0, 0, 0, 0}, 14);
+        return;
     }
-    CCPoint knob{endX, bar.getMidY()};
-    d->drawCircle({knob.x, knob.y - .4f}, 3.6f, ccc4f(0, 0, 0, .35f), 0, {0, 0, 0, 0}, 14);
-    d->drawCircle(knob, 2.9f, ccc4f(1.f, 1.f, 1.f, .97f), 0, {0, 0, 0, 0}, 14);
+    float r = h / 2.f;
+    CCPoint quad[4] = {{x + r, y}, {x + w - r, y}, {x + w - r, y + h}, {x + r, y + h}};
+    d->drawPolygon(quad, 4, c, 0, c);
+    d->drawCircle({x + r, y + r}, r, c, 0, {0, 0, 0, 0}, 14);
+    d->drawCircle({x + w - r, y + r}, r, c, 0, {0, 0, 0, 0}, 14);
+}
+
+// The slider in a value capsule: the value text sits on the upper line (with the - and + on
+// either side) and a slim rail runs under it. The rail is filled from the accent to its soft
+// tint up to the value, with a small white pill thumb at the value, like the Afterflow sliders.
+void valueSlider(CCDrawNode* d, CCRect cap, float fill, ccColor3B from, ccColor3B to) {
+    fill = std::clamp(fill, 0.f, 1.f);
+    constexpr float inset = 10.f, railH = 2.4f, thumbW = 3.2f, thumbH = 6.2f;
+    CCRect rail{cap.getMinX() + inset, cap.getMinY() + 2.6f, cap.size.width - 2 * inset, railH};
+    if (rail.size.width <= railH) return;
+    float cy = rail.getMidY();
+    pill(d, rail.getMinX(), rail.getMinY(), rail.size.width, railH, ccc4f(1.f, 1.f, 1.f, .13f));
+    float tx = rail.getMinX() + thumbW / 2 + (rail.size.width - thumbW) * fill;
+    float x0 = rail.getMinX(), span = tx - x0;
+    if (span > 0.f) {
+        if (span <= railH) {
+            d->drawCircle({x0 + span / 2, cy}, span / 2, mix4(from, to, 0.f), 0, {0, 0, 0, 0}, 10);
+        } else {
+            float r = railH / 2;
+            d->drawCircle({x0 + r, cy}, r, mix4(from, to, 0.f), 0, {0, 0, 0, 0}, 14);
+            for (float x = x0 + r; x < tx - r - .01f;) {
+                float xe = std::min(tx - r, x + 2.f);
+                auto col = mix4(from, to, ((x + xe) * .5f - x0) / rail.size.width);
+                CCPoint quad[4] = {{x, rail.getMinY()}, {xe, rail.getMinY()}, {xe, rail.getMaxY()}, {x, rail.getMaxY()}};
+                d->drawPolygon(quad, 4, col, 0, col);
+                x = xe;
+            }
+            d->drawCircle({tx - r, cy}, r, mix4(from, to, span / rail.size.width), 0, {0, 0, 0, 0}, 14);
+        }
+    }
+    pill(d, tx - thumbW / 2, cy - thumbH / 2 - .35f, thumbW, thumbH, ccc4f(0, 0, 0, .30f));
+    pill(d, tx - thumbW / 2, cy - thumbH / 2, thumbW, thumbH, ccc4f(1.f, 1.f, 1.f, .98f));
 }
 
 // The sidebar icons, one per page: terminal window, stopwatch with speed lines, sliders,
@@ -974,15 +1014,15 @@ protected:
         int v = num(s.key);
         CCRect cap{r.getMaxX() - 94, r.getMinY() + 3, 88, r.size.height - 6};
         surface(m_pageDraw, cap, cap.size.height / 2, surfaceInset(), 1.f, hairline(.09f));
-        if (enabled) gradientBar(m_pageDraw, cap, (v - s.min) / static_cast<float>(std::max(1, s.max - s.min)), cAccent(), cAccentSoft());
-        label(fmt::format("{}{}", v, s.unit), FontKind::Body, 10.5f, enabled ? cText() : cMute(), {cap.getMidX(), cap.getMidY() + 1.5f}, {.5f, .5f}, nullptr, 32.f);
+        if (enabled) valueSlider(m_pageDraw, cap, (v - s.min) / static_cast<float>(std::max(1, s.max - s.min)), cAccent(), cAccentSoft());
+        label(fmt::format("{}{}", v, s.unit), FontKind::Body, 10.5f, enabled ? cText() : cMute(), {cap.getMidX(), cap.getMinY() + 12.3f}, {.5f, .5f}, nullptr, 32.f);
         for (int dir : {-1, 1}) {
             CCRect b{dir < 0 ? cap.getMinX() : cap.getMaxX() - 29, r.getMinY(), 29, r.size.height}; // the whole row height, easier to hit
             bool can = enabled && (dir < 0 ? v > s.min : v < s.max);
             button(b, [dir, can](CCDrawNode* d, CCNode* face) {
                 auto sz = face->getContentSize();
                 ccColor4F ink = c4(can ? cText() : cMute(), can ? .92f : .45f);
-                float cx = sz.width / 2, cy = sz.height / 2 - 1.5f;
+                float cx = sz.width / 2, cy = sz.height / 2 + 2.7f;
                 d->drawSegment({cx - 4, cy}, {cx + 4, cy}, 1.1f, ink);
                 if (dir > 0) d->drawSegment({cx, cy - 4}, {cx, cy + 4}, 1.1f, ink);
             }, [s, v, dir, enabled] {
@@ -1693,15 +1733,15 @@ protected:
         label(name, FontKind::Body, 9.5f, cSub(), {r.getMinX() + 10, r.getMidY()}, {0.f, .5f}, nullptr, r.size.width - 104);
         CCRect cap{r.getMaxX() - 86, r.getMinY() + 1, 82, r.size.height - 2};
         surface(m_pageDraw, cap, cap.size.height / 2, surfaceInset(), 1.f, hairline(.09f));
-        gradientBar(m_pageDraw, cap, (value - min) / static_cast<float>(std::max(1, max - min)), cAccent(), cAccentSoft());
-        label(fmt::format("{}", value), FontKind::Body, 9.5f, cText(), {cap.getMidX(), cap.getMidY() + 2.f}, {.5f, .5f}, nullptr, 30.f);
+        valueSlider(m_pageDraw, cap, (value - min) / static_cast<float>(std::max(1, max - min)), cAccent(), cAccentSoft());
+        label(fmt::format("{}", value), FontKind::Body, 9.5f, cText(), {cap.getMidX(), cap.getMidY() + 2.4f}, {.5f, .5f}, nullptr, 30.f);
         for (int dir : {-1, 1}) {
             CCRect b{dir < 0 ? cap.getMinX() : cap.getMaxX() - 26, r.getMinY(), 26, r.size.height}; // the whole row height, easier to hit
             bool can = dir < 0 ? value > min : value < max;
             button(b, [dir, can](CCDrawNode* d, CCNode* face) {
                 auto sz = face->getContentSize();
                 ccColor4F ink = c4(can ? cText() : cMute(), can ? .92f : .45f);
-                float cx = sz.width / 2, cy = sz.height / 2;
+                float cx = sz.width / 2, cy = sz.height / 2 + 2.4f;
                 d->drawSegment({cx - 3.5f, cy}, {cx + 3.5f, cy}, 1.f, ink);
                 if (dir > 0) d->drawSegment({cx, cy - 3.5f}, {cx, cy + 3.5f}, 1.f, ink);
             }, [key, value, dir, min, max, step, can] {

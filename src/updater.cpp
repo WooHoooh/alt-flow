@@ -205,22 +205,48 @@ void uRound(CCDrawNode* d, CCRect r, float rad, ccColor4F fill, float border = 0
     };
     CCPoint pts[4 * (seg + 1)];
     int n = 0;
+    // Skip points that land on the point before them, so a pill has no zero-length edges.
+    auto push = [&](CCPoint p) {
+        if (n > 0) {
+            float dx = pts[n - 1].x - p.x, dy = pts[n - 1].y - p.y;
+            if (dx * dx + dy * dy < 1e-8f) return;
+        }
+        pts[n++] = p;
+    };
     for (int c = 0; c < 4; ++c) {
         if (rad <= 0.f) {
-            pts[n++] = corners[c];
+            push(corners[c]);
             continue;
         }
         for (int i = 0; i <= seg; ++i) {
             float a = (c + i / static_cast<float>(seg)) * 1.5707963f;
-            pts[n++] = corners[c] + CCPoint{std::cos(a), std::sin(a)} * rad;
+            push(corners[c] + CCPoint{std::cos(a), std::sin(a)} * rad);
         }
     }
-    d->drawPolygon(pts, n, fill, border, border > 0.f ? edge : fill);
+    if (n > 1) {
+        float dx = pts[n - 1].x - pts[0].x, dy = pts[n - 1].y - pts[0].y;
+        if (dx * dx + dy * dy < 1e-8f) --n;
+    }
+    if (n >= 3) d->drawPolygon(pts, n, fill, border, border > 0.f ? edge : fill);
 }
 
 void uSolid(CCDrawNode* d, float x, float y, float w, float h, ccColor4F c) {
     CCPoint pts[4] = {{x, y}, {x + w, y}, {x + w, y + h}, {x, y + h}};
     d->drawPolygon(pts, 4, c, 0, c);
+}
+
+// One pill from a plain quad and two round caps. The progress bar uses only this, so its shape
+// stays a clean capsule at every width.
+void uPill(CCDrawNode* d, float x, float y, float w, float h, ccColor4F c) {
+    if (!d || w <= 0.f || h <= 0.f) return;
+    if (w <= h) {
+        d->drawCircle({x + w / 2.f, y + h / 2.f}, w / 2.f, c, 0, {0, 0, 0, 0}, 14);
+        return;
+    }
+    float r = h / 2.f;
+    uSolid(d, x + r, y, w - 2 * r, h, c);
+    d->drawCircle({x + r, y + r}, r, c, 0, {0, 0, 0, 0}, 14);
+    d->drawCircle({x + w - r, y + r}, r, c, 0, {0, 0, 0, 0}, 14);
 }
 
 CCLabelBMFont* uLabel(CCNode* parent, aa::Lang lang, std::string const& s, bool display, float size, int rgb, float opacity = 1.f) {
@@ -447,8 +473,8 @@ protected:
     static constexpr float CH = 224.f;
     static constexpr float kPad = 24.f;
     static constexpr float kHeadW = CW - 2 * kPad - 96.f; // title and status stop before the figure
-    static constexpr float kBarY = 104.f;
-    static constexpr float kBarH = 8.f;
+    static constexpr float kBarY = 105.f;
+    static constexpr float kBarH = 6.f;
 
     aa::Lang m_lang = aa::Lang::English;
     CCSize m_win;
@@ -528,24 +554,24 @@ protected:
         if (!m_bar) return;
         m_bar->clear();
         float trackW = CW - 2 * kPad;
-        uRound(m_bar, {kPad, kBarY, trackW, kBarH}, kBarH / 2, ucol(look::kTrack));
+        uPill(m_bar, kPad, kBarY, trackW, kBarH, ucol(look::kTrack));
         if (m_failed) {
-            if (m_shown > .01f)
-                uRound(m_bar, {kPad, kBarY, std::max(kBarH, trackW * std::clamp(m_shown, 0.f, 1.f)), kBarH}, kBarH / 2, ucol(look::kDim));
+            float f = std::clamp(m_shown, 0.f, 1.f);
+            if (f > .01f) uPill(m_bar, kPad, kBarY, std::max(kBarH, trackW * f), kBarH, ucol(look::kDim));
             return;
         }
         if (!m_done && !m_hasTotal) {
             // The total size is not known yet: a short pill glides inside the track. It shows
             // that bytes are moving without pretending to know a share.
-            constexpr float segW = 76.f;
+            constexpr float segW = 64.f;
             float p = .5f - .5f * std::cos(m_runner * 6.2831853f);
-            uRound(m_bar, {kPad + (trackW - segW) * p, kBarY, segW, kBarH}, kBarH / 2, ucol(look::kViolet));
+            uPill(m_bar, kPad + (trackW - segW) * p, kBarY, segW, kBarH, ucol(look::kViolet));
             return;
         }
         float frac = std::clamp(m_shown, 0.f, 1.f);
         if (frac <= 0.f) return;
         float w = std::max(kBarH, trackW * frac);
-        uRound(m_bar, {kPad, kBarY, w, kBarH}, kBarH / 2, ucol(look::kViolet));
+        uPill(m_bar, kPad, kBarY, w, kBarH, ucol(look::kViolet));
     }
 
     void restartFailed() {
