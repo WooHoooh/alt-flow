@@ -1,3 +1,7 @@
+# v2.14.7
+- **Fixed the startup crash at the main menu.** The update offer for a newer release could crash the game as soon as it opened, because its text labels were used without checking that they loaded. The update offer, the update progress screen and their buttons now check every label first, so the game stays open even if a font cannot load.
+- **Note for anyone on v2.14.5:** v2.14.6 already fixed the font path that caused the crash. v2.14.5 cannot show its own update offer, so install this release from GitHub once.
+
 # v2.14.6
 - **Fixed a crash when joining a level.** The panel font is stored in the mod's resource folder, and the game now loads it from the correct path (`lumin.altflow/...`) in every language, including English. If the font still cannot load, the CPS label and panel fall back to the game's font instead of crashing.
 

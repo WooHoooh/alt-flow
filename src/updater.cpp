@@ -322,24 +322,37 @@ public:
         m_metaLeft = uLabel(m_card, m_lang, "", false, 9.5f, look::kMute);
         m_metaRight = uLabel(m_card, m_lang, "", false, 9.5f, look::kMute);
         m_hint = uLabel(m_card, m_lang, t(aa::TextId::UpdTapCancel), false, 9.5f, look::kMute);
-        m_title->setAnchorPoint({0.f, .5f});
-        m_title->setPosition({kPad, CH - 52.f});
-        uFit(m_title, m_lang, true, 15.f, kHeadW);
-        m_status->setAnchorPoint({0.f, .5f});
-        m_status->setPosition({kPad, CH - 76.f});
-        uFit(m_status, m_lang, false, 10.5f, kHeadW);
-        m_figure->setAnchorPoint({1.f, .5f});
-        m_figure->setPosition({CW - kPad, CH - 64.f});
-        m_figureBase = m_figure->getScale();
-        m_metaLeft->setAnchorPoint({0.f, .5f});
-        m_metaLeft->setPosition({kPad, 88.f});
-        m_metaLeft->setVisible(false);
-        m_metaRight->setAnchorPoint({1.f, .5f});
-        m_metaRight->setPosition({CW - kPad, 88.f});
-        m_metaRight->setVisible(false);
-        m_hint->setAnchorPoint({0.f, .5f});
-        m_hint->setPosition({kPad, 40.f});
-        uFit(m_hint, m_lang, false, 9.5f, CW - 2 * kPad);
+        // Every label may be null when no font loads; place it only if it exists.
+        if (m_title) {
+            m_title->setAnchorPoint({0.f, .5f});
+            m_title->setPosition({kPad, CH - 52.f});
+            uFit(m_title, m_lang, true, 15.f, kHeadW);
+        }
+        if (m_status) {
+            m_status->setAnchorPoint({0.f, .5f});
+            m_status->setPosition({kPad, CH - 76.f});
+            uFit(m_status, m_lang, false, 10.5f, kHeadW);
+        }
+        if (m_figure) {
+            m_figure->setAnchorPoint({1.f, .5f});
+            m_figure->setPosition({CW - kPad, CH - 64.f});
+            m_figureBase = m_figure->getScale();
+        }
+        if (m_metaLeft) {
+            m_metaLeft->setAnchorPoint({0.f, .5f});
+            m_metaLeft->setPosition({kPad, 88.f});
+            m_metaLeft->setVisible(false);
+        }
+        if (m_metaRight) {
+            m_metaRight->setAnchorPoint({1.f, .5f});
+            m_metaRight->setPosition({CW - kPad, 88.f});
+            m_metaRight->setVisible(false);
+        }
+        if (m_hint) {
+            m_hint->setAnchorPoint({0.f, .5f});
+            m_hint->setPosition({kPad, 40.f});
+            uFit(m_hint, m_lang, false, 9.5f, CW - 2 * kPad);
+        }
 
         // One short entrance: the card settles from 97% to full size. No bounce.
         m_card->setScale(m_scale * .97f);
@@ -380,9 +393,9 @@ public:
         m_onCancel = nullptr;
         m_done = false;
         m_failed = true;
-        m_figure->setVisible(false);
-        m_metaLeft->setVisible(false);
-        m_metaRight->setVisible(false);
+        if (m_figure) m_figure->setVisible(false);
+        if (m_metaLeft) m_metaLeft->setVisible(false);
+        if (m_metaRight) m_metaRight->setVisible(false);
         setLine(m_title, true, 15.f, look::kText, t(aa::TextId::UpdCancelledTitle), kHeadW);
         setLine(m_status, false, 10.5f, look::kSub, t(aa::TextId::UpdCancelledStatus), kHeadW);
         setLine(m_hint, false, 9.5f, look::kMute, t(aa::TextId::UpdTapClose), CW - 2 * kPad);
@@ -407,8 +420,10 @@ public:
         }
         if (!m_started) {
             m_started = true;
-            m_status->setString(""); // the figure and the size line say the rest
-            m_status->setVisible(false);
+            if (m_status) {
+                m_status->setString(""); // the figure and the size line say the rest
+                m_status->setVisible(false);
+            }
         }
     }
 
@@ -423,8 +438,8 @@ public:
         m_hasTotal = true;
         m_digit = -1;
         m_digitT = 0.f;
-        m_metaLeft->setVisible(false);
-        m_metaRight->setVisible(false);
+        if (m_metaLeft) m_metaLeft->setVisible(false);
+        if (m_metaRight) m_metaRight->setVisible(false);
         setLine(m_hint, false, 9.5f, look::kMute, t(aa::TextId::UpdReopen), CW - 2 * kPad);
         stepCountdown(0.f);
     }
@@ -433,9 +448,9 @@ public:
         m_onCancel = nullptr;
         m_done = false;
         m_failed = true;
-        m_figure->setVisible(false);
-        m_metaLeft->setVisible(false);
-        m_metaRight->setVisible(false);
+        if (m_figure) m_figure->setVisible(false);
+        if (m_metaLeft) m_metaLeft->setVisible(false);
+        if (m_metaRight) m_metaRight->setVisible(false);
         setLine(m_title, true, 15.f, look::kText, t(aa::TextId::UpdFailedTitle), kHeadW);
         setLine(m_status, false, 10.5f, look::kError, why, kHeadW);
         setLine(m_hint, false, 9.5f, look::kMute, t(aa::TextId::UpdTapClose), CW - 2 * kPad);
@@ -523,11 +538,14 @@ protected:
         }
         // Each new digit eases in: a little larger and softer at first, settling to full size.
         float pop = std::exp(-m_digitT * 11.f);
-        m_figure->setScale(m_figureBase * (1.f + .06f * pop));
-        m_figure->setOpacity(static_cast<GLubyte>(255.f * (1.f - .45f * pop)));
+        if (m_figure) {
+            m_figure->setScale(m_figureBase * (1.f + .06f * pop));
+            m_figure->setOpacity(static_cast<GLubyte>(255.f * (1.f - .45f * pop)));
+        }
     }
 
     void updateFigure() {
+        if (!m_figure) return;
         std::string s;
         if (m_done) s = std::to_string(m_digit);
         else if (m_hasTotal) s = fmt::format("{}%", static_cast<int>(std::lround(std::clamp(m_shown, 0.f, 1.f) * 100.f)));
@@ -538,6 +556,7 @@ protected:
     }
 
     void updateMeta() {
+        if (!m_metaLeft || !m_metaRight) return;
         bool show = m_hasTotal || m_doneBytes > 0.0;
         m_metaLeft->setVisible(show);
         m_metaRight->setVisible(show);
@@ -580,7 +599,7 @@ protected:
 
     void restartFailed() {
         m_failed = true;
-        m_figure->setVisible(false);
+        if (m_figure) m_figure->setVisible(false);
         setLine(m_status, false, 10.5f, look::kSub, t(aa::TextId::UpdRestartHint), kHeadW);
         setLine(m_hint, false, 9.5f, look::kMute, t(aa::TextId::UpdTapClose), CW - 2 * kPad);
         drawBar();
@@ -651,8 +670,9 @@ protected:
 
     bool init() override {
         if (!Popup::init(W, m_height)) return false;
-        m_bgSprite->setVisible(false);
-        m_closeBtn->setVisible(false);
+        if (!m_mainLayer) return false;
+        if (m_bgSprite) m_bgSprite->setVisible(false);
+        if (m_closeBtn) m_closeBtn->setVisible(false);
         auto lang = aa::currentLanguage();
         auto win = CCDirector::get()->getWinSize();
         float fit = std::min({1.f, (win.width - 12.f) / W, (win.height - 12.f) / m_height});
@@ -671,15 +691,18 @@ protected:
         if (!m_notes.empty())
             uRound(face, {kPad, kNotesY, W - 2 * kPad, kNotesH}, 10.f, ucol(look::kRaised), 1.f, ucol(0xFFFFFF, .08f));
 
-        auto title = uLabel(root, lang, aa::text(lang, aa::TextId::UpdAvailable), true, 15.f, look::kText);
-        title->setAnchorPoint({0.f, .5f});
-        title->setPosition({kPad, m_height - 52.f});
-        uFit(title, lang, true, 15.f, W - 2 * kPad);
+        // uLabel gives a nullptr when no font could be loaded; place each label only if it exists.
+        if (auto title = uLabel(root, lang, aa::text(lang, aa::TextId::UpdAvailable), true, 15.f, look::kText)) {
+            title->setAnchorPoint({0.f, .5f});
+            title->setPosition({kPad, m_height - 52.f});
+            uFit(title, lang, true, 15.f, W - 2 * kPad);
+        }
 
-        auto header = uLabel(root, lang, m_header, false, 10.5f, look::kSub);
-        header->setAnchorPoint({0.f, .5f});
-        header->setPosition({kPad, m_height - 76.f});
-        uFit(header, lang, false, 10.5f, W - 2 * kPad);
+        if (auto header = uLabel(root, lang, m_header, false, 10.5f, look::kSub)) {
+            header->setAnchorPoint({0.f, .5f});
+            header->setPosition({kPad, m_height - 76.f});
+            uFit(header, lang, false, 10.5f, W - 2 * kPad);
+        }
 
         if (!m_notes.empty()) {
             constexpr float pad = 12.f; // the text column inside the inset
@@ -810,10 +833,11 @@ protected:
         face->addChild(d);
         if (primary) uRound(d, {0, 0, r.size.width, r.size.height}, 10.f, ucol(look::kText));
         else uRound(d, {0, 0, r.size.width, r.size.height}, 10.f, ucol(look::kRaised), 1.f, ucol(0xFFFFFF, .08f));
-        auto label = uLabel(face, lang, name, false, 11.f, primary ? look::kCard : look::kText);
-        label->setAnchorPoint({.5f, .5f});
-        label->setPosition({r.size.width / 2, r.size.height / 2});
-        uFit(label, lang, false, 11.f, r.size.width - 14.f);
+        if (auto label = uLabel(face, lang, name, false, 11.f, primary ? look::kCard : look::kText)) {
+            label->setAnchorPoint({.5f, .5f});
+            label->setPosition({r.size.width / 2, r.size.height / 2});
+            uFit(label, lang, false, 11.f, r.size.width - 14.f);
+        }
         auto item = CCMenuItemExt::createSpriteExtra(face, [action](CCObject*) { action(); });
         item->m_scaleMultiplier = 1.05f;
         item->setPosition(r.origin + r.size / 2);
