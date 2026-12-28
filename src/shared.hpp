@@ -12,6 +12,30 @@
 
 namespace aa {
 
+// Live calibration numbers. Each `has*`/`*Ready` flag says the sample is large enough to show;
+// the panel must show a placeholder instead of a misleading zero when it is false.
+struct CalibrationView {
+    bool timingReady = false;   // enough recent taps for rhythm numbers
+    int taps = 0;               // taps counted in the recent window
+    double meanIntervalMs = 0.0;
+    double jitterMs = 0.0;      // standard deviation of tap intervals
+    double stability = 0.0;     // 0..1, 1 = very steady
+    bool holdReady = false;     // enough complete presses to estimate hold time
+    double meanHoldMs = 0.0;
+    bool driftReady = false;    // assist is holding a ship at a target height
+    double shipDrift = 0.0;     // screen units from target, positive = above it
+    bool syncReady = false;     // assist has been sending long enough to compare rates
+    double targetCps = 0.0;
+    double sentCps = 0.0;
+    bool waveReady = false;     // controllable wave is active
+    double waveHold = 0.5;      // measured physical hold share, 0..1
+    double waveSlope = 0.0;     // requested screen slope, -1..1
+    bool handBackReady = false; // enough clicks to estimate the hand-back delay
+    double handBackMs = 0.0;
+
+    bool operator==(CalibrationView const&) const = default;
+};
+
 struct LiveView {
     bool enabled = true;
     bool active = false;   // the assist has the button right now
@@ -23,6 +47,7 @@ struct LiveView {
     double yourCps = 0.0;  // how fast you're clicking
     char const* mode = "cube";
     char const* path = nullptr; // "Climbing" or "Falling" while the wave spam is tilted
+    CalibrationView calib;
 };
 
 LiveView liveView();

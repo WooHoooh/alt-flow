@@ -9,6 +9,7 @@ inline char const* textEnglish(TextId id) {
         case TextId::TabModes: return "Modes";
         case TextId::TabWave: return "Wave";
         case TextId::TabSaved: return "Saved";
+        case TextId::TabStats: return "Stats";
         case TextId::TabWinter: return "Winter";
         case TextId::On: return "On";
         case TextId::Off: return "Off";
@@ -63,6 +64,26 @@ inline char const* textEnglish(TextId id) {
         case TextId::PathClimbing: return "Climbing";
         case TextId::PathFalling: return "Falling";
 
+        case TextId::DiagTapInterval: return "Tap interval";
+        case TextId::DiagConsistency: return "Consistency";
+        case TextId::DiagHoldTime: return "Hold time";
+        case TextId::DiagShipDrift: return "Ship drift";
+        case TextId::DiagOutputRate: return "Output CPS";
+        case TextId::DiagWaveSteer: return "Wave steer";
+        case TextId::DiagHandBack: return "Hand-back";
+        case TextId::DiagTipsTitle: return "About readings";
+        case TextId::DiagTipPlay: return "Numbers update while you play.";
+        case TextId::DiagTipDashes: return "A reading appears when there is enough data.";
+        case TextId::DiagTapCount: return "{} taps";
+        case TextId::DiagJitterValue: return "jitter {:.1f} ms";
+        case TextId::DiagTargetCps: return "target {:.1f} CPS";
+        case TextId::DiagNeedTaps: return "tap a few times";
+        case TextId::DiagInactive: return "not active now";
+        case TextId::DiagHoldHint: return "average hold";
+        case TextId::DiagDriftHint: return "0 = target height";
+        case TextId::DiagWaveHint: return "hold share / slope";
+        case TextId::DiagHandBackHint: return "time to return control";
+
         case TextId::SavedLevels: return "Saved levels ({})";
         case TextId::ClearAll: return "Clear all";
         case TextId::Sure: return "Sure?";
@@ -77,6 +98,7 @@ inline char const* textEnglish(TextId id) {
         case TextId::HintModes: return "It only takes over in the modes you pick.";
         case TextId::HintWave: return "Hold longer to climb, shorter to fall.";
         case TextId::HintSaved: return "Saved levels stay on this device.";
+        case TextId::HintStats: return "Stats fill in as you tap. A reading appears when there is enough data.";
         case TextId::HintWaveControl: return "You steer directly: hold longer to climb, shorter to fall.";
         case TextId::HintWaveAuto: return "Level holds your height, Up and Down lean from it.";
         case TextId::HintActive: return "Stop spamming or hold the button to take control back.";
@@ -132,8 +154,8 @@ inline char const* textEnglish(TextId id) {
         case TextId::TutReplayText: return "Tap ? any time to watch\nthis tour again.";
         case TextId::TutMoveTitle: return "Move the panel";
         case TextId::TutMoveText: return "After the tour, grab the dots\nor any empty part of the card\nto move the panel.";
-        case TextId::TutPagesTitle: return "Five pages";
-        case TextId::TutPagesText: return "Live, Speed, Modes, Wave\nand Saved. Tap one to switch\npages.";
+        case TextId::TutPagesTitle: return "Pages";
+        case TextId::TutPagesText: return "Live, Speed, Modes, Wave,\nSaved and Stats. Tap one to\nswitch pages.";
         case TextId::TutLiveTitle: return "Live";
         case TextId::TutLiveText: return "Your CPS while you play. It\nturns green and shows the\nassist's speed when it's on.";
         case TextId::TutActivityTitle: return "Activity";

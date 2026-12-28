@@ -120,6 +120,8 @@ struct SnowParticle {
     float twinklePhase = 0.f;   // glow twinkle phase
     float pushX = 0.f;          // decaying pointer push velocity, points/s
     float pushY = 0.f;
+    float rotationCos = 1.f;    // cached cos(rotation) for the renderer
+    float rotationSin = 0.f;    // cached sin(rotation) for the renderer
 };
 
 // Deterministic snowfall simulation over a fixed pool.

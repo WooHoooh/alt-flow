@@ -61,9 +61,9 @@ std::string runningVersion() { return versionOf(*Mod::get()); }
 
 constexpr char const* kModes[] = {"cube", "ship", "ball", "ufo", "wave", "robot", "spider", "swing"};
 constexpr aa::TextId kModeIds[] = {T::ModeCube, T::ModeShip, T::ModeBall, T::ModeUfo, T::ModeWave, T::ModeRobot, T::ModeSpider, T::ModeSwing};
-constexpr aa::TextId kTabIds[] = {T::TabLive, T::TabSpeed, T::TabModes, T::TabWave, T::TabSaved, T::TabWinter};
-constexpr int kTabCount = 5;          // Classic, Frosted and Liquid
-constexpr int kTabCountChristmas = 6; // ...plus the Winter page of the Christmas theme
+constexpr aa::TextId kTabIds[] = {T::TabLive, T::TabSpeed, T::TabModes, T::TabWave, T::TabSaved, T::TabStats, T::TabWinter};
+constexpr int kTabCount = 6;          // Classic, Frosted and Liquid
+constexpr int kTabCountChristmas = 7; // ...plus the Winter page of the Christmas theme
 
 aa::Lang g_lang = aa::Lang::English; // the picked language; loaded again on every rebuild
 char const* tr(aa::TextId id) { return aa::text(g_lang, id); }
@@ -459,6 +459,12 @@ CCRect pathTileRect(int i) {
 }
 CCRect angleRowRect() { return {CX, TOP - 24 - 8 - 66 - 8 - 24, CW, 24}; }
 CCRect savedRowRect(int i) { return {CX, TOP - 24 - 27.f * i, CW, 24}; }
+// The Stats page: two columns of compact cards, four rows, filling the same page area.
+CCRect statsCardRect(int i) {
+    constexpr float gap = 4.f, h = 37.f, colGap = 8.f;
+    float w = (CW - colGap) / 2.f;
+    return {CX + (i % 2) * (w + colGap), TOP - h - (i / 2) * (h + gap), w, h};
+}
 CCRect settingsRect() { return {W - PAD - 84, 2, 84, 22}; }
 CCRect resetRect() { return {settingsRect().getMinX() - 8 - 104, 2, 104, 22}; }
 CCRect levelResetRect() { return {settingsRect().getMinX() - 8 - 74, 2, 74, 22}; }
@@ -592,6 +598,7 @@ protected:
     unsigned m_seenLog = 0;
     bool m_seenActive = false;
     bool m_seenEnabled = true;
+    aa::CalibrationView m_seenCalib;
     float m_profileCheck = aa::kProfileSaveInterval; // keeps the default or the level profile in step with the settings
     float m_resetArm = 0.f;      // "Reset level" waits this long for a second tap
     int m_savedPage = 0;         // the Saved page currently shown
@@ -1161,7 +1168,8 @@ protected:
             case 2: modesTab(); break;
             case 3: waveTab(); break;
             case 4: savedTab(); break;
-            case 5: winterTab(); break;
+            case 5: statsTab(); break;
+            case 6: winterTab(); break;
             default: liveTab(); break;
         }
         m_inPage = false;
@@ -1177,6 +1185,7 @@ protected:
         m_seenLog = aa::eventCount();
         m_seenActive = live.active;
         m_seenEnabled = live.enabled;
+        m_seenCalib = live.calib;
     }
 
     void header() {
@@ -1287,7 +1296,10 @@ protected:
                 bool on = i == m_tab;
                 ccColor3B tone = on ? cAccent() : cMute();
                 // Centre the icon and its label as one group in the tile, with one fixed gap.
-                constexpr float half = 9.2f, gap = 2.0f, labelHalf = 4.5f;
+                // The seventh tab (Winter) makes the slot a little shorter, so shrink the icon
+                // and gap by a small amount to keep both fully inside the tile.
+                float half = tabCount() >= 7 ? 8.4f : 9.2f, gap = tabCount() >= 7 ? 1.4f : 2.0f;
+                constexpr float labelHalf = 4.5f;
                 float top = std::max(1.f, (sz.height - (2 * half + gap + 2 * labelHalf)) / 2.f);
                 float iconY = sz.height - top - half;
                 float labelY = top + labelHalf;
@@ -1606,6 +1618,100 @@ protected:
         }
     }
 
+    // Stats page: calibration and timing readings from the running assist. Each card checks its
+    // ready flag first, so an empty sample shows a dash and a quiet hint instead of a misleading
+    // zero. Gauges are deliberately calm (violet, no warning colours) and fit every theme.
+    void statsTab() {
+        auto live = aa::liveView();
+        auto const& c = live.calib;
+        pageHeading(tr(T::TabStats));
+
+        auto card = [this](CCRect r, aa::TextId name, std::string const& value, bool ready) {
+            surface(m_pageDraw, r, 12, surfaceCard());
+            label(tr(name), FontKind::Body, 9.f, cMute(), {r.getMinX() + 10, r.getMaxY() - 11.5f}, {0.f, .5f}, nullptr, r.size.width - 110.f);
+            label(value, FontKind::Display, 11.5f, ready ? cText() : cMute(), {r.getMaxX() - 10, r.getMaxY() - 11.5f}, {1.f, .5f}, nullptr, 84.f);
+        };
+        auto caption = [this](CCRect r, std::string const& text) {
+            label(text, FontKind::Body, 8.5f, cMute(), {r.getMinX() + 10, r.getMinY() + 13.f}, {0.f, .5f}, nullptr, r.size.width - 20.f);
+        };
+        auto gauge = [this](CCRect r, float fill, bool fromCenter, ccColor3B tone, bool centreMark) {
+            float x0 = r.getMinX() + 10.f, w = r.size.width - 20.f, y = r.getMinY() + 4.5f;
+            constexpr float h = 2.2f;
+            pill(m_pageDraw, x0, y, w, h, ccc4f(1.f, 1.f, 1.f, .12f));
+            if (fromCenter) {
+                float cx = x0 + w * .5f;
+                float reach = (w * .5f - 2.f) * std::clamp(fill, -1.f, 1.f);
+                if (std::abs(reach) > .5f) pill(m_pageDraw, std::min(cx, cx + reach), y, std::max(h, std::abs(reach)), h, c4(tone, .9f));
+                m_pageDraw->drawSegment({cx, y - 1.4f}, {cx, y + h + 1.4f}, .8f, hairline(.28f));
+            }
+            else {
+                float span = w * std::clamp(fill, 0.f, 1.f);
+                if (span > .5f) pill(m_pageDraw, x0, y, std::max(h, span), h, c4(tone, .9f));
+                if (centreMark) {
+                    float cx = x0 + w * .5f;
+                    m_pageDraw->drawSegment({cx, y - 1.4f}, {cx, y + h + 1.4f}, .8f, hairline(.28f));
+                }
+            }
+        };
+
+        // 0: tap interval and tap count.
+        {
+            CCRect r = statsCardRect(0);
+            card(r, T::DiagTapInterval, c.timingReady ? fmt::format("{:.1f} ms", c.meanIntervalMs) : "--", c.timingReady);
+            caption(r, c.timingReady ? fmt::format(fmt::runtime(tr(T::DiagTapCount)), c.taps) : tr(T::DiagNeedTaps));
+        }
+        // 1: consistency and jitter, with a stability bar.
+        {
+            CCRect r = statsCardRect(1);
+            card(r, T::DiagConsistency, c.timingReady ? fmt::format("{:.0f}%", c.stability * 100.0) : "--", c.timingReady);
+            caption(r, c.timingReady ? fmt::format(fmt::runtime(tr(T::DiagJitterValue)), c.jitterMs) : tr(T::DiagNeedTaps));
+            gauge(r, c.timingReady ? static_cast<float>(c.stability) : 0.f, false, cAccentSoft(), false);
+        }
+        // 2: average hold time.
+        {
+            CCRect r = statsCardRect(2);
+            card(r, T::DiagHoldTime, c.holdReady ? fmt::format("{:.0f} ms", c.meanHoldMs) : "--", c.holdReady);
+            caption(r, c.holdReady ? tr(T::DiagHoldHint) : tr(T::DiagNeedTaps));
+            gauge(r, c.holdReady ? static_cast<float>(c.meanHoldMs / 250.0) : 0.f, false, cAccent(), false);
+        }
+        // 3: ship drift from the target height, centred on zero.
+        {
+            CCRect r = statsCardRect(3);
+            card(r, T::DiagShipDrift, c.driftReady ? fmt::format("{:+.1f} px", c.shipDrift) : "--", c.driftReady);
+            caption(r, c.driftReady ? tr(T::DiagDriftHint) : tr(T::DiagInactive));
+            gauge(r, c.driftReady ? static_cast<float>(c.shipDrift / 40.0) : 0.f, true, cAccentSoft(), false);
+        }
+        // 4: sent CPS against the target.
+        {
+            CCRect r = statsCardRect(4);
+            card(r, T::DiagOutputRate, c.syncReady ? fmt::format("{:.1f}", c.sentCps) : "--", c.syncReady);
+            caption(r, c.syncReady ? fmt::format(fmt::runtime(tr(T::DiagTargetCps)), c.targetCps) : tr(T::DiagInactive));
+            gauge(r, c.syncReady && c.targetCps > 0.0 ? static_cast<float>(c.sentCps / c.targetCps) : 0.f, false, cAccent(), false);
+        }
+        // 5: controllable-wave hold share and requested slope.
+        {
+            CCRect r = statsCardRect(5);
+            card(r, T::DiagWaveSteer, c.waveReady ? fmt::format("{:.0f}%  {:+.2f}", c.waveHold * 100.0, c.waveSlope) : "--", c.waveReady);
+            caption(r, c.waveReady ? tr(T::DiagWaveHint) : tr(T::DiagInactive));
+            gauge(r, c.waveReady ? static_cast<float>(c.waveHold) : 0.f, false, cAccentSoft(), true);
+        }
+        // 6: average hand-back delay.
+        {
+            CCRect r = statsCardRect(6);
+            card(r, T::DiagHandBack, c.handBackReady ? fmt::format("{:.0f} ms", c.handBackMs) : "--", c.handBackReady);
+            caption(r, c.handBackReady ? tr(T::DiagHandBackHint) : tr(T::DiagInactive));
+            gauge(r, c.handBackReady ? static_cast<float>(c.handBackMs / 250.0) : 0.f, false, cAccent(), false);
+        }
+        // 7: short explanation of the dashes and the update timing.
+        {
+            CCRect r = statsCardRect(7);
+            surface(m_pageDraw, r, 12, surfaceCard());
+            label(tr(T::DiagTipsTitle), FontKind::Display, 9.5f, cAccentSoft(), {r.getMinX() + 10, r.getMaxY() - 11.5f}, {0.f, .5f}, nullptr, r.size.width - 20.f);
+            label(tr(T::DiagTipPlay), FontKind::Body, 8.5f, cSub(), {r.getMinX() + 10, r.getMinY() + 15.5f}, {0.f, .5f}, nullptr, r.size.width - 20.f);
+            label(tr(T::DiagTipDashes), FontKind::Body, 8.5f, cMute(), {r.getMinX() + 10, r.getMinY() + 6.f}, {0.f, .5f}, nullptr, r.size.width - 20.f);
+        }
+    }
+
     void winterTab() {
         pageHeading(tr(T::TabWinter));
         auto s = loadSnowSettings();
@@ -1708,6 +1814,7 @@ protected:
             T::HintModes,
             T::HintWave,
             T::HintSaved,
+            T::HintStats,
             T::HintWinter,
         };
         std::string hint = tr(hints[m_tab]);
@@ -2201,6 +2308,10 @@ protected:
                 auto live = aa::liveView();
                 if (live.active != m_seenActive || live.enabled != m_seenEnabled || aa::eventCount() != m_seenLog) m_dirty = true;
                 else if (m_cpsLabel) m_cpsLabel->setString(cpsText(live).c_str());
+            }
+            else if (m_tab == 5) {
+                auto live = aa::liveView();
+                if (!(live.calib == m_seenCalib)) m_dirty = true; // readings changed while Stats is open
             }
         }
         if (m_dirty) {

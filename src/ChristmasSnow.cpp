@@ -118,7 +118,8 @@ CCGLProgram* buildProgram(char const* vertex, char const* fragment) {
         return nullptr;
     }
     // Cocos 2.x reports a broken shader as ready in a release build, so check the logs and the
-    // link status here, like the glass builder does.
+    // link status here, like the glass builder does. The logs are autoreleased strings; copy
+    // them so they stay valid through link().
     char const* vertexLog = program->vertexShaderLog();
     char const* fragmentLog = program->fragmentShaderLog();
     std::string vertexMessage = vertexLog ? vertexLog : "";
@@ -235,6 +236,7 @@ bool ChristmasSnow::init(CCSize area, float cornerRadius) {
 
 void ChristmasSnow::apply(snow::SnowSettings const& settings) {
     m_sim.configure(snow::clampSnowSettings(settings));
+    m_verticesDirty = true;
 }
 
 void ChristmasSnow::setPointer(CCPoint local, bool active) {
@@ -244,6 +246,17 @@ void ChristmasSnow::setPointer(CCPoint local, bool active) {
 
 void ChristmasSnow::step(float dt) {
     m_sim.update(dt);
+    const int count = m_sim.count();
+    const bool wantVisible = count > 0;
+    if (isVisible() != wantVisible) setVisible(wantVisible);
+    if (!wantVisible) {
+        // Nothing to draw: do not probe GL or rebuild fallback geometry while snow is off.
+        if (m_fallback && m_fallback->isVisible()) {
+            m_fallback->clear();
+            m_fallback->setVisible(false);
+        }
+        return;
+    }
     bool ready = ensureProgram();
     if (m_fallback) {
         if (ready) {
@@ -252,7 +265,6 @@ void ChristmasSnow::step(float dt) {
             updateFallback();
         }
     }
-    setVisible(m_sim.count() > 0);
 }
 
 // Flat dots for a device where the shader cannot build. Clipped to the card by dropping flakes
@@ -284,42 +296,53 @@ void ChristmasSnow::draw() {
     int count = std::min(m_sim.count(), snow::SnowSystem::kMaxParticles);
     if (count <= 0) {
         m_vertexCount = 0;
+        m_builtCount = 0;
+        m_builtTime = m_sim.time();
+        m_verticesDirty = false;
         return;
     }
-    float* out = m_vertices.data();
-    snow::SnowParticle const* particles = m_sim.particles();
-    static constexpr float kCornerX[kVerticesPerFlake] = {-1.f, 1.f, 1.f, -1.f, 1.f, -1.f};
-    static constexpr float kCornerY[kVerticesPerFlake] = {-1.f, -1.f, 1.f, -1.f, 1.f, 1.f};
-    int vertices = 0;
-    for (int i = 0; i < count; ++i) {
-        snow::SnowParticle const& p = particles[i];
-        int kind = std::min<int>(p.kind, snow::kSnowKindCount - 1);
-        float half = p.size * kExtent[kind];
-        if (!(half > 0.01f)) continue;
-        // Quick reject: a flake fully outside the card never reaches the shader.
-        if (p.x + half < 0.f || p.x - half > m_area.width || p.y + half < 0.f || p.y - half > m_area.height) continue;
-        float r, g, b, a;
-        flakeColour(p, kind, r, g, b, a);
-        if (a < 0.004f) continue;
-        float c = std::cos(p.rotation);
-        float s = std::sin(p.rotation);
-        float kindF = static_cast<float>(kind);
-        for (int k = 0; k < kVerticesPerFlake; ++k) {
-            float lx = kCornerX[k] * half;
-            float ly = kCornerY[k] * half;
-            *out++ = p.x + lx * c - ly * s;
-            *out++ = p.y + lx * s + ly * c;
-            *out++ = kCornerX[k];
-            *out++ = kCornerY[k];
-            *out++ = r;
-            *out++ = g;
-            *out++ = b;
-            *out++ = a;
-            *out++ = kindF;
+    // Snow motion can be frozen, and the panel may draw a still frame many times. Rebuild the
+    // vertex stream only when the simulation time, pool size or applied settings changed.
+    const float simTime = m_sim.time();
+    if (m_verticesDirty || count != m_builtCount || simTime != m_builtTime) {
+        m_verticesDirty = false;
+        m_builtCount = count;
+        m_builtTime = simTime;
+        float* out = m_vertices.data();
+        snow::SnowParticle const* particles = m_sim.particles();
+        static constexpr float kCornerX[kVerticesPerFlake] = {-1.f, 1.f, 1.f, -1.f, 1.f, -1.f};
+        static constexpr float kCornerY[kVerticesPerFlake] = {-1.f, -1.f, 1.f, -1.f, 1.f, 1.f};
+        int vertices = 0;
+        for (int i = 0; i < count; ++i) {
+            snow::SnowParticle const& p = particles[i];
+            int kind = std::min<int>(p.kind, snow::kSnowKindCount - 1);
+            float half = p.size * kExtent[kind];
+            if (!(half > 0.01f)) continue;
+            // Quick reject: a flake fully outside the card never reaches the shader.
+            if (p.x + half < 0.f || p.x - half > m_area.width || p.y + half < 0.f || p.y - half > m_area.height) continue;
+            float r, g, b, a;
+            flakeColour(p, kind, r, g, b, a);
+            if (a < 0.004f) continue;
+            float c = p.rotationCos;
+            float s = p.rotationSin;
+            float kindF = static_cast<float>(kind);
+            for (int k = 0; k < kVerticesPerFlake; ++k) {
+                float lx = kCornerX[k] * half;
+                float ly = kCornerY[k] * half;
+                *out++ = p.x + lx * c - ly * s;
+                *out++ = p.y + lx * s + ly * c;
+                *out++ = kCornerX[k];
+                *out++ = kCornerY[k];
+                *out++ = r;
+                *out++ = g;
+                *out++ = b;
+                *out++ = a;
+                *out++ = kindF;
+            }
+            vertices += kVerticesPerFlake;
         }
-        vertices += kVerticesPerFlake;
+        m_vertexCount = vertices;
     }
-    m_vertexCount = vertices;
     if (m_vertexCount <= 0) return;
 
     g_program->use();

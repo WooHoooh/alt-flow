@@ -3,9 +3,12 @@
 // Stop spamming and control goes straight back to you.
 
 #include "assist.hpp"
+#include "input_logic.hpp"
 #include "level_profiles.hpp"
 #include "shared.hpp"
+#include "ship_assist.hpp"
 #include "theme_logic.hpp"
+#include "wave_assist.hpp"
 
 #include <Geode/Geode.hpp>
 #include <Geode/modify/GJBaseGameLayer.hpp>
@@ -24,8 +27,15 @@ namespace {
 
 enum Mode { Cube, Ship, Ball, Ufo, Wave, Robot, Spider, Swing, ModeCount };
 constexpr char const* kModeKeys[ModeCount] = {"cube", "ship", "ball", "ufo", "wave", "robot", "spider", "swing"};
+constexpr char const* kModeSettingKeys[ModeCount] = {
+    "mode-cube", "mode-ship", "mode-ball", "mode-ufo", "mode-wave", "mode-robot", "mode-spider", "mode-swing",
+};
+constexpr char const* kCpsSettingKeys[ModeCount] = {
+    "target-cps", "cps-ship", "target-cps", "cps-ufo", "cps-wave", "target-cps", "target-cps", "cps-swing",
+};
 
 Mode modeOf(PlayerObject* p) {
+    if (!p) return Cube;
     if (p->m_isShip) return Ship;
     if (p->m_isBall) return Ball;
     if (p->m_isBird) return Ufo;
@@ -49,15 +59,20 @@ struct Config {
     bool waveControl = false; // Controllable wave: how you click steers it
     bool modeOn[ModeCount] = {};
     double modeCps[ModeCount] = {};
+    bool showCps = true;
+    aa::Lang language = aa::Lang::English;
 } g_cfg;
 
 aa::Detector g_detector;
 aa::Rhythm g_rhythm;
 aa::Leveler g_level;
 aa::Tilt g_tilt;
-aa::Control g_ctl;
+aa::wave::Controller g_wave;
+aa::ship::Controller g_ship;
+aa::InputMonitor g_input;
 aa::TickClock g_clock; // ticks per real second, learned: 240 unless the game runs another tick rate
 aa::RateMeter g_sent;  // clicks the assist really sent
+unsigned g_clockTick = ~0u;
 int g_prevTilt = 0;    // last tick's tilt, to level off at the current height when a tilt ends
 bool g_active = false;
 bool g_down = false;     // what the assist last told the game
@@ -110,13 +125,15 @@ void readSettings() {
     g_cfg.wavePath = path == "up" ? 1 : path == "down" ? -1 : 0;
     g_cfg.waveAngle = static_cast<double>(mod->getSettingValue<int64_t>("wave-angle"));
     g_cfg.waveControl = mod->getSettingValue<bool>("wave-control");
+    g_cfg.showCps = mod->getSettingValue<bool>("show-cps");
+    g_cfg.language = aa::langFromKey(mod->getSettingValue<std::string>("language"));
     double other = static_cast<double>(mod->getSettingValue<int64_t>("target-cps"));
     for (int m = 0; m < ModeCount; ++m) {
-        g_cfg.modeOn[m] = mod->getSettingValue<bool>(fmt::format("mode-{}", kModeKeys[m]));
+        g_cfg.modeOn[m] = mod->getSettingValue<bool>(kModeSettingKeys[m]);
         g_cfg.modeCps[m] = other;
     }
     for (int m : {Ship, Wave, Ufo, Swing}) {
-        g_cfg.modeCps[m] = static_cast<double>(mod->getSettingValue<int64_t>(fmt::format("cps-{}", kModeKeys[m])));
+        g_cfg.modeCps[m] = static_cast<double>(mod->getSettingValue<int64_t>(kCpsSettingKeys[m]));
     }
 }
 
@@ -296,14 +313,20 @@ void profilePollTick(float dt, void* owner) {
     profileFlush(owner, false);
 }
 
-void send(GJBaseGameLayer* layer, bool down) {
+void send(GJBaseGameLayer* layer, bool down, bool countAsAssist = true) {
     g_down = down;
     auto queued = layer->m_queuedButtons.size();
     g_sending = true;
     layer->handleButton(down, static_cast<int>(PlayerButton::Jump), true);
     g_sending = false;
-    g_clicks += down;
-    if (down) g_sent.click(now());
+    if (countAsAssist) {
+        g_clicks += down;
+        if (down) {
+            double t = now();
+            g_sent.click(t);
+            g_input.assistClick(t);
+        }
+    }
     // GD's queued input modes stamp inputs with wall-clock time; pin ours to this tick
     if (layer->m_queuedButtons.size() > queued) layer->m_queuedButtons.back().m_timestamp = layer->m_timestamp;
 }
@@ -317,11 +340,14 @@ void clearAssistState() {
     g_userHeld = false;
     g_detector.reset();
     g_rhythm = aa::Rhythm{};
-    g_ctl.reset();
+    g_wave.reset();
+    g_ship.reset();
+    g_input.reset();
     g_level = aa::Leveler{};
     g_tilt = aa::Tilt{};
     g_prevTilt = 0;
     g_lastTick = ~0u;
+    g_clockTick = ~0u;
     g_cps = 0.0;
     g_since = 0.0;
     g_stoppedAt = -1e9;
@@ -332,11 +358,17 @@ void clearAssistState() {
 
 void stop(GJBaseGameLayer* layer, std::string const& why) {
     if (!g_active) return;
+    double t = now();
     g_active = false;
-    g_ctl.pause(); // the steered pulse train starts fresh next time
-    g_stoppedAt = now();
-    note(aa::TextId::LogHandedBack, why, now() - g_since, g_clicks);
-    if (g_down != g_userHeld) send(layer, g_userHeld);
+    g_wave.pause(); // the steered pulse train starts fresh next time
+    g_ship.reset();
+    g_input.assistStop();
+    g_stoppedAt = t;
+    if (why.empty() && !g_input.held() && g_input.button().hasTime()) {
+        g_input.noteHandBack(t - g_input.button().lastTime());
+    }
+    note(aa::TextId::LogHandedBack, why, t - g_since, g_clicks);
+    if (g_down != g_userHeld) send(layer, g_userHeld, false);
 }
 
 bool flyingMode(Mode m) {
@@ -352,9 +384,9 @@ int autoTilt(Mode m) {
 // +1 climbing, -1 falling, 0 level. Only for the display: the motion comes from the pulse train.
 // With flipped gravity, holding moves the wave down on screen, so the sign is reversed.
 int steerDir(PlayerObject* p) {
-    double d = g_ctl.duty(now());
+    double d = g_wave.duty(now());
     int dir = d > 0.56 ? 1 : d < 0.44 ? -1 : 0;
-    return p->m_isUpsideDown ? -dir : dir;
+    return p && p->m_isUpsideDown ? -dir : dir;
 }
 
 // Which way the assist is flying the wave right now, for the CPS label and the Live page.
@@ -382,10 +414,11 @@ double tiltSlope(int tilt) {
 int stepAssist(PlayerObject* p, unsigned tick, double t) {
     Mode mode = modeOf(p);
     double period = g_clock.tps / g_cps; // in ticks
-    // Controllable wave: your own clicks set the target hold share and the pulse train follows it.
-    if (mode == Wave && g_cfg.waveControl) return g_ctl.step(tick, t, period, g_down);
-    g_ctl.pause(); // any other mode uses the automatic paths below
     double up = p->m_isUpsideDown ? -1.0 : 1.0;
+    if (mode != Ship || !g_cfg.straight) g_ship.reset();
+    // Controllable wave: your own clicks set the target hold share and the pulse train follows it.
+    if (mode == Wave && g_cfg.waveControl) return g_wave.step(tick, t, period, g_down);
+    g_wave.pause(); // any other mode uses the automatic paths below
     int tilt = autoTilt(mode);
     if (tilt != g_prevTilt) { // a new tilt, or the end of one: carry on from where the wave is now
         if (tilt == 0) g_level.start(p->getPositionY());
@@ -394,12 +427,16 @@ int stepAssist(PlayerObject* p, unsigned tick, double t) {
     }
     if (tilt) return aa::tiltStep(g_tilt, g_rhythm, g_down, tick, p->getPositionX(), p->getPositionY(), up, period, tiltSlope(tilt));
     if (g_cfg.straight && flyingMode(mode)) {
-        g_level.held = g_down;
         double y = p->getPositionY();
+        if (mode == Ship) {
+            bool mini = p->m_vehicleSize < 0.85f; // both GD 2.2081 and 2.2091 bindings expose this
+            if (!g_ship.valid()) g_ship.start(y, up, period, g_clock.tps, mini, g_down);
+            return g_ship.step(y, up, period, g_clock.tps, mini);
+        }
+        g_level.held = g_down;
         int half = std::max(1, static_cast<int>(std::lround(period / 2)));
         int gap = std::max(2, static_cast<int>(std::lround(period)));
         switch (mode) {
-            case Ship: return g_level.stepHold(y, up, 10.0, half);
             case Wave: return g_level.stepHold(y, up, 1.0, half);
             case Ufo: return g_level.stepTap(y, up, 12.0, gap);
             default: return g_level.stepFlip(y, 2.0, gap);
@@ -417,7 +454,7 @@ double cpsFor(Mode mode) {
 }
 
 bool helpsHere(PlayLayer* pl) {
-    return g_cfg.enabled && g_cfg.modeOn[modeOf(pl->m_player1)];
+    return pl && pl->m_player1 && g_cfg.enabled && g_cfg.modeOn[modeOf(pl->m_player1)];
 }
 
 } // namespace
@@ -426,20 +463,45 @@ aa::LiveView aa::liveView() {
     double t = now();
     refreshSettingsIfDue(t);
     LiveView v;
-    v.enabled = Mod::get()->getSettingValue<bool>("enabled");
+    v.enabled = g_cfg.enabled;
     v.active = g_active;
     v.cps = g_cps;
     v.sent = g_active ? g_sent.rate(t) : 0.0;
     v.yourCps = g_detector.alive(t, 1.0) ? g_detector.rate() : 0.0;
-    if (auto pl = PlayLayer::get()) {
-        Mode m = modeOf(pl->m_player1);
+
+    auto stats = g_input.snapshot(t);
+    v.calib.timingReady = stats.timingReady;
+    v.calib.taps = stats.taps;
+    v.calib.meanIntervalMs = stats.meanIntervalMs;
+    v.calib.jitterMs = stats.jitterMs;
+    v.calib.stability = stats.stability;
+    v.calib.holdReady = stats.holdReady;
+    v.calib.meanHoldMs = stats.meanHoldMs;
+    v.calib.handBackReady = stats.handBackReady;
+    v.calib.handBackMs = stats.handBackMs;
+    v.calib.targetCps = stats.targetCps > 0.0 ? stats.targetCps : (g_active ? g_cps : 0.0);
+    v.calib.sentCps = stats.sentCps;
+    v.calib.syncReady = g_active && stats.syncReady;
+
+    if (auto pl = PlayLayer::get(); pl && pl->m_player1) {
+        PlayerObject* p = pl->m_player1;
+        Mode m = modeOf(p);
         v.inLevel = true;
         v.mode = kModeKeys[m];
-        v.modeOn = Mod::get()->getSettingValue<bool>(fmt::format("mode-{}", kModeKeys[m]));
+        v.modeOn = g_cfg.modeOn[m];
         if (g_active) {
-            int dir = waveDir(pl->m_player1);
+            int dir = waveDir(p);
             v.straight = flyingLevel(m, dir);
-            if (dir != 0) v.path = aa::text(aa::currentLanguage(), dir > 0 ? aa::TextId::PathClimbing : aa::TextId::PathFalling);
+            if (dir != 0) v.path = aa::text(g_cfg.language, dir > 0 ? aa::TextId::PathClimbing : aa::TextId::PathFalling);
+            if (m == Wave && g_cfg.waveControl) {
+                v.calib.waveReady = true;
+                v.calib.waveHold = g_wave.duty(t);
+                v.calib.waveSlope = g_wave.requestedScreenSlope(p->m_isUpsideDown ? -1.0 : 1.0);
+            }
+            if (m == Ship && g_cfg.straight && g_ship.valid()) {
+                v.calib.driftReady = true;
+                v.calib.shipDrift = g_ship.drift(p->getPositionY());
+            }
         }
     }
     return v;
@@ -593,49 +655,59 @@ class $modify(AAGameLayer, GJBaseGameLayer) {
         if (g_sending || !pl || static_cast<GJBaseGameLayer*>(pl) != this || button != static_cast<int>(PlayerButton::Jump) || !isPlayer1) {
             return GJBaseGameLayer::handleButton(down, button, isPlayer1);
         }
-        g_userHeld = down;
-        if (down) {
-            readSettings();
-            double t = now();
-            g_detector.press(t);
-            g_ctl.press(t);
-            // right after a hand-back (a stumble in your spam), two quick clicks pick it straight back up
-            int needed = g_cfg.quickStart || t - g_stoppedAt < .4 ? 2 : 3;
-            if (!g_active && helpsHere(pl) && g_detector.spamming(g_cfg.trigger, needed)) {
-                Mode mode = modeOf(pl->m_player1);
-                unsigned tick = m_gameState.m_currentProgress;
-                g_active = true;
-                g_cps = cpsFor(mode);
-                // the click that triggered it is its first click, so there's no gap at the start
-                bool steer = mode == Wave && g_cfg.waveControl;
-                double up = pl->m_player1->m_isUpsideDown ? -1.0 : 1.0;
-                int tilt = autoTilt(mode);
-                g_prevTilt = tilt;
-                g_rhythm.start(tick);
-                if (steer) g_ctl.pause(); // the first steered tick takes the button from the click below
-                else g_rhythm.step(tick, g_clock.tps / g_cps, tilt ? g_tilt.holdFraction(tiltSlope(tilt), up) : g_cfg.hold, tilt != 0);
-                g_level.start(pl->m_player1->getPositionY());
-                g_level.change(true);
-                g_tilt.start(pl->m_player1->getPositionX(), pl->m_player1->getPositionY());
-                g_sent.reset(t);
-                g_sent.click(t);
-                g_down = true;
-                g_lastTick = ~0u;
-                g_since = t;
-                g_clicks = 1;
-                g_lastMode = mode;
-                bool level = !steer && tilt == 0 && g_cfg.straight && flyingMode(mode);
-                auto lang = aa::currentLanguage();
-                auto suffix = steer ? aa::TextId::LogSteering : tilt > 0 ? aa::TextId::LogClimbing : tilt < 0 ? aa::TextId::LogFalling
-                            : level ? aa::TextId::LogFlyingStraight : aa::TextId::None;
-                note(aa::TextId::LogTookOver, g_detector.rate(needed), aa::modeText(lang, static_cast<int>(mode)), aa::text(lang, suffix));
-                return GJBaseGameLayer::handleButton(down, button, isPlayer1);
+        double t = now();
+        bool accepted = down ? g_input.press(t) : g_input.release(t);
+        if (accepted) {
+            g_userHeld = g_input.held();
+            if (down) {
+                readSettings();
+                g_detector.press(t);
+                g_wave.press(t);
+                // right after a hand-back (a stumble in your spam), two quick clicks pick it straight back up
+                int needed = g_cfg.quickStart || t - g_stoppedAt < .4 ? 2 : 3;
+                PlayerObject* p = pl->m_player1;
+                if (!g_active && p && helpsHere(pl) && g_detector.spamming(g_cfg.trigger, needed)) {
+                    Mode mode = modeOf(p);
+                    unsigned tick = m_gameState.m_currentProgress;
+                    g_active = true;
+                    g_cps = cpsFor(mode);
+                    // the click that triggered it is its first click, so there's no gap at the start
+                    bool steer = mode == Wave && g_cfg.waveControl;
+                    double up = p->m_isUpsideDown ? -1.0 : 1.0;
+                    int tilt = autoTilt(mode);
+                    g_prevTilt = tilt;
+                    g_rhythm.start(tick);
+                    if (steer) g_wave.pause(); // the first steered tick takes the button from the click below
+                    else g_rhythm.step(tick, g_clock.tps / g_cps, tilt ? g_tilt.holdFraction(tiltSlope(tilt), up) : g_cfg.hold, tilt != 0);
+                    g_level.start(p->getPositionY());
+                    g_level.change(true);
+                    g_tilt.start(p->getPositionX(), p->getPositionY());
+                    g_ship.reset();
+                    if (mode == Ship && g_cfg.straight && tilt == 0) {
+                        g_ship.start(p->getPositionY(), up, g_clock.tps / g_cps, g_clock.tps, p->m_vehicleSize < 0.85f, true);
+                    }
+                    g_sent.reset(t);
+                    g_sent.click(t);
+                    g_input.assistStart(t);
+                    g_input.assistClick(t);
+                    g_input.setTargetCps(g_cps);
+                    g_down = true;
+                    g_lastTick = ~0u;
+                    g_since = t;
+                    g_clicks = 1;
+                    g_lastMode = mode;
+                    bool level = !steer && tilt == 0 && g_cfg.straight && flyingMode(mode);
+                    auto lang = g_cfg.language;
+                    auto suffix = steer ? aa::TextId::LogSteering : tilt > 0 ? aa::TextId::LogClimbing : tilt < 0 ? aa::TextId::LogFalling
+                                : level ? aa::TextId::LogFlyingStraight : aa::TextId::None;
+                    note(aa::TextId::LogTookOver, g_detector.rate(needed), aa::modeText(lang, static_cast<int>(mode)), aa::text(lang, suffix));
+                    return GJBaseGameLayer::handleButton(down, button, isPlayer1);
+                }
             }
-        }
-        else {
-            double t = now();
-            g_detector.release(t);
-            g_ctl.release(t);
+            else {
+                g_detector.release(t);
+                g_wave.release(t);
+            }
         }
         if (g_active) return; // the assist owns the button while you spam
         GJBaseGameLayer::handleButton(down, button, isPlayer1);
@@ -645,17 +717,22 @@ class $modify(AAGameLayer, GJBaseGameLayer) {
         auto pl = PlayLayer::get();
         double t = now();
         refreshSettingsIfDue(t); // panel changes reach an active assist without another press
-        g_clock.observe(m_gameState.m_currentProgress, t); // keeps "cps" meaning clicks per real second
-        if (g_active && static_cast<GJBaseGameLayer*>(pl) == this) {
-            unsigned tick = m_gameState.m_currentProgress;
+        unsigned tick = m_gameState.m_currentProgress;
+        bool isPlay = pl && static_cast<GJBaseGameLayer*>(pl) == this;
+        if (isPlay && tick != g_clockTick) {
+            g_clockTick = tick;
+            g_clock.observe(tick, t); // keeps "cps" meaning clicks per real second (once per tick)
+        }
+        if (g_active && isPlay && pl->m_player1) {
             if (tick != g_lastTick) { // once per tick (half-tick calls share one)
                 g_lastTick = tick;
                 Mode mode = modeOf(pl->m_player1);
-                auto lang = aa::currentLanguage();
+                auto lang = g_cfg.language;
                 if (!g_cfg.enabled) stop(this, aa::text(lang, aa::TextId::LogSwitchedOff));
                 else if (!g_cfg.modeOn[mode]) stop(this, fmt::format(fmt::runtime(aa::text(lang, aa::TextId::LogModeOff)), aa::modeText(lang, static_cast<int>(mode))));
                 else {
                     g_cps = cpsFor(mode);
+                    g_input.setTargetCps(g_cps);
                     if (mode != g_lastMode) {
                         note(aa::TextId::LogModeSwitch, aa::modeText(lang, g_lastMode), aa::modeText(lang, static_cast<int>(mode)), g_cps);
                         g_lastMode = mode;
@@ -664,7 +741,7 @@ class $modify(AAGameLayer, GJBaseGameLayer) {
                     // A steered wave hands back when your finger rests in one state; by then the wave
                     // already flies the way that state asks for, so nothing jumps. Every other mode
                     // hands back when you stop spamming.
-                    bool rest = steer && g_ctl.idle(t, 1.0 / std::max(1.0, g_cps));
+                    bool rest = steer && g_wave.idle(t, 1.0 / std::max(1.0, g_cps));
                     bool stopped = !steer && !g_detector.alive(t, g_cfg.trigger);
                     if (rest || stopped) stop(this, "");
                     else if (int action = stepAssist(pl->m_player1, tick, t)) send(this, action > 0);
@@ -730,11 +807,12 @@ class $modify(AAPlayLayer, PlayLayer) {
         refreshSettingsIfDue(t);
         auto label = m_fields->label;
         if (!label) return;
-        label->setVisible(Mod::get()->getSettingValue<bool>("show-cps"));
+        label->setVisible(g_cfg.showCps);
+        if (!m_player1) return;
         int shown = g_active ? 1 : 0;
         int dir = 0, off = 0, cps = 0;
         bool level = false;
-        auto lang = aa::currentLanguage();
+        auto lang = g_cfg.language;
         if (m_fields->labelLang != lang) {
             m_fields->labelLang = lang;
             aa::setLabelFont(label, aa::fontFor(lang, true));

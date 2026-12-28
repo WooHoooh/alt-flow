@@ -1,6 +1,6 @@
 # Alt Flow
 
-A Geode mod for Geometry Dash 2.2091 and 2.2081: spam the jump button fast enough and it takes over at a steady rate (ship, wave, ufo and swing can fly level, and a wave can climb or fall at the angle you pick). Targets Windows, macOS, iOS (JIT and JIT-less), Android 64-bit (ARM64) and Android 32-bit (ARMv7).
+A Geode mod for Geometry Dash 2.2091 and 2.2081: spam the jump button fast enough and it takes over at a steady rate (ship, wave, ufo and swing can fly level, a ship uses predictive Ship Assist 2.0, and a wave can climb or fall at the angle you pick or steer directly with your clicks). Targets Windows, macOS, iOS (JIT and JIT-less), Android 64-bit (ARM64) and Android 32-bit (ARMv7).
 
 ## Get the .geode (GitHub Actions)
 1. Put these files in your repo, replacing the old ones. The workflows are `.github/workflows/multi-platform.yml` (build) and `.github/workflows/release.yml` (tag releases).
@@ -57,13 +57,21 @@ The snowfall is native C++ inside the card: a fixed pool of up to 400 flakes in 
 
 The glass lens maths follows [OverShifted/LiquidGlass](https://github.com/OverShifted/LiquidGlass) (MIT); see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
+## Stats page
+Open the **Stats** page in the panel (the bar-chart icon on the left; in the Christmas theme, **Winter** follows it). It shows live calibration readings from your play: tap interval and tap count, consistency and jitter, average hold time, ship drift from the target height, output CPS against target, controllable-wave hold share and slope, average hand-back delay, and a short note on placeholders. Each card shows `--` until enough data exists and the page refreshes while it is open.
+
+## Ship Assist 2.0 and wave control
+**Go straight** in the ship now uses a predictive controller: it measures the ship's acceleration while you fly, respects the about-two-tick input delay, supports normal and mini ships and flipped gravity, and resets its target after portals, respawns and teleports. It follows changes to CPS, tick rate, size and gravity without a jump.
+
+**Controllable wave** reads the real share of each click you hold accurately up to 60 CPS, uses whole pulses at low Wave CPS, cleanly handles clock rollbacks and duplicate input, and reports the requested hold share and screen slope on the Stats page.
+
 ## Level profiles
 Each level remembers its own gameplay settings. Open the panel in a level and use **Save** or **Reset level** on the Live page; edits also save by themselves when you close the panel, restart the level, finish it or leave it. **Reset level** deletes that level's profile and puts the default back, after a second tap. Levels without a profile use your default settings, which are what you have set outside a level. Levels are identified by their level ID and classic/platformer flag, not their name; levels saved on the device have their own ID space, and a level with no ID uses a hash of its level data. Profiles are kept in the mod's saved data. The **Saved** tab in the panel lists every saved level with its trigger CPS. Delete one with two taps on **Delete**, or remove every saved level with two taps on **Clear all**. Deleting the level you are in resets it to the default settings; the default stays as you set it.
 
 ## Languages
 Pick the language in the mod's **Language** setting under **General**: English, Portuguese (Brazil), Spanish, Russian, German, French, Italian, Polish or Turkish. The panel, tutorial, notifications, CPS label and the updater (offer card, download screen and restart countdown) use it. The change is picked up the next time the panel looks at its settings (open panel rebuilds itself within 0.1 s; a closed panel uses it when opened again).
 
-English is the default and keeps Geometry Dash's own fonts, so its look is unchanged. Other languages use the bundled Noto Sans bitmap fonts, which carry accents, Cyrillic and Turkish letters. The updater's buttons and labels follow the same setting. Geode's own settings window stays in English because its labels use ASCII-only fonts. If a saved profile name or level name has letters outside Latin, Latin Extended-A and Cyrillic, those letters fall back to blanks in the bundled font.
+English is the default. Every language uses the bundled Inter bitmap fonts, which carry Latin, Latin Extended-A, Cyrillic, Turkish letters and symbols. The updater's buttons and labels follow the same setting. Geode's own settings window stays in English because its labels use ASCII-only fonts. If a saved profile name or level name has letters outside the bundled glyph set, those letters fall back to blanks.
 
 ## Releases and the updater
 The in-game updater reads your latest GitHub release. For it to offer an update, publish a release whose tag is newer than the installed version (for example `v2.0.1`) and attach the files `lumin.altflow.geode` and `lumin.altflow-2.2081.geode` to it. The update offer card shows the version line and, when the release has them, its notes in a small scroll box above **Later** and **Update**. The offer, the download screen and the restart countdown share one graphene-gray card with one anodized-violet mark: a short rule at the top left, the big figure and the progress fill. The download figure and bar glide to each new value, and the countdown bar drains smoothly through 3, 2 and 1 before the game restarts. `src/updater.cpp` stands alone: delete that file and the mod builds without the updater.
@@ -72,10 +80,10 @@ The tutorial pointer is rendered from [Bibata Cursor](https://github.com/ful1e5/
 
 ## Checks you can run on a computer
 ```
-c++ -std=c++20 tests/assist_test.cpp && ./a.out     # prints: assist_test: ok
-c++ -std=c++20 tests/theme_test.cpp && ./a.out      # prints: theme_test: ok
-c++ -std=c++20 tests/christmas_test.cpp -o christmas_test && ./christmas_test   # prints: christmas_test: ok
-c++ -std=c++20 tests/localization_test.cpp -o localization_test && ./localization_test
+for t in assist update profiles theme christmas side_icons ship wave input; do
+  g++ -std=c++20 -Wall -Wextra -Werror tests/${t}_test.cpp -o /tmp/${t}_test && /tmp/${t}_test
+done
+g++ -std=c++20 -Wall -Wextra -Werror -DGEODE_MOD_ID='"lumin.altflow"' tests/localization_test.cpp -o /tmp/localization_test && /tmp/localization_test
 python3 tools/preflight.py
 python3 tools/check_package.py path/to/the/built.geode
 ```

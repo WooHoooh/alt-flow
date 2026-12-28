@@ -8,32 +8,57 @@
 namespace aa {
 
 // Watches your presses and releases (seconds) and decides when you are spamming.
+//
+// The history holds more than the four presses the trigger uses. That gives the hand-back
+// check a few more intervals to work with, so one late or early click does not make the
+// assist hold on too long or let go too soon. Nothing here waits for extra clicks beyond the
+// trigger count: the takeover still happens on the same press.
 struct Detector {
-    double times[4] = {};
+    static constexpr int kHistory = 8; // recent press timestamps, newest at kHistory - 1
+    static constexpr int kHolds = 4;    // recent complete hold durations
+    double times[kHistory] = {};
     int count = 0;
     double lastRelease = -1e9;
-    double holds[4] = {};   // how long you recently held each click
+    double holds[kHolds] = {}; // how long you recently held each click
     int holdN = 0;
-    double eager = 1.3;     // how long to wait for your next click, in click intervals (0 = the original fixed 1.5 intervals)
+    bool holdOpen = false; // true between a press and its matching release
+    double eager = 1.3; // how long to wait for your next click, in click intervals (0 = the original fixed 1.5 intervals)
 
     void press(double t) {
-        std::copy(times + 1, times + 4, times);
-        times[3] = t;
-        count = std::min(count + 1, 4);
+        if (!std::isfinite(t)) return;
+        if (count > 0) {
+            if (t <= times[kHistory - 1]) return; // duplicate or out-of-order press: do not double-count it
+            if (t - times[kHistory - 1] > 0.6) { // a pause starts a fresh rhythm
+                count = 0;
+                holdN = 0;
+                std::fill(holds, holds + kHolds, 0.0);
+            }
+        }
+        std::copy(times + 1, times + kHistory, times);
+        times[kHistory - 1] = t;
+        count = std::min(count + 1, kHistory);
+        holdOpen = true;
     }
 
     void release(double t) {
-        if (count > 0 && t >= times[3] && t - times[3] < 0.3) holds[holdN++ & 3] = t - times[3];
-        lastRelease = t;
+        if (!std::isfinite(t)) return;
+        // Only a release that follows an accepted press is a real hold. A stray or duplicate
+        // release must not overwrite the hold history (it would stretch the held hand-back).
+        if (holdOpen && count > 0 && t >= times[kHistory - 1] && t - times[kHistory - 1] < 0.3) {
+            holds[holdN++ & (kHolds - 1)] = t - times[kHistory - 1];
+            holdOpen = false;
+        }
+        if (holdOpen && count > 0 && t >= times[kHistory - 1]) holdOpen = false;
+        if (t > lastRelease) lastRelease = t;
     }
 
-    double last() const { return times[3]; }
+    double last() const { return times[kHistory - 1]; }
 
     // presses per second over your last `n` presses (fewer if that's all there is, at least 2)
     double rate(int n = 4) const {
         int k = std::min(n, count);
         if (k < 2) return 0.0;
-        double span = times[3] - times[4 - k];
+        double span = times[kHistory - 1] - times[kHistory - k];
         return span > 0.0 ? (k - 1) / span : 0.0;
     }
 
@@ -45,24 +70,26 @@ struct Detector {
 
     // Still spamming? Judged from your own rhythm, so a steady spammer gets control back quickly
     // and a shaky one isn't cut off mid-spam. Never waits longer than the trigger speed allows.
-    //  - button up: you stopped once your next click is overdue (`eager` x your longest recent click
-    //    interval, counted from your last press)
-    //  - button held: you stopped once it has been down clearly longer than you usually hold a click
-    // Until it has seen a few clicks (or with eager = 0) it uses 1.5 click intervals.
+    //  - button up: you stopped once your next click is overdue (`eager` x your typical recent
+    //    click interval, counted from your last press). The typical interval is the median of the
+    //    recent gaps, so one late click cannot stretch the wait for the rest of the spam.
+    //  - button held: you stopped once it has been down clearly longer than your longest recent
+    //    hold, so a deliberate longer hold still works.
+    // With eager = 0 it uses the original fixed rule.
     bool alive(double now, double trigger) const {
-        if (count == 0) return false;
+        if (count == 0 || !std::isfinite(now)) return false;
         double r = rate();
         double limit = 1.5 / trigger;
         if (eager <= 0.0) {
             // original rule
         } else if (lastRelease > last()) {
-            double interval = longestInterval();
+            double interval = typicalInterval();
             if (interval > 0.0) {
                 double due = std::max(last() + eager * interval + 0.008, lastRelease + 0.04);
                 return now <= due && now - lastRelease <= limit;
             }
         } else {
-            double usual = std::max(std::max(holds[0], holds[1]), std::max(holds[2], holds[3]));
+            double usual = maxHold();
             if (r > 0.0 && usual > 0.0) return now - last() <= std::min({limit, std::max(0.04, (eager + 0.2) * usual + 0.008), 1.4 / r + 0.01});
         }
         double gap = r > 0.0 ? std::clamp(1.5 / r, 0.05, limit) : limit;
@@ -72,16 +99,32 @@ struct Detector {
     void reset() {
         count = 0;
         lastRelease = -1e9;
-        std::fill(holds, holds + 4, 0.0);
+        std::fill(holds, holds + kHolds, 0.0);
         holdN = 0;
+        holdOpen = false;
     }
 
 private:
-    // the longest gap between two of your last few presses (0 until there are two)
-    double longestInterval() const {
-        double m = 0.0;
-        for (int i = 4 - count + 1; i < 4; ++i) m = std::max(m, times[i] - times[i - 1]);
-        return m;
+    // Median of the last few click intervals (at least one). A single late click is ignored
+    // instead of stretching the wait for the rest of the spam.
+    double typicalInterval() const {
+        double gaps[kHistory - 1] = {};
+        int n = 0;
+        int keep = std::min(count, 5); // last four intervals at most
+        for (int i = kHistory - keep + 1; i < kHistory; ++i) {
+            double gap = times[i] - times[i - 1];
+            if (gap > 0.0) gaps[n++] = gap;
+        }
+        if (n == 0) return 0.0;
+        std::sort(gaps, gaps + n);
+        return (n & 1) ? gaps[n / 2] : (gaps[n / 2 - 1] + gaps[n / 2]) * 0.5;
+    }
+
+    // Longest recent hold: a deliberate longer hold is allowed, and a pause clears old holds.
+    double maxHold() const {
+        double longest = 0.0;
+        for (double hold : holds) longest = std::max(longest, hold);
+        return longest;
     }
 };
 
@@ -91,17 +134,37 @@ struct Rhythm {
     unsigned releaseAt = 0;
     bool held = false;
     double carry = 0.0; // what rounding the hold to whole ticks left over, paid back on the next clicks
+    unsigned lastTick = 0;
+    bool haveTick = false;
 
     void start(unsigned tick) {
         nextPress = tick;
         held = false;
         carry = 0.0;
+        lastTick = tick;
+        haveTick = true;
     }
 
     // +1 press, -1 release, 0 nothing, for this tick. `holdFraction` of each period is held,
     // always at least one tick pressed and one released so every click registers.
-    // With `dither` the rounding error carries over, so the average hold is exact however few ticks a click has.
-    int step(unsigned tick, double period, double holdFraction, bool dither = false) {
+    // With `dither` (the default) the rounding error carries over, so the average hold is exact
+    // however few ticks a click has. Pass false only for a fixed integer-rounded hold.
+    int step(unsigned tick, double period, double holdFraction, bool dither = true) {
+        if (!haveTick) {
+            lastTick = tick;
+            haveTick = true;
+        }
+        if (tick < lastTick) { // tick clock restarted or rolled back: release a stale hold and re-anchor
+            lastTick = tick;
+            nextPress = static_cast<double>(tick) + 1.0; // start fresh on the next tick so the first period is full
+            carry = 0.0;
+            if (held) {
+                held = false;
+                return -1;
+            }
+            return 0;
+        }
+        lastTick = tick;
         if (held && tick >= releaseAt) {
             held = false;
             return -1;
@@ -401,14 +464,20 @@ struct TickClock {
     unsigned tick0 = 0;
     double time0 = 0.0, last = 0.0;
     bool have = false;
+    unsigned lastTick = 0;
 
     void observe(unsigned tick, double t) {
-        if (!have || t - last > 0.25 || tick < tick0) { // first look, a pause or a restart: begin a new stretch
+        if (!std::isfinite(t)) return;
+        // First look, a pause, a backwards wall clock, or any tick rollback: begin a new stretch.
+        // Checking lastTick catches a rollback even when it stays above the old sample origin.
+        if (!have || t < last || t - last > 0.25 || tick < lastTick || tick < tick0) {
             tick0 = tick;
             time0 = last = t;
+            lastTick = tick;
             have = true;
             return;
         }
+        lastTick = tick;
         last = t;
         if (t - time0 < 0.75) return;
         double rate = (tick - tick0) / (t - time0);
@@ -421,7 +490,8 @@ struct TickClock {
 
 // How many clicks the assist really sent in the last second, to show on the panel.
 struct RateMeter {
-    double times[64] = {};
+    static constexpr int kMaxClicks = 128; // plenty of headroom above the 60 CPS setting
+    double times[kMaxClicks] = {};
     int count = 0, next = 0;
     double began = 0.0;
 
@@ -432,8 +502,8 @@ struct RateMeter {
 
     void click(double t) {
         times[next] = t;
-        next = (next + 1) % 64;
-        count = std::min(count + 1, 64);
+        next = (next + 1) % kMaxClicks;
+        count = std::min(count + 1, kMaxClicks);
     }
 
     double rate(double t) const {

@@ -683,12 +683,215 @@ void testSteerRepeatable() {
     check(a.y == b.y, "the same clicks fly the same path every time");
 }
 
+// ---- alternating engine reliability ----
+
+void testDetectorReliability() {
+    { // a duplicate or backwards timestamp must not count as another click
+        aa::Detector d;
+        d.press(0.0);
+        d.press(0.0);
+        d.press(0.1);
+        check(d.count == 2, "a duplicate press timestamp is ignored");
+        check(!d.spamming(8, 3), "a duplicate press does not trigger the takeover");
+        d.press(0.05); // out of order
+        check(d.count == 2, "an out-of-order press is ignored");
+    }
+    { // a pause clears stale history, so the next click does not immediately trigger
+        aa::Detector d;
+        d.press(0.0);
+        d.release(0.05);
+        d.press(0.1);
+        d.release(0.15);
+        d.press(0.2);
+        d.press(1.0);
+        check(d.count == 1, "a pause starts a fresh press history");
+        check(!d.spamming(8, 3), "a click after a pause does not reuse old presses");
+        checkNear(d.rate(), 0.0, 0.001, "rate is still zero after a pause");
+    }
+    { // a deliberate longer hold still works, but holding far too long hands back
+        aa::Detector d;
+        d.press(0.0);
+        d.release(0.05);
+        d.press(0.1);
+        d.release(0.15);
+        d.press(0.2);
+        d.release(0.25);
+        d.press(0.4);
+        check(d.alive(0.45, 10.0), "a usual hold is still alive");
+        check(!d.alive(0.50, 10.0), "a hold held far too long hands back");
+    }
+    { // a single late click in older history does not stretch the wait for the next click
+        aa::Detector d;
+        d.press(0.0);
+        d.press(0.1);
+        d.press(0.2);
+        d.press(0.5); // one 300 ms gap
+        d.press(0.6);
+        d.press(0.7);
+        d.press(0.8);
+        d.release(0.82);
+        check(d.alive(0.93, 8.0), "still alive within the typical next-click window");
+        check(!d.alive(0.95, 8.0), "one late click does not delay hand-back");
+    }
+    { // a stray release must not add a hold sample or stretch the held hand-back
+        aa::Detector d;
+        d.press(0.0);
+        d.release(0.05);
+        check(d.holdN == 1, "a real hold is recorded");
+        d.release(0.06); // stray release while up
+        d.press(0.10);
+        d.release(0.15);
+        d.release(0.16); // stray release right after a real one
+        check(d.holdN == 2, "stray releases do not overwrite the hold history");
+        checkNear(d.holds[0], 0.05, 0.0001, "the first real hold is unchanged");
+        checkNear(d.holds[1], 0.05, 0.0001, "the second real hold is unchanged");
+    }
+    { // pauses and fast re-taps restore a clean trigger
+        aa::Detector d;
+        for (int i = 0; i < 4; ++i) {
+            d.press(i * 0.1);
+            d.release(i * 0.1 + 0.05);
+        }
+        check(d.spamming(8, 3), "steady 10 cps spam triggers");
+        d.reset();
+        check(d.count == 0 && d.rate() == 0.0, "reset clears the detector");
+        d.press(2.0);
+        d.press(2.05);
+        d.press(2.1);
+        check(d.spamming(8, 3), "three fast clicks after reset trigger");
+    }
+}
+
+void testRhythmSpeedsAndHolds() {
+    for (int cps : {8, 15, 20, 45, 60}) {
+        aa::Rhythm r;
+        r.start(0);
+        double period = 240.0 / cps;
+        int presses = 0, releases = 0;
+        int held = 0;
+        bool down = false;
+        for (unsigned tick = 0; tick < 240; ++tick) {
+            int action = r.step(tick, period, 0.5);
+            if (action > 0) {
+                check(!down, "a press never happens while already held");
+                down = true;
+                ++presses;
+            }
+            else if (action < 0) {
+                check(down, "a release always follows a press");
+                down = false;
+                ++releases;
+            }
+            if (down) ++held;
+        }
+        check(presses >= cps - 1 && presses <= cps + 1, "click rate matches the requested CPS at every speed");
+        check(releases == presses || (down && releases + 1 == presses), "every press is released again at every speed");
+        checkNear(double(held) / 240.0, 0.5, 0.06, "hold share stays near half at every speed");
+    }
+}
+
+void testRhythmLagAndRollback() {
+    { // a long frame gap must not burst clicks to catch up
+        aa::Rhythm r;
+        r.start(0);
+        check(r.step(0, 12.0, 0.5) == 1, "the first click starts on its tick");
+        std::vector<unsigned> presses, releases;
+        bool down = true;
+        for (unsigned tick = 1000; tick <= 1240; ++tick) {
+            int action = r.step(tick, 12.0, 0.5);
+            if (action > 0) {
+                check(!down, "no double press after a lag");
+                down = true;
+                presses.push_back(tick);
+            }
+            else if (action < 0) {
+                check(down, "no stray release after a lag");
+                down = false;
+                releases.push_back(tick);
+            }
+        }
+        check(!presses.empty() && presses.front() == 1001, "the first press after a lag starts the new grid");
+        for (size_t i = 1; i < presses.size(); ++i) check(presses[i] - presses[i - 1] >= 12, "presses after a lag keep the period, never burst");
+        check(presses.size() >= 19 && presses.size() <= 21, "20 cps resumes after a long lag");
+        check(releases.size() >= presses.size() && releases.size() <= presses.size() + 1, "presses and releases stay paired after a lag");
+    }
+    { // a tick rollback releases a stale hold and resumes cleanly on the new ticks
+        aa::Rhythm r;
+        r.start(100);
+        check(r.step(100, 12.0, 0.5) == 1, "press before a tick rollback");
+        check(r.step(101, 12.0, 0.5) == 0, "hold before a tick rollback");
+        check(r.step(10, 12.0, 0.5) == -1, "a backwards tick releases the stale hold");
+        std::vector<unsigned> presses;
+        bool down = false;
+        for (unsigned tick = 11; tick <= 130; ++tick) {
+            int action = r.step(tick, 12.0, 0.5);
+            if (action > 0) {
+                check(!down, "no double press after a tick rollback");
+                down = true;
+                presses.push_back(tick);
+            }
+            else if (action < 0) {
+                check(down, "clean releases after a tick rollback");
+                down = false;
+            }
+        }
+        check(presses.size() >= 9 && presses.size() <= 11, "20 cps resumes after a tick rollback");
+        for (size_t i = 1; i < presses.size(); ++i) check(presses[i] - presses[i - 1] == 12, "press spacing stays exact after a tick rollback");
+    }
+}
+
+void testTickClockReliability() {
+    { // normal 240 tps stays exactly on 240
+        aa::TickClock c;
+        c.observe(0, 0.0);
+        for (int i = 1; i <= 10; ++i) c.observe(static_cast<unsigned>(24 * i), i * 0.1);
+        checkNear(c.tps, 240.0, 0.001, "240 ticks a second is read exactly");
+    }
+    { // physics bypass at 480 tps is learned without overshooting
+        aa::TickClock c;
+        for (int i = 0; i <= 30; ++i) c.observe(static_cast<unsigned>(48 * i), i * 0.1);
+        check(c.tps > 450.0 && c.tps < 500.0, "480 ticks a second is learned from the game");
+    }
+    { // a rollback that stays above the old sample origin is still detected
+        aa::TickClock c;
+        for (int i = 0; i <= 8; ++i) c.observe(static_cast<unsigned>(24 * i), i * 0.1);
+        c.observe(100, 0.9); // below last tick (192), above tick0 (0 or 0)
+        checkNear(c.tps, 240.0, 0.001, "a misframed rollback does not corrupt the tick rate");
+        for (int i = 0; i <= 9; ++i) c.observe(static_cast<unsigned>(100 + 24 * i), 0.9 + i * 0.1);
+        checkNear(c.tps, 240.0, 0.001, "the tick clock recovers cleanly after a rollback");
+    }
+}
+
+void testRateMeterAccuracy() {
+    aa::RateMeter m;
+    m.reset(0.0);
+    for (int i = 0; i < 20; ++i) m.click(i * 0.05);
+    checkNear(m.rate(0.4), 0.0, 0.001, "the sent-rate meter waits half a second before reporting");
+    checkNear(m.rate(1.0), 20.0, 0.01, "the sent-rate meter reports 20 clicks a second");
+
+    aa::RateMeter wrap;
+    wrap.reset(0.0);
+    for (int i = 0; i < 80; ++i) wrap.click(i * 0.05);
+    checkNear(wrap.rate(4.0), 20.0, 0.01, "the sent-rate meter stays accurate after its ring wraps");
+    checkNear(wrap.rate(5.0), 0.0, 0.01, "the sent-rate meter drops old clicks after one second");
+
+    aa::RateMeter fast;
+    fast.reset(0.0);
+    for (int i = 0; i < 120; ++i) fast.click(i / 120.0);
+    checkNear(fast.rate(1.0), 120.0, 0.01, "the sent-rate meter keeps more than 64 clicks in its ring");
+}
+
 } // namespace
 
 int main() {
     testDetector();
+    testDetectorReliability();
     testRhythm();
     testRhythmDither();
+    testRhythmSpeedsAndHolds();
+    testRhythmLagAndRollback();
+    testTickClockReliability();
+    testRateMeterAccuracy();
     testLeveler();
     testTiltHold();
     testTiltStep();

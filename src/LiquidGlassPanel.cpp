@@ -138,7 +138,8 @@ CCGLProgram* buildProgram(char const* vertex, char const* fragment, char const* 
     }
     // Cocos 2.x logs a compile error but its init and link calls still report success in a
     // release build, so read the shader logs and GL's link status here. Without this a broken
-    // shader looks ready, draws nothing, and the flat fallback never shows.
+    // shader looks ready, draws nothing, and the flat fallback never shows. The logs are
+    // autoreleased strings; copy them so they stay valid through link().
     char const* vertexLog = program->vertexShaderLog();
     char const* fragmentLog = program->fragmentShaderLog();
     std::string vertexMessage = vertexLog ? vertexLog : "";
@@ -753,7 +754,7 @@ void LiquidGlassPanel::rebuildFlat() {
 
 void LiquidGlassPanel::draw() {
     if (m_shapes.empty()) {
-        if (m_flatNode) m_flatNode->setVisible(false);
+        if (m_flatNode && m_flatNode->isVisible()) m_flatNode->setVisible(false);
         return;
     }
     if (!glass::ready()) {
@@ -765,7 +766,7 @@ void LiquidGlassPanel::draw() {
         if (m_flatDirty || surfaceChanged) {
             rebuildFlat();
         }
-        m_flatNode->setVisible(true);
+        if (!m_flatNode->isVisible()) m_flatNode->setVisible(true);
         return;
     }
 
@@ -801,6 +802,9 @@ void LiquidGlassPanel::draw() {
     ccGLBindTexture2D(g_backdropTexture->getName());
     ccGLBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     ccGLEnableVertexAttribs(kCCVertexAttribFlag_Position);
+    // All shapes share one CPU quad attribute stream. No other GL call in this loop binds a
+    // buffer, so unbind once instead of once per surface per frame.
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
 
     CCPoint localPointer = g_pointer.x > -1e5f ? convertToNodeSpace(g_pointer) : CCPoint{-1e6f, -1e6f};
     CCPoint localPress = g_pressPoint.x > -1e5f ? convertToNodeSpace(g_pressPoint) : CCPoint{-1e6f, -1e6f};
@@ -852,8 +856,7 @@ void LiquidGlassPanel::draw() {
         g_lensProgram->setUniformLocationWith2f(g_lens.borderRG, shape.border.r, shape.border.g);
         g_lensProgram->setUniformLocationWith2f(g_lens.borderBA, shape.border.b, shape.border.a);
         GLfloat const quad[8] = {x, y, x + w, y, x, y + h, x + w, y + h};
-        // The pointers below are CPU memory, so no buffer object may be bound.
-        glBindBuffer(GL_ARRAY_BUFFER, 0);
+        // The attribute pointer is CPU memory and ARRAY_BUFFER is already unbound above.
         glVertexAttribPointer(kCCVertexAttrib_Position, 2, GL_FLOAT, GL_FALSE, 0, quad);
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     }

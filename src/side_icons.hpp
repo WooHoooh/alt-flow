@@ -13,7 +13,7 @@
 
 namespace aa::icons {
 
-constexpr int kCount = 6;
+constexpr int kCount = 7;
 constexpr float kGridHalf = 8.f; // the icon grid runs from -8 to 8 around its centre
 constexpr float kStroke = 1.7f;  // one stroke width for every icon, in grid units
 constexpr float kBox = 17.6f;    // the raster box, with room for the stroke and the AA edge
@@ -119,6 +119,13 @@ inline float distance(int icon, float x, float y) {
             pts[n++] = {0.f, peakY};
             pts[n++] = {-x, bot};
             return strokePath(p, pts, n, r);
+        }
+        case 5: { // Stats: a baseline and three rounded bars of rising height
+            float d = stroke(p, {{-6.4f, -5.2f}, {6.4f, -5.2f}}, r);
+            d = std::min(d, roundBox(p, {-4.1f, -2.3f}, 1.6f, 3.0f, 1.2f));
+            d = std::min(d, roundBox(p, {0.f, -0.7f}, 1.6f, 4.6f, 1.2f));
+            d = std::min(d, roundBox(p, {4.1f, 0.45f}, 1.6f, 5.75f, 1.2f));
+            return d;
         }
         default: { // Winter: a six-arm snowflake, two branches on every arm, and a small hub
             float d = disc(p, {0.f, 0.f}, 1.1f);

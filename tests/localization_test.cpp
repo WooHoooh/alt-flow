@@ -116,6 +116,8 @@ void testText() {
     }
     check(std::string_view(aa::text(aa::Lang::English, aa::TextId::TabLive)) == "Live", "English keeps the Live tab name");
     check(std::string_view(aa::text(aa::Lang::English, aa::TextId::TabSaved)) == "Saved", "English keeps the Saved tab name");
+    check(std::string_view(aa::text(aa::Lang::English, aa::TextId::TabStats)) == "Stats", "English names the diagnostics tab Stats");
+    check(std::string_view(aa::text(aa::Lang::Russian, aa::TextId::TabStats)) != "Stats", "Russian translates the Stats tab name");
     check(std::string_view(aa::text(aa::Lang::Russian, aa::TextId::TabLive)) != "Live", "Russian translates the Live tab name");
     check(std::string_view(aa::text(aa::Lang::German, aa::TextId::TabSaved)) != "Saved", "German translates the Saved tab name");
     check(std::string_view(aa::text(aa::Lang::English, aa::TextId::TutQuickTourTitle)) == "Quick tour", "English keeps the tutorial opening title");

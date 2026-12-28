@@ -9,6 +9,7 @@ inline char const* textTurkish(TextId id) {
         case TextId::TabModes: return "Modlar";
         case TextId::TabWave: return "Dalga";
         case TextId::TabSaved: return "Kayıtlı";
+        case TextId::TabStats: return "Veri";
         case TextId::TabWinter: return "Kış";
         case TextId::On: return "Açık";
         case TextId::Off: return "Kapalı";
@@ -63,6 +64,26 @@ inline char const* textTurkish(TextId id) {
         case TextId::PathClimbing: return "Tırmanış";
         case TextId::PathFalling: return "Düşüş";
 
+        case TextId::DiagTapInterval: return "Dokunma aralığı";
+        case TextId::DiagConsistency: return "Tutarlılık";
+        case TextId::DiagHoldTime: return "Basılı tutma";
+        case TextId::DiagShipDrift: return "Gemi kayması";
+        case TextId::DiagOutputRate: return "Çıkış CPS";
+        case TextId::DiagWaveSteer: return "Dalga yönü";
+        case TextId::DiagHandBack: return "Geri verme";
+        case TextId::DiagTipsTitle: return "Okumalar hakkında";
+        case TextId::DiagTipPlay: return "Sayılar oynarken güncellenir.";
+        case TextId::DiagTipDashes: return "Yeterli veri olunca bir değer görünür.";
+        case TextId::DiagTapCount: return "{} dokunuş";
+        case TextId::DiagJitterValue: return "sapma {:.1f} ms";
+        case TextId::DiagTargetCps: return "hedef {:.1f} CPS";
+        case TextId::DiagNeedTaps: return "birkaç kez dokun";
+        case TextId::DiagInactive: return "şu an etkin değil";
+        case TextId::DiagHoldHint: return "ortalama basış";
+        case TextId::DiagDriftHint: return "0 = hedef yükseklik";
+        case TextId::DiagWaveHint: return "basış / eğim";
+        case TextId::DiagHandBackHint: return "geri verme süresi";
+
         case TextId::SavedLevels: return "Kayıtlı seviyeler ({})";
         case TextId::ClearAll: return "Tümünü sil";
         case TextId::Sure: return "Emin misin?";
@@ -77,6 +98,7 @@ inline char const* textTurkish(TextId id) {
         case TextId::HintModes: return "Sadece seçtiğin modlarda çalışır.";
         case TextId::HintWave: return "Daha uzun tut tırman, kısa tut düş.";
         case TextId::HintSaved: return "Kayıtlı seviyeler bu cihazda kalır.";
+        case TextId::HintStats: return "Veriler dokundukça dolar. Yeterli veri olunca bir değer görünür.";
         case TextId::HintWaveControl: return "Doğrudan sen yönlendir: uzun tut tırman, kısa tut düş.";
         case TextId::HintWaveAuto: return "Düz yüksekliği korur, Yukarı ve Aşağı eğer.";
         case TextId::HintActive: return "Spamı bırak veya düğmeyi tut, kontrol geri gelsin.";
@@ -132,8 +154,8 @@ inline char const* textTurkish(TextId id) {
         case TextId::TutReplayText: return "Bu turu yeniden görmek için\nistediğin an ?'a dokun.";
         case TextId::TutMoveTitle: return "Paneli taşı";
         case TextId::TutMoveText: return "Tur bitince noktaları veya\nkartın boş bir yerini sürükle,\npaneli taşı.";
-        case TextId::TutPagesTitle: return "Beş sayfa";
-        case TextId::TutPagesText: return "Canlı, Hız, Modlar, Dalga\nve Kayıtlı. Sayfayı değiştirmek\niçin birine dokun.";
+        case TextId::TutPagesTitle: return "Sayfalar";
+        case TextId::TutPagesText: return "Canlı, Hız, Modlar, Dalga,\nKayıtlı ve Veri. Sayfayı\ndeğiştirmek için birine dokun.";
         case TextId::TutLiveTitle: return "Canlı";
         case TextId::TutLiveText: return "Oynarken CPS'in. Asist\naçıkken yeşile döner ve\nonun hızını gösterir.";
         case TextId::TutActivityTitle: return "Etkinlik";

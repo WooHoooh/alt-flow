@@ -9,6 +9,7 @@ inline char const* textSpanish(TextId id) {
         case TextId::TabModes: return "Modos";
         case TextId::TabWave: return "Onda";
         case TextId::TabSaved: return "Guardados";
+        case TextId::TabStats: return "Datos";
         case TextId::TabWinter: return "Invierno";
         case TextId::On: return "Activo";
         case TextId::Off: return "Inactivo";
@@ -63,6 +64,26 @@ inline char const* textSpanish(TextId id) {
         case TextId::PathClimbing: return "Subiendo";
         case TextId::PathFalling: return "Bajando";
 
+        case TextId::DiagTapInterval: return "Intervalo de toque";
+        case TextId::DiagConsistency: return "Consistencia";
+        case TextId::DiagHoldTime: return "Tiempo pulsado";
+        case TextId::DiagShipDrift: return "Deriva de nave";
+        case TextId::DiagOutputRate: return "CPS enviados";
+        case TextId::DiagWaveSteer: return "Dirección de onda";
+        case TextId::DiagHandBack: return "Vuelta de control";
+        case TextId::DiagTipsTitle: return "Sobre las lecturas";
+        case TextId::DiagTipPlay: return "Los números cambian mientras juegas.";
+        case TextId::DiagTipDashes: return "Un valor aparece cuando hay datos suficientes.";
+        case TextId::DiagTapCount: return "{} toques";
+        case TextId::DiagJitterValue: return "oscilación {:.1f} ms";
+        case TextId::DiagTargetCps: return "meta {:.1f} CPS";
+        case TextId::DiagNeedTaps: return "pulsa unas veces";
+        case TextId::DiagInactive: return "inactivo ahora";
+        case TextId::DiagHoldHint: return "tiempo medio pulsado";
+        case TextId::DiagDriftHint: return "0 = altura objetivo";
+        case TextId::DiagWaveHint: return "retención / inclinación";
+        case TextId::DiagHandBackHint: return "tiempo en devolver";
+
         case TextId::SavedLevels: return "Niveles guardados ({})";
         case TextId::ClearAll: return "Borrar todo";
         case TextId::Sure: return "¿Seguro?";
@@ -77,6 +98,7 @@ inline char const* textSpanish(TextId id) {
         case TextId::HintModes: return "Solo actúa en los modos que elijas.";
         case TextId::HintWave: return "Mantén más para subir, menos para bajar.";
         case TextId::HintSaved: return "Los niveles guardados quedan en este dispositivo.";
+        case TextId::HintStats: return "Las estadísticas se llenan al pulsar. Un valor aparece cuando hay datos suficientes.";
         case TextId::HintWaveControl: return "Tú guías directo: mantén más para subir, menos para bajar.";
         case TextId::HintWaveAuto: return "Nivel mantiene la altura, Subir y Bajar la inclinan.";
         case TextId::HintActive: return "Deja de spamear o mantén el botón para recuperar el control.";
@@ -132,8 +154,8 @@ inline char const* textSpanish(TextId id) {
         case TextId::TutReplayText: return "Toca ? cuando quieras\npara ver este tour otra vez.";
         case TextId::TutMoveTitle: return "Mover el panel";
         case TextId::TutMoveText: return "Tras el tour, arrastra los puntos\no una parte vacía de la tarjeta\npara mover el panel.";
-        case TextId::TutPagesTitle: return "Cinco páginas";
-        case TextId::TutPagesText: return "Vivo, Ritmo, Modos, Onda\ny Guardados. Toca una para\ncambiar de página.";
+        case TextId::TutPagesTitle: return "Páginas";
+        case TextId::TutPagesText: return "Vivo, Ritmo, Modos, Onda,\nGuardados y Datos. Toca una\npara cambiar de página.";
         case TextId::TutLiveTitle: return "Vivo";
         case TextId::TutLiveText: return "Tus CPS mientras juegas.\nSe pone verde y muestra la\nvelocidad de la asistencia.";
         case TextId::TutActivityTitle: return "Actividad";

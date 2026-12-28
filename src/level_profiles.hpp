@@ -47,6 +47,24 @@ struct ProfileValues {
     bool operator==(ProfileValues const&) const = default;
 };
 
+// Keep a profile serialisable even if a caller hands over a value outside the ranges in
+// mod.json. Without this, an out-of-range value would be written to saved data and then ignored
+// (falling back to a built-in default) the next time the profile file is read.
+inline ProfileValues sanitizeValues(ProfileValues v) {
+    v.trigger = std::clamp(v.trigger, 3, 30);
+    v.hold = std::clamp(v.hold, 10, 90);
+    v.cpsShip = std::clamp(v.cpsShip, 2, 60);
+    v.cpsWave = std::clamp(v.cpsWave, 2, 60);
+    v.cpsUfo = std::clamp(v.cpsUfo, 2, 60);
+    v.cpsSwing = std::clamp(v.cpsSwing, 2, 60);
+    v.targetCps = std::clamp(v.targetCps, 2, 60);
+    v.waveAngle = std::clamp(v.waveAngle, 5, 35);
+    if (v.handBack != "quick" && v.handBack != "original") v.handBack = "quick";
+    if (v.rhythm != "fixed" && v.rhythm != "match your speed") v.rhythm = "fixed";
+    if (v.wavePath != "straight" && v.wavePath != "up" && v.wavePath != "down") v.wavePath = "straight";
+    return v;
+}
+
 struct LevelProfile {
     std::string key; // stable identity: level ID / type, or a hash of the level data; never only a name
     std::string name;
@@ -85,6 +103,17 @@ inline bool parseOneOf(std::string& out, std::string_view text, std::initializer
         }
     }
     return false;
+}
+
+inline bool isKnownField(std::string_view field) {
+    for (int i = 0; i < kProfileModeCount; ++i) {
+        if (field == kProfileModeKeys[i]) return true;
+    }
+    return field == "enabled" || field == "trigger-cps" || field == "quick-start" ||
+           field == "hand-back" || field == "go-straight" || field == "rhythm" ||
+           field == "hold-percent" || field == "cps-ship" || field == "cps-wave" ||
+           field == "cps-ufo" || field == "cps-swing" || field == "target-cps" ||
+           field == "wave-control" || field == "wave-path" || field == "wave-angle";
 }
 
 inline bool applyField(ProfileValues& values, std::string_view field, std::string_view text) {
@@ -248,7 +277,7 @@ public:
     ProfileValues const& defaults() const { return m_defaults; }
     bool hasDefaults() const { return m_hasDefaults; }
     void setDefaults(ProfileValues values) {
-        m_defaults = std::move(values);
+        m_defaults = sanitizeValues(std::move(values));
         m_hasDefaults = true;
     }
 
@@ -261,6 +290,7 @@ public:
         if (profile.key.empty() || profile.key.size() > 96) return false;
         if (!m_levels.contains(profile.key) && m_levels.size() >= kMaxProfiles) return false;
         profile.name = cleanProfileName(profile.name);
+        profile.values = sanitizeValues(std::move(profile.values));
         std::string key = profile.key;
         m_levels.insert_or_assign(std::move(key), std::move(profile));
         return true;
@@ -280,16 +310,16 @@ public:
 
     std::string serialize() const {
         std::string out;
-        out.reserve(256 + m_levels.size() * 460);
+        out.reserve(256 + m_levels.size() * 640);
         out += "version=1\n";
-        appendVersion(out, "default", m_defaults);
+        appendVersion(out, "default", sanitizeValues(m_defaults));
         for (auto const& [key, profile] : m_levels) {
             std::string prefix = "level." + detail::escapeKey(key);
             out += prefix;
             out += ".name=";
             out += detail::escapeText(profile.name);
             out += '\n';
-            appendVersion(out, prefix, profile.values);
+            appendVersion(out, prefix, sanitizeValues(profile.values));
         }
         return out;
     }
@@ -302,7 +332,15 @@ public:
             return ProfileStore{};
         };
 
+        // The byte cap applies to the stored file, including any byte-order mark.
         if (text.empty() || text.size() > kMaxText) return reject();
+        // Accept a UTF-8 byte-order mark at the start (some editors add one) without treating it
+        // as part of the first key.
+        if (text.size() >= 3 && static_cast<unsigned char>(text[0]) == 0xEF &&
+            static_cast<unsigned char>(text[1]) == 0xBB && static_cast<unsigned char>(text[2]) == 0xBF) {
+            text.remove_prefix(3);
+        }
+        if (text.empty()) return reject();
         if (text.back() != '\n') return reject(); // a saved file always ends with a newline
 
         struct Pending {
@@ -346,6 +384,11 @@ public:
             auto rawKey = detail::unescape(rest.substr(0, dot));
             auto field = rest.substr(dot + 1);
             if (rawKey.empty() || rawKey.size() > 96) return reject();
+
+            // An unknown future field for a level that has no real profile yet must not count
+            // against the 128-profile limit: otherwise a newer file with extra metadata could
+            // make this version reject every profile. Known fields still go through the limit.
+            if (!pending.contains(rawKey) && field != "name" && !detail::isKnownField(field)) continue;
             if (!pending.contains(rawKey) && pending.size() >= kMaxProfiles) return reject();
 
             auto& p = pending[rawKey];

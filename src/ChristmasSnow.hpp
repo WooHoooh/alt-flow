@@ -44,6 +44,9 @@ private:
     snow::SnowSystem m_sim;
     std::vector<float> m_vertices; // kMaxParticles * 6 vertices * 9 floats, sized once in init
     int m_vertexCount = 0;
+    bool m_verticesDirty = true; // rebuild the vertex stream after apply() or a state change
+    float m_builtTime = -1.f;    // simulation time the cached vertex stream was built for
+    int m_builtCount = -1;       // pool size the cached vertex stream was built for
     cocos2d::CCDrawNode* m_fallback = nullptr; // shown only when the shader is unavailable
 };
 

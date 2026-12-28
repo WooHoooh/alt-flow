@@ -230,6 +230,133 @@ void testClearAll() {
           "a cleared store still saves and loads its defaults");
 }
 
+void testAllGamemodeSettingsRoundTrip() {
+    aa::ProfileValues normal;
+    normal.enabled = false;
+    normal.trigger = 17;
+    normal.quickStart = true;
+    normal.handBack = "original";
+    normal.goStraight = false;
+    normal.rhythm = "match your speed";
+    normal.hold = 65;
+    normal.cpsShip = 33;
+    normal.cpsWave = 44;
+    normal.cpsUfo = 22;
+    normal.cpsSwing = 28;
+    normal.targetCps = 19;
+    normal.waveControl = true;
+    normal.wavePath = "down";
+    normal.waveAngle = 35;
+    normal.modes = {true, false, true, false, true, true, false, false};
+
+    aa::ProfileValues level = normal;
+    level.enabled = true;
+    level.trigger = 5;
+    level.quickStart = false;
+    level.handBack = "quick";
+    level.goStraight = true;
+    level.rhythm = "fixed";
+    level.hold = 25;
+    level.cpsShip = 12;
+    level.cpsWave = 9;
+    level.cpsUfo = 7;
+    level.cpsSwing = 6;
+    level.targetCps = 14;
+    level.waveControl = false;
+    level.wavePath = "up";
+    level.waveAngle = 10;
+    level.modes = {false, true, false, true, false, false, true, true};
+
+    aa::ProfileStore store;
+    store.setDefaults(normal);
+    check(store.put({"id-42-p", "Mode settings", level}), "save a profile with every gamemode setting");
+
+    bool ok = false;
+    auto loaded = aa::ProfileStore::parse(store.serialize(), ok);
+    check(ok, "the full gamemode settings file reads back");
+    check(loaded.defaults() == normal, "every default gamemode setting survives the round trip");
+    auto* profile = loaded.find("id-42-p");
+    check(profile != nullptr, "the full gamemode profile is present");
+    check(profile && profile->values == level, "every per-mode toggle, CPS and wave setting survives the round trip");
+}
+
+void testValuesAreSanitizedBeforeSaving() {
+    aa::ProfileValues bad;
+    bad.trigger = 999;
+    bad.hold = 0;
+    bad.cpsShip = 1;
+    bad.cpsWave = 99;
+    bad.cpsUfo = -4;
+    bad.cpsSwing = 61;
+    bad.targetCps = 2;
+    bad.waveAngle = 100;
+    bad.handBack = "turbo";
+    bad.rhythm = "whatever";
+    bad.wavePath = "left";
+
+    aa::ProfileStore store;
+    store.setDefaults(bad);
+    auto const& d = store.defaults();
+    check(d.trigger == 30 && d.hold == 10 && d.cpsShip == 2 && d.cpsWave == 60 && d.cpsUfo == 2 &&
+              d.cpsSwing == 60 && d.targetCps == 2 && d.waveAngle == 35,
+          "out-of-range numbers are clamped when defaults are stored");
+    check(d.handBack == "quick" && d.rhythm == "fixed" && d.wavePath == "straight",
+          "unknown choices fall back to valid defaults when stored");
+
+    aa::ProfileValues badLevel = bad;
+    badLevel.trigger = -5;
+    badLevel.cpsShip = 500;
+    check(store.put({"id-7-c", "Bad values", badLevel}), "save a level whose values were out of range");
+    auto* saved = store.find("id-7-c");
+    check(saved && saved->values.trigger == 3 && saved->values.cpsShip == 60,
+          "out-of-range level values are clamped before saving");
+
+    // Even a value mutated through the non-const defaults() view is written in a readable range.
+    store.defaults().trigger = 0;
+    bool ok = false;
+    auto loaded = aa::ProfileStore::parse(store.serialize(), ok);
+    check(ok, "a store with invalid values still serializes to a readable file");
+    check(loaded.defaults().trigger == 3, "serialize sanitizes values it writes");
+    auto* reread = loaded.find("id-7-c");
+    check(reread && reread->values.trigger == 3 && reread->values.cpsShip == 60,
+          "the saved level values read back clamped instead of turning into built-in defaults");
+}
+
+void testBomAndCrlf() {
+    std::string text = "\xEF\xBB\xBFversion=1\r\ndefault.trigger-cps=12\r\n"
+                       "level.id-9-c.name=One%20Level\r\nlevel.id-9-c.trigger-cps=20\r\n";
+    bool ok = false;
+    auto loaded = aa::ProfileStore::parse(text, ok);
+    check(ok, "a UTF-8 BOM and CRLF line endings are accepted");
+    check(loaded.hasDefaults() && loaded.defaults().trigger == 12, "the BOM does not corrupt the version or default line");
+    auto* profile = loaded.find("id-9-c");
+    check(profile && profile->name == "One Level" && profile->values.trigger == 20, "the level after a BOM is readable");
+
+    auto onlyBom = aa::ProfileStore::parse("\xEF\xBB\xBF", ok);
+    check(!ok && onlyBom.size() == 0, "a BOM with no content is still rejected");
+
+    std::string overCap = "\xEF\xBB\xBF";
+    overCap += std::string(aa::ProfileStore::kMaxText - 2, 'a');
+    ok = true;
+    auto over = aa::ProfileStore::parse(overCap, ok);
+    check(!ok && over.size() == 0, "the BOM counts toward the stored file byte cap");
+}
+
+void testFutureFieldsDoNotUseProfileSlots() {
+    std::string text = "version=1\n";
+    for (int i = 0; i < 200; ++i) {
+        text += "level.future-" + std::to_string(i) + "-c.new-metadata=ignored\n";
+    }
+    text += "level.id-50-c.name=Real level\nlevel.id-50-c.trigger-cps=11\n";
+    bool ok = false;
+    auto loaded = aa::ProfileStore::parse(text, ok);
+    check(ok, "unknown future fields on unseen keys do not reject the file");
+    check(loaded.size() == 1, "only the real profile is stored");
+    auto* profile = loaded.find("id-50-c");
+    check(profile && profile->name == "Real level" && profile->values.trigger == 11,
+          "the real profile next to future metadata is intact");
+}
+
 void testCap() {
     aa::ProfileStore store;
     store.setDefaults(values(8, true, "straight"));
@@ -256,6 +383,10 @@ int main() {
     testUpdateDoesNotOverwriteAnother();
     testInvalid();
     testCleanNames();
+    testAllGamemodeSettingsRoundTrip();
+    testValuesAreSanitizedBeforeSaving();
+    testBomAndCrlf();
+    testFutureFieldsDoNotUseProfileSlots();
     testLimits();
     testClearAll();
     testCap();

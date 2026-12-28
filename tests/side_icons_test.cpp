@@ -100,6 +100,16 @@ void testLivePrompt() {
     check(aa::icons::distance(0, 3.5f, -5.2f) < 0.f, "the cursor line is drawn");
 }
 
+// The Stats icon is a baseline with three rising bars, with open space above the short bar.
+void testStatsBars() {
+    check(aa::icons::distance(5, 0.f, -5.2f) < 0.f, "the Stats baseline is drawn");
+    check(aa::icons::distance(5, -4.1f, -2.3f) < 0.f, "the short Stats bar is drawn");
+    check(aa::icons::distance(5, 0.f, -0.7f) < 0.f, "the middle Stats bar is drawn");
+    check(aa::icons::distance(5, 4.1f, 0.45f) < 0.f, "the tall Stats bar is drawn");
+    check(aa::icons::distance(5, -4.1f, 4.0f) > 0.f, "there is open space above the short Stats bar");
+    check(aa::icons::distance(5, 6.2f, 5.0f) > 0.f, "the Stats icon is not a boxed frame");
+}
+
 // The sliders icon cuts a clean gap in the rail around each handle.
 void testSliderGap() {
     float dRail = aa::icons::distance(2, -6.5f, 4.5f); // left rail of the top slider
@@ -116,6 +126,7 @@ int main() {
     testSizes();
     testIcons();
     testLivePrompt();
+    testStatsBars();
     testSliderGap();
 
     if (g_failed) {

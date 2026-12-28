@@ -102,7 +102,7 @@ void ChristmasDecor::apply(bool lights, bool decor, bool animate) {
 }
 
 void ChristmasDecor::step(float dt) {
-    if (!m_animate) return; // frozen: apply() already drew the still frame
+    if (!m_animate || (!m_lights && !m_decor)) return; // frozen or nothing to animate
     float span = std::min(std::max(dt, 0.f), .05f);
     if (span <= 0.f) return;
     m_time += span;

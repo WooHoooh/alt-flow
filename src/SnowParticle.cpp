@@ -182,6 +182,8 @@ void SnowSystem::spawnSlot(int index, bool anywhere, bool preAged) {
     if (spin > 0.f && random01() < 0.5f) spin = -spin;
     p.rotationSpeed = spin;
     p.rotation = random01() * kTwoPi;
+    p.rotationCos = std::cos(p.rotation);
+    p.rotationSin = std::sin(p.rotation);
     p.phase = random01() * kTwoPi;
     p.twinklePhase = random01() * kTwoPi;
 
@@ -212,6 +214,8 @@ void SnowSystem::respawnAtTop(SnowParticle& p) {
     p.y = m_height + spawnMargin(p) + random01() * kSpawnBandShare * m_height;
     p.life = 0.f;
     p.rotation = random01() * kTwoPi;
+    p.rotationCos = std::cos(p.rotation);
+    p.rotationSin = std::sin(p.rotation);
     p.phase = random01() * kTwoPi;
     p.twinklePhase = random01() * kTwoPi;
     p.pushX = 0.f;
@@ -290,21 +294,25 @@ void SnowSystem::update(float dt) {
         // Pointer push: a bounded velocity that eases toward "away from the pointer" inside the
         // radius and toward zero outside it, so it decays when the pointer leaves and cannot
         // build up.
-        float targetX = 0.f;
-        float targetY = 0.f;
-        if (m_pointerActive) {
-            const float dx = p.x - m_pointerX;
-            const float dy = p.y - m_pointerY;
-            const float d2 = dx * dx + dy * dy;
-            if (d2 < radiusSq && d2 > 1e-6f) {
-                const float d = std::sqrt(d2);
-                const float push = kPointerMaxPush * (1.f - d / kPointerRadius);
-                targetX = dx / d * push;
-                targetY = dy / d * push;
+        // With no pointer and no leftover push, the eased value stays exactly zero. Skip
+        // the per-particle vector math in that common case.
+        if (m_pointerActive || p.pushX != 0.f || p.pushY != 0.f) {
+            float targetX = 0.f;
+            float targetY = 0.f;
+            if (m_pointerActive) {
+                const float dx = p.x - m_pointerX;
+                const float dy = p.y - m_pointerY;
+                const float d2 = dx * dx + dy * dy;
+                if (d2 < radiusSq && d2 > 1e-6f) {
+                    const float d = std::sqrt(d2);
+                    const float push = kPointerMaxPush * (1.f - d / kPointerRadius);
+                    targetX = dx / d * push;
+                    targetY = dy / d * push;
+                }
             }
+            p.pushX += (targetX - p.pushX) * pushBlend;
+            p.pushY += (targetY - p.pushY) * pushBlend;
         }
-        p.pushX += (targetX - p.pushX) * pushBlend;
-        p.pushY += (targetY - p.pushY) * pushBlend;
 
         const SnowKind kind = static_cast<SnowKind>(p.kind);
         const float fall = std::max(0.f, p.baseFall * m_fallScale * p.velocityScale);
@@ -313,9 +321,13 @@ void SnowSystem::update(float dt) {
         p.vy = -fall + p.pushY;
         p.x += p.vx * dt;
         p.y += p.vy * dt;
-        p.rotation += p.rotationSpeed * dt;
-        if (p.rotation >= kTwoPi) p.rotation -= kTwoPi;
-        else if (p.rotation < 0.f) p.rotation += kTwoPi;
+        if (p.rotationSpeed != 0.f) {
+            p.rotation += p.rotationSpeed * dt;
+            if (p.rotation >= kTwoPi) p.rotation -= kTwoPi;
+            else if (p.rotation < 0.f) p.rotation += kTwoPi;
+            p.rotationCos = std::cos(p.rotation);
+            p.rotationSin = std::sin(p.rotation);
+        }
 
         p.size = p.baseSize * m_sizeScale;
         const float fade = std::clamp(p.life / kFadeInSeconds, 0.f, 1.f);

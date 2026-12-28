@@ -9,6 +9,7 @@ inline char const* textRussian(TextId id) {
         case TextId::TabModes: return "Режимы";
         case TextId::TabWave: return "Волна";
         case TextId::TabSaved: return "Сохран.";
+        case TextId::TabStats: return "Стат.";
         case TextId::TabWinter: return "Зима";
         case TextId::On: return "Вкл";
         case TextId::Off: return "Выкл";
@@ -63,6 +64,26 @@ inline char const* textRussian(TextId id) {
         case TextId::PathClimbing: return "Подъём";
         case TextId::PathFalling: return "Спуск";
 
+        case TextId::DiagTapInterval: return "Интервал нажатий";
+        case TextId::DiagConsistency: return "Стабильность";
+        case TextId::DiagHoldTime: return "Время удержания";
+        case TextId::DiagShipDrift: return "Снос корабля";
+        case TextId::DiagOutputRate: return "Частота CPS";
+        case TextId::DiagWaveSteer: return "Курс волны";
+        case TextId::DiagHandBack: return "Возврат";
+        case TextId::DiagTipsTitle: return "О показателях";
+        case TextId::DiagTipPlay: return "Числа обновляются во время игры.";
+        case TextId::DiagTipDashes: return "Значение появится, когда данных станет достаточно.";
+        case TextId::DiagTapCount: return "{} нажатий";
+        case TextId::DiagJitterValue: return "разброс {:.1f} мс";
+        case TextId::DiagTargetCps: return "цель {:.1f} CPS";
+        case TextId::DiagNeedTaps: return "нажмите пару раз";
+        case TextId::DiagInactive: return "сейчас неактивно";
+        case TextId::DiagHoldHint: return "среднее удержание";
+        case TextId::DiagDriftHint: return "0 = нужная высота";
+        case TextId::DiagWaveHint: return "удержание / наклон";
+        case TextId::DiagHandBackHint: return "время до возврата";
+
         case TextId::SavedLevels: return "Сохранено ({})";
         case TextId::ClearAll: return "Очистить всё";
         case TextId::Sure: return "Точно?";
@@ -77,6 +98,7 @@ inline char const* textRussian(TextId id) {
         case TextId::HintModes: return "Работает только в выбранных режимах.";
         case TextId::HintWave: return "Держите дольше — вверх, короче — вниз.";
         case TextId::HintSaved: return "Сохранения остаются на этом устройстве.";
+        case TextId::HintStats: return "Статистика растёт при нажатиях. Значение появится, когда данных станет достаточно.";
         case TextId::HintWaveControl: return "Вы ведёте сами: держите дольше — вверх, короче — вниз.";
         case TextId::HintWaveAuto: return "Ровно держит высоту, Вверх и Вниз наклоняют.";
         case TextId::HintActive: return "Хватит спамить или зажмите кнопку, чтобы вернуть контроль.";
@@ -132,8 +154,8 @@ inline char const* textRussian(TextId id) {
         case TextId::TutReplayText: return "Нажмите ? в любой момент,\nчтобы пройти тур снова.";
         case TextId::TutMoveTitle: return "Двигать панель";
         case TextId::TutMoveText: return "После тура тяните за точки\nили пустое место карточки,\nчтобы двигать панель.";
-        case TextId::TutPagesTitle: return "Пять страниц";
-        case TextId::TutPagesText: return "Живое, Темп, Режимы, Волна\nи Сохран. Нажмите, чтобы\nсменить страницу.";
+        case TextId::TutPagesTitle: return "Страницы";
+        case TextId::TutPagesText: return "Живое, Темп, Режимы, Волна,\nСохран. и Стат. Нажмите,\nчтобы сменить страницу.";
         case TextId::TutLiveTitle: return "Живое";
         case TextId::TutLiveText: return "Ваши CPS в игре. Становятся\nзелёными и показывают темп\nассиста, когда он включён.";
         case TextId::TutActivityTitle: return "Журнал";
