@@ -384,7 +384,8 @@ int autoTilt(Mode m) {
 // +1 climbing, -1 falling, 0 level. Only for the display: the motion comes from the pulse train.
 // With flipped gravity, holding moves the wave down on screen, so the sign is reversed.
 int steerDir(PlayerObject* p) {
-    double d = g_wave.duty(now());
+    // Use the last measured hold share, so the path display stays stable while the game is paused.
+    double d = g_wave.requestedHoldShare();
     int dir = d > 0.56 ? 1 : d < 0.44 ? -1 : 0;
     return p && p->m_isUpsideDown ? -dir : dir;
 }
@@ -417,7 +418,12 @@ int stepAssist(PlayerObject* p, unsigned tick, double t) {
     double up = p->m_isUpsideDown ? -1.0 : 1.0;
     if (mode != Ship || !g_cfg.straight) g_ship.reset();
     // Controllable wave: your own clicks set the target hold share and the pulse train follows it.
-    if (mode == Wave && g_cfg.waveControl) return g_wave.step(tick, t, period, g_down);
+    if (mode == Wave && g_cfg.waveControl) {
+        double x = p->getPositionX();
+        double y = p->getPositionY();
+        g_wave.observeMotion(x, y, up, g_down); // optional readings only; they never change clicks
+        return g_wave.step(tick, t, period, g_down);
+    }
     g_wave.pause(); // any other mode uses the automatic paths below
     int tilt = autoTilt(mode);
     if (tilt != g_prevTilt) { // a new tilt, or the end of one: carry on from where the wave is now
@@ -495,7 +501,7 @@ aa::LiveView aa::liveView() {
             if (dir != 0) v.path = aa::text(g_cfg.language, dir > 0 ? aa::TextId::PathClimbing : aa::TextId::PathFalling);
             if (m == Wave && g_cfg.waveControl) {
                 v.calib.waveReady = true;
-                v.calib.waveHold = g_wave.duty(t);
+                v.calib.waveHold = g_wave.requestedHoldShare(); // last stepped value, stable while paused
                 v.calib.waveSlope = g_wave.requestedScreenSlope(p->m_isUpsideDown ? -1.0 : 1.0);
             }
             if (m == Ship && g_cfg.straight && g_ship.valid()) {
