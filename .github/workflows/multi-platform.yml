@@ -36,6 +36,24 @@ jobs:
           g++ -std=c++20 -Wall -Wextra -Werror tests/assist_test.cpp -o assist_test
           ./assist_test
 
+      - name: Check the ship assist
+        shell: bash
+        run: |
+          g++ -std=c++20 -Wall -Wextra -Werror tests/ship_test.cpp -o ship_test
+          ./ship_test
+
+      - name: Check the controllable wave
+        shell: bash
+        run: |
+          g++ -std=c++20 -Wall -Wextra -Werror tests/wave_test.cpp -o wave_test
+          ./wave_test
+
+      - name: Check the input tracker and calibration
+        shell: bash
+        run: |
+          g++ -std=c++20 -Wall -Wextra -Werror tests/input_test.cpp -o input_test
+          ./input_test
+
       - name: Check the updater
         shell: bash
         run: |
