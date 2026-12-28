@@ -16,7 +16,7 @@
 1. **Context7:** Always check Geode SDK documentation (`geode-sdk/docs`) before writing `$modify` hooks, `WebRequest` calls, `geode::TextInput`, or Geode v6 APIs (`asp::fs`, reworked keybinds, z-order touch priority) to ensure exact syntax across v5 and v6.
 2. **DeepWiki:** Query `geode-sdk/geode` or indexed open-source Geode mods to inspect cross-platform architecture, Cocos2d-x node setups, and iOS JIT-less compatibility patterns.
 3. **Exa:** Search public GitHub repositories for real-world C++ Geode/Cocos2d-x code examples and `.github/workflows` matrix setups when DeepWiki lacks coverage.
-4. **Perplexity:** Use only for recent Geometry Dash patch notes, platform-specific compiler error lookups, or community troubleshooting.
+4. **Tavily:** Use for recent Geometry Dash patch notes, platform-specific compiler error lookups, and community troubleshooting.
 5. **GitHub:** Keep commits clean and verify `mod.json`, `CMakeLists.txt`, and GitHub Actions workflow files remain aligned across all target platforms before pushing.
 
 ## Cross-Platform & iOS JIT-less Coding Standards
