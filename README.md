@@ -1,6 +1,6 @@
 # Alt Flow
 
-A Geode mod for Geometry Dash 2.2091 and 2.2081: spam the jump button fast enough and it takes over at a steady rate (ship, wave, ufo and swing can fly level, a ship uses predictive Ship Assist 2.0, and a wave can climb or fall at the angle you pick or steer directly with your clicks). Targets Windows, macOS, iOS (JIT and JIT-less), Android 64-bit (ARM64) and Android 32-bit (ARMv7).
+A Geode mod for Geometry Dash 2.2091 and 2.2081: spam the jump button fast enough and it takes over at a steady rate (ship, wave, ufo and swing see slopes, blocks, spikes and saws coming and time their clicks to fly around them, and a wave can climb or fall at the angle you pick or steer directly with your clicks). Targets Windows, macOS, iOS (JIT and JIT-less), Android 64-bit (ARM64) and Android 32-bit (ARMv7).
 
 ## Get the .geode (GitHub Actions)
 1. Put these files in your repo, replacing the old ones. The workflows are `.github/workflows/multi-platform.yml` (build) and `.github/workflows/release.yml` (tag releases).
@@ -34,53 +34,50 @@ The names matter: the in-game update downloads `releases/latest/download/lumin.a
 
 Open the panel from the Alt Flow logo in the pause menu (drag it wherever you like) or F5 on PC. F7 turns the assist on or off on PC.
 
-## Panel themes
-Pick the look on the **Theme** row inside the panel, under the tabs:
-- **Classic** - the original flat dark card.
-- **Frosted Glass** - translucent surfaces over a GPU blur of the paused game, with soft highlights, borders and rounded corners.
-- **Liquid Glass** - the same GPU blur, bent through a refractive lens at the edge of every surface (the refraction and distortion are unchanged).
-- **Christmas** - the Christmas Wonderland theme: the same GPU glass in deep emerald and champagne gold, with a garland of warm fairy lights, gold ornaments, holly, a quiet ribbon, gentle glints and animated snowfall inside the card. Pick its glass look (**Liquid** or **Frosted**) under **Glass** on the **Winter** page; choosing Christmas while a glass theme is active carries that look over.
+## The panel
+The panel is made with [Afterflow UI](https://github.com/prsevend/afterflow-ui), the free UI kit of the Afterflow team. A copy is in `external/afterflow-ui`, and `src/panel.cpp` holds the pages:
+- **Live** - the on/off switch, your CPS, what the assist is doing and an activity feed.
+- **Speed** - trigger CPS, hold, hand-back and the CPS for each gamemode. **Recommended** puts them back.
+- **Modes** - where it helps, and how the wave flies.
+- **Saved** - save or reset this level, and every level with its own settings.
+- **Stats** - live readings of your tapping.
+- **Settings** - 22 themes, panel size, language, animations, CPS on screen, updates, keys, the quick tour, Geode's settings window and a reset.
 
-The change applies right away, even with the panel open. The choice is saved automatically and restored after a restart. Small switches and round buttons frost to the panel colour so their labels stay readable. The theme is not in the mod's settings and is not saved per level: it describes the panel, not how a level is played. If you used the old **Glass** setting, pick **Frosted Glass** or **Liquid Glass** once.
+The theme and the animations switch are saved on the device and are not part of a level profile.
 
-## Christmas Wonderland
-The **Winter** tab appears while the Christmas theme is picked. It holds the snow and decoration controls:
-- **Snowfall** and **Snow motion**: turn the snow off, or hold it still in place.
-- **Gentle / Classic / Heavy / Blizzard**: four intensity presets. They scale flake count, falling speed and wind, and change smoothly while flakes already on screen keep falling.
-- **Glass**: Liquid or Frosted glass under the Christmas styling.
-- **Density, Fall speed, Wind, Flake size, Opacity, Quality**: fine tuning, with Quality at Low, Medium or High. If the panel stays clearly below 26 fps, the snow drops one quality step for that session without changing the saved setting.
-- **Fairy lights** and **Decorations**: the garland, bulbs and crown star, and the ornaments, ribbon, holly and glints.
-
-Every value is saved at once in the mod's saved data, comes back after a restart, and is not part of a level profile or the mod's Geode settings.
-
-The snowfall is native C++ inside the card: a fixed pool of up to 400 flakes in five kinds (tiny distant snow, soft flakes, large foreground flakes, six-arm crystals and occasional glowing flakes), delta-time motion, smooth wind that drifts and reverses, per-flake sway and spin, fade-in and recycling, and a gentle pointer push from mouse hover on desktop or the last touch on a phone. Wind and sway never need a pointer, so phones get the same effect. Snow is drawn in one batched GPU call with no textures and no per-frame allocations, clipped to the rounded card so it never covers controls or gameplay. If a device's shader cannot build, flat flakes are drawn instead. Both glass themes and Classic are untouched when Christmas is not picked.
-
-The glass lens maths follows [OverShifted/LiquidGlass](https://github.com/OverShifted/LiquidGlass) (MIT); see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+The copy of the kit has a few additions over the original: fonts for other languages, Geode 5 support, a status text that can change while the panel is open, sliders that can be moved from outside, and a callback when a key is picked.
 
 ## Stats page
-Open the **Stats** page in the panel (the bar-chart icon on the left; in the Christmas theme, **Winter** follows it). It shows live calibration readings from your play: tap interval and tap count, consistency and jitter, average hold time, ship drift from the target height, output CPS against target, controllable-wave hold share and slope, average hand-back delay, and a short note on placeholders. Each card shows `--` until enough data exists and the page refreshes while it is open.
+Open the **Stats** page in the panel (the bar-chart icon on the left). It shows live calibration readings from your play: tap interval and tap count, consistency and jitter, average hold time, ship drift from the target height, output CPS against target, controllable-wave hold share and slope, average hand-back delay, and a short note on placeholders. Each card shows a dash until enough data exists and the page refreshes while it is open.
 
-## Ship Assist 2.0 and wave control
-**Go straight** in the ship now uses a predictive controller: it measures the ship's acceleration while you fly, respects the about-two-tick input delay, supports normal and mini ships and flipped gravity, and resets its target after portals, respawns and teleports. It follows changes to CPS, tick rate, size and gravity without a jump.
+## The pilot
+In the wave, ship, ufo and swing the clicks come from `src/pilot.hpp`. A few times a second it reads the walls ahead (slopes, blocks, spikes and saws, from `src/terrain.hpp`), simulates click patterns against them for the next 200 physics steps (0.83 seconds) and follows the best one that touches nothing. In the open it keeps the height you started at; between walls it keeps its distance.
 
+- It never clicks faster than the CPS you set, unless nothing slower survives. Then it goes up to 60 CPS for that part.
+- With **Go straight** off, or with **Controllable wave**, your rhythm or your steering stays in charge. A guard looks ahead, and the pilot only takes over while those clicks would leave no way out.
+- **Dodge walls** on the Speed page switches the walls off, so it only keeps its height.
+- The movement rules were measured in the game, normal and mini. If the player is not where the plan says, it plans again at once.
+- What it does not know yet: a speed, size or gamemode portal ahead only counts once you are through it, and moving objects are seen where they are now, not where they will be.
+
+It was tested on [Looping](https://gdbrowser.com/147957317) (ID 147957317), a 3x mini wave spam challenge made of slopes.
+
+## Wave control
 **Controllable wave** reads the real share of each click you hold accurately up to 60 CPS, uses whole pulses at low Wave CPS, cleanly handles clock rollbacks and duplicate input, and reports the requested hold share and screen slope on the Stats page.
 
 ## Level profiles
-Each level remembers its own gameplay settings. Open the panel in a level and use **Save** or **Reset level** on the Live page; edits also save by themselves when you close the panel, restart the level, finish it or leave it. **Reset level** deletes that level's profile and puts the default back, after a second tap. Levels without a profile use your default settings, which are what you have set outside a level. Levels are identified by their level ID and classic/platformer flag, not their name; levels saved on the device have their own ID space, and a level with no ID uses a hash of its level data. Profiles are kept in the mod's saved data. The **Saved** tab in the panel lists every saved level with its trigger CPS. Delete one with two taps on **Delete**, or remove every saved level with two taps on **Clear all**. Deleting the level you are in resets it to the default settings; the default stays as you set it.
+Each level remembers its own gameplay settings. Open the panel in a level and use **Save** or **Reset level** on the Saved page; edits also save by themselves when you close the panel, restart the level, finish it or leave it. **Reset level** deletes that level's profile and puts the default back, after a question. Levels without a profile use your default settings, which are what you have set outside a level. Levels are identified by their level ID and classic/platformer flag, not their name; levels saved on the device have their own ID space, and a level with no ID uses a hash of its level data. Profiles are kept in the mod's saved data. The **Saved** tab in the panel lists every saved level with its trigger CPS. Delete one with its trash button, or remove every saved level with **Clear all**; both ask first. Deleting the level you are in resets it to the default settings; the default stays as you set it.
 
 ## Languages
-Pick the language in the mod's **Language** setting under **General**: English, Portuguese (Brazil), Spanish, Russian, German, French, Italian, Polish or Turkish. The panel, tutorial, notifications, CPS label and the updater (offer card, download screen and restart countdown) use it. The change is picked up the next time the panel looks at its settings (open panel rebuilds itself within 0.1 s; a closed panel uses it when opened again).
+Pick the language on the **Settings** page of the panel, or in the mod's **Language** setting: English, Portuguese (Brazil), Spanish, Russian, German, French, Italian, Polish or Turkish. The panel, tutorial, notifications, CPS label and the updater (offer card, download screen and restart countdown) use it. The change is picked up the next time the panel looks at its settings (open panel rebuilds itself within 0.1 s; a closed panel uses it when opened again).
 
-English is the default. Every language uses the bundled Inter bitmap fonts, which carry Latin, Latin Extended-A, Cyrillic, Turkish letters and symbols. The updater's buttons and labels follow the same setting. Geode's own settings window stays in English because its labels use ASCII-only fonts. If a saved profile name or level name has letters outside the bundled glyph set, those letters fall back to blanks.
+English is the default. In the panel, English and Spanish use the fonts of Afterflow UI (Poppins and Montserrat). The other languages, and everything outside the panel, use the bundled Inter bitmap fonts, which carry Latin, Latin Extended-A, Cyrillic, Turkish letters and symbols. The updater's buttons and labels follow the same setting. Geode's own settings window stays in English because its labels use ASCII-only fonts. If a saved profile name or level name has letters outside the bundled glyph set, those letters fall back to blanks.
 
 ## Releases and the updater
 The in-game updater reads your latest GitHub release. For it to offer an update, publish a release whose tag is newer than the installed version (for example `v2.0.1`) and attach the files `lumin.altflow.geode` and `lumin.altflow-2.2081.geode` to it. The update offer card shows the version line and, when the release has them, its notes in a small scroll box above **Later** and **Update**. The offer, the download screen and the restart countdown share one graphene-gray card with one anodized-violet mark: a short rule at the top left, the big figure and the progress fill. The download figure and bar glide to each new value, and the countdown bar drains smoothly through 3, 2 and 1 before the game restarts. `src/updater.cpp` stands alone: delete that file and the mod builds without the updater.
 
-The tutorial pointer is rendered from [Bibata Cursor](https://github.com/ful1e5/Bibata_Cursor) (modern `left_ptr`, GPL-3.0); see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). It leaves a short motion-blur trail while it glides between steps.
-
 ## Checks you can run on a computer
 ```
-for t in assist update profiles theme christmas side_icons ship wave input; do
+for t in assist pilot update profiles wave input; do
   g++ -std=c++20 -Wall -Wextra -Werror tests/${t}_test.cpp -o /tmp/${t}_test && /tmp/${t}_test
 done
 g++ -std=c++20 -Wall -Wextra -Werror -DGEODE_MOD_ID='"lumin.altflow"' tests/localization_test.cpp -o /tmp/localization_test && /tmp/localization_test

@@ -1,3 +1,17 @@
+# v2.16.0
+- **It sees walls now.** In the wave, ship, ufo and swing, Alt Flow looks 0.8 seconds ahead for slopes, blocks, spikes and saws and times every click so you fly around them. It got through the slope spam challenge Looping, where the old version died at 4%.
+- **New click engine** for all four flying modes. It simulates the game's own movement and picks the smoothest clicks that survive. It keeps to your CPS and only clicks faster where nothing slower gets through.
+- **Dodge walls** on the Speed page turns the look-ahead off. It also protects a fixed rhythm (Go straight off) and Controllable wave: those keep flying your way and are only corrected when they would hit something.
+- **Takes over at the portal.** If you are already spamming when a portal puts you into a mode it helps in, it no longer waits for more clicks.
+- **New panel, made with Afterflow UI.** Six tidy pages: Live, Speed, Modes, Saved, Stats and Settings. The wave now sits on the Modes page.
+- **A real settings page.** Theme, panel size, language, animations, CPS on screen, updates and both keys can be changed right in the panel, and one button resets everything.
+- **22 themes**, five of them with snow. They replace Classic, Frosted, Liquid and Christmas, together with the Winter page. If you used Christmas, you get the new Christmas theme.
+- **Sliders with - and +**, so a value is quick to find and still easy to set exactly.
+- **Clear questions** before anything is deleted or reset, instead of tapping twice.
+- **Shorter tour** that turns the pages for you. Replay it on the Settings page.
+- The panel now opens in the middle of the screen and can no longer be dragged.
+- **Fixed level profiles while paused.** Pausing dropped the profile of the level, so settings changed in the pause menu were not saved for it and **Save** stored nothing.
+
 # v2.15.0
 - **Ship Assist 2.0.** The ship now predicts through its measured acceleration instead of only reacting to the height it already lost. It holds the starting height with less overshoot, handles normal and mini ships, upside-down gravity and upside-down portals, learns the real acceleration while you fly, and follows CPS, tick-rate and size changes without a jump. Teleports and respawns reset the target cleanly.
 - **More accurate controllable wave.** The wave reads your real hold share accurately up to 60 CPS, measures over a whole pulse at low Wave CPS, rejects duplicate and out-of-order input, starts a fresh timeline after a clock rollback, and covers whole pulses in its motion readings. Gravity and size changes start a clean measurement window instead of mixing old readings.

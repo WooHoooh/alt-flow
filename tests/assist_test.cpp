@@ -81,59 +81,6 @@ void testRhythmDither() {
     checkNear(double(held) / 240.0, .75, .05, "a 75% hold averages out over a second");
 }
 
-void testLeveler() {
-    aa::Leveler l;
-    l.start(100.0);
-    check(l.stepHold(100.0, 1.0, 10.0, 2) == 0, "level flight does not click");
-    check(l.stepHold(90.0, 1.0, 10.0, 2) == 1, "falling below the height presses the button");
-    check(l.stepHold(95.0, 1.0, 10.0, 2) == 0, "still below the height, so no new press");
-    check(l.stepHold(105.0, 1.0, 10.0, 2) == -1, "above the height releases the button");
-    // gravity flipped: below the height on screen now means going the wrong way
-    aa::Leveler f;
-    f.start(100.0);
-    check(f.stepHold(110.0, -1.0, 10.0, 2) == 1, "with flipped gravity the other way is up");
-}
-
-// How much of each click the tilt asks for. A normal wave rises k = 1 per unit of run.
-void testTiltHold() {
-    aa::Tilt t;
-    double climb = std::tan(30.0 * kPi / 180.0);
-    double shallow = std::tan(5.0 * kPi / 180.0);
-    checkNear(t.holdFraction(0.0, 1.0), .5, .001, "a level wave holds the button half the time");
-    check(t.holdFraction(climb, 1.0) > .6, "a climb holds the button for most of each click");
-    check(t.holdFraction(-climb, 1.0) < .4, "a fall lets go for most of each click");
-    check(t.holdFraction(climb, 1.0) > t.holdFraction(shallow, 1.0), "a steeper climb holds the button longer");
-    check(t.holdFraction(climb, -1.0) < .4, "upside down, climbing means letting go for most of each click");
-    check(t.holdFraction(100.0, 1.0) <= .88, "a very steep tilt is clamped, so every click still clicks");
-}
-
-// A wave flying the tilt, tick by tick: the wave is a simple integrator of the same kind GD uses,
-// so a test can see the trail the tilt's clicks actually leave.
-void testTiltStep() {
-    auto fly = [](double angle, int tiltSign, double up, int ticks) {
-        aa::Tilt tilt;
-        aa::Rhythm rhythm;
-        tilt.start(0.0, 0.0);
-        rhythm.start(0);
-        double slope = tiltSign * std::tan(angle * kPi / 180.0);
-        double x = 0.0, y = 0.0;
-        bool down = false;
-        for (unsigned tick = 0; tick < static_cast<unsigned>(ticks); ++tick) {
-            int action = aa::tiltStep(tilt, rhythm, down, tick, x, y, up, 16.0, slope);
-            if (action > 0) down = true;
-            if (action < 0) down = false;
-            x += 2.0;
-            y += (down ? 1.0 : -1.0) * 2.0 * up;
-        }
-        return y;
-    };
-
-    check(fly(30.0, 1, 1.0, 2400) > 40.0, "a climbing wave really does climb: the trail is not a guess");
-    check(fly(30.0, -1, 1.0, 2400) < -40.0, "a falling path takes the wave down");
-    checkNear(fly(30.0, 0, 1.0, 2400), 0.0, 8.0, "a level path does not walk the wave away");
-    check(fly(30.0, 1, -1.0, 2400) > 40.0, "upside down, climbing still lifts the wave on screen");
-}
-
 // Controllable wave: the target hold share is the share of your last click that your finger was down.
 void testControl() {
     auto tap = [](aa::Control& c, double t, double hold) {
@@ -438,121 +385,7 @@ void testControlEdgeBuffer() {
     }
 }
 
-// The old Controllable wave, exactly as it was before v2.6.0, kept as the reference to measure
-// against: hold share smoothed over clicks, three states with a 2-click streak, the fixed Wave
-// angle, the leveler while level, and the detector deciding the hand-back.
-struct OldControl {
-    double pressAt = -1.0, prevPress = -1.0;
-    double duty = 0.5;
-    bool have = false;
-    int state = 0, streak = 0;
-
-    void press(double t) {
-        if (pressAt >= 0.0 && t - pressAt > 0.6) {
-            pressAt = prevPress = -1.0;
-            duty = 0.5;
-            have = false;
-            state = streak = 0;
-        }
-        prevPress = pressAt;
-        pressAt = t;
-    }
-
-    void release(double t) {
-        if (pressAt < 0.0 || prevPress < 0.0) return;
-        double period = pressAt - prevPress, hold = t - pressAt;
-        if (period < 0.025 || period > 0.6 || hold < 0.0) return;
-        double u = std::clamp(hold / period, 0.0, 1.0);
-        duty = have ? duty * 0.65 + u * 0.35 : u;
-        have = true;
-        int target = state;
-        if (state == 0) target = duty > 0.62 ? 1 : duty < 0.38 ? -1 : 0;
-        else if (state == 1) target = duty < 0.56 ? (duty < 0.38 ? -1 : 0) : 1;
-        else target = duty > 0.44 ? (duty > 0.62 ? 1 : 0) : -1;
-        if (target == state) streak = 0;
-        else if (++streak >= 2) {
-            state = target;
-            streak = 0;
-        }
-    }
-};
-
-Run runOld(std::vector<Event> const& ev, double t1, double cps = 15.0, double tps = 240.0) {
-    aa::Detector det;
-    aa::Rhythm rhythm;
-    aa::Leveler leveler;
-    aa::Tilt tilt;
-    OldControl old;
-    bool active = false, down = false, userHeld = false;
-    int prevTilt = 0;
-    double x = 0.0, y = 0.0;
-    double const angle = 20.0; // the default Wave angle: the only climb or fall it could tilt to
-    auto slopeOf = [&](int s) { return s * std::tan(angle * 3.14159265358979323846 / 180.0); };
-    double period = tps / cps;
-    Run run;
-    size_t ei = 0;
-    unsigned end = static_cast<unsigned>(std::lround(t1 * tps));
-    for (unsigned tick = 0; tick < end; ++tick) {
-        double t = tick / tps;
-        while (ei < ev.size() && ev[ei].t <= t) {
-            Event const& e = ev[ei++];
-            if (e.down) {
-                userHeld = true;
-                det.press(e.t);
-                old.press(e.t);
-                if (!active && det.count >= 3 && det.rate(3) >= 8.0) {
-                    active = true;
-                    down = true;
-                    rhythm.start(tick);
-                    int s = old.state;
-                    prevTilt = s;
-                    rhythm.step(tick, period, s ? tilt.holdFraction(slopeOf(s), 1.0) : 0.5, s != 0);
-                    leveler.start(y);
-                    leveler.change(true);
-                    tilt.start(x, y);
-                }
-            } else {
-                userHeld = false;
-                det.release(e.t);
-                old.release(e.t);
-            }
-        }
-        if (active) {
-            if (!det.alive(t, 8.0)) {
-                active = false;
-                ++run.handedBack;
-                down = userHeld;
-            } else {
-                int s = old.state;
-                if (s != prevTilt) {
-                    if (s == 0) leveler.start(y);
-                    else tilt.start(x, y);
-                    prevTilt = s;
-                }
-                int action = 0;
-                if (s) {
-                    if (rhythm.held != down) {
-                        rhythm.held = down;
-                        rhythm.releaseAt = tick;
-                    }
-                    action = aa::tiltStep(tilt, rhythm, down, tick, x, y, 1.0, period, slopeOf(s));
-                } else {
-                    leveler.held = down;
-                    int half = std::max(1, static_cast<int>(std::lround(period / 2)));
-                    action = leveler.stepHold(y, 1.0, 1.0, half);
-                }
-                if (action) down = action > 0;
-            }
-        }
-        x += 1.0;
-        y += (active ? down : userHeld) ? 1.0 : -1.0;
-        run.y.push_back(y);
-    }
-    run.active = active;
-    return run;
-}
-
-// Steady flight: the slope follows the hold share in proportion, old vs new.
+// Steady flight: the slope follows the hold share in proportion.
 void testSteerSteady() {
     for (double u : {0.3, 0.4, 0.5, 0.6, 0.7, 0.8}) {
         double want = 2.0 * u - 1.0;
@@ -564,10 +397,7 @@ void testSteerSteady() {
         checkNear(n.slope(2.5, 3.9), want, 0.02, "the steered wave stays within 0.02 over whole pulse cycles");
         check(n.handedBack == 0 && n.active, "steady steering never hands back");
     }
-    auto ev60 = taps(0.1, 4.0, 0.1, [](double) { return 0.6; });
-    check(std::fabs(runOld(ev60, 4.0).slope(2.5, 3.8) - 0.2) > 0.12, "the old controller missed a 0.2 slope (it flew level)");
     auto ev80 = taps(0.1, 4.0, 0.1, [](double) { return 0.8; });
-    check(std::fabs(runOld(ev80, 4.0).slope(2.5, 3.8) - 0.6) > 0.15, "the old controller could not reach a 0.6 slope at 80% holds");
     checkNear(runNew(ev80, 4.0).slope(2.5, 3.8), 0.6, 0.03, "the new controller reaches that 0.6 slope");
 }
 
@@ -576,21 +406,16 @@ void testSteerResponse() {
     for (auto [u, want] : {std::pair{0.7, 0.4}, {0.3, -0.4}}) {
         auto ev = taps(0.1, 4.0, 0.1, [u](double t) { return t < 1.0 ? 0.5 : u; });
         Run n = runNew(ev, 4.0);
-        Run o = runOld(ev, 4.0);
-        double sn = n.slope(2.5, 3.8), so = o.slope(2.5, 3.8);
-        double ln = n.lag(1.0, sn) * 1000.0, lo = o.lag(1.0, so) * 1000.0;
+        double sn = n.slope(2.5, 3.8);
+        double ln = n.lag(1.0, sn) * 1000.0;
         checkNear(sn, want, 0.03, "the steered wave settles on the requested slope after a change");
         check(std::fabs(ln) < 160.0, "the steered wave follows a change within 0.16 s");
-        check(lo > 250.0, "the old controller took over 0.25 s for the same change");
-        check(lo > std::fabs(ln) + 150.0, "the new response is at least 0.15 s quicker");
-        check(o.handedBack == 0 && n.handedBack == 0, "neither handed back during that steering");
+        check(n.handedBack == 0, "it does not hand back during that steering");
     }
     // a small correction: 55% holds instead of 50%
     auto ev = taps(0.1, 4.0, 0.1, [](double t) { return t < 1.0 ? 0.5 : 0.55; });
     Run n = runNew(ev, 4.0);
-    Run o = runOld(ev, 4.0);
     checkNear(n.slope(2.5, 3.8), 0.1, 0.03, "a 5% longer hold gives a 0.1 climb");
-    check(std::fabs(o.slope(2.5, 3.8)) < 0.05, "the old controller ignored a 5% change and stayed level");
 }
 
 // Rapid changes: blocks of three long holds and three short holds, alternating.
@@ -601,18 +426,15 @@ void testSteerRapid() {
     };
     auto ev = taps(0.1, 4.0, 0.1, duty);
     Run n = runNew(ev, 4.0);
-    Run o = runOld(ev, 4.0);
-    int followed = 0, oldLevel = 0;
+    int followed = 0;
     for (int k = 1; k <= 8; ++k) {
         // block k covers 0.3 s and takes a moment to show; look 0.1 s later
         double a = 0.2 + 0.3 * k, b = a + 0.3;
-        double sn = n.slope(a, b), so = o.slope(a, b);
+        double sn = n.slope(a, b);
         double want = k % 2 == 0 ? 0.6 : -0.6;
         if ((sn > 0.25 && want > 0) || (sn < -0.25 && want < 0)) ++followed;
-        if (std::fabs(so) < 0.12) ++oldLevel;
     }
     check(followed == 8, "the steered wave follows rapid changes up and down");
-    check(oldLevel >= 7, "the old controller stayed level through the same changes");
 }
 
 // The ends of the range: keep the finger down, or let it go.
@@ -892,9 +714,6 @@ int main() {
     testRhythmLagAndRollback();
     testTickClockReliability();
     testRateMeterAccuracy();
-    testLeveler();
-    testTiltHold();
-    testTiltStep();
     testControl();
     testControlFastTaps();
     testControlRateChange();

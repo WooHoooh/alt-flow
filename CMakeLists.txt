@@ -11,7 +11,7 @@ else()
 endif()
 set(CMAKE_CXX_VISIBILITY_PRESET hidden)
 
-project(AltFlow VERSION 2.15.0)
+project(AltFlow VERSION 2.16.0)
 
 # every .cpp in src/ is built, so adding a file never needs a change here
 file(GLOB_RECURSE SOURCES CONFIGURE_DEPENDS src/*.cpp)
@@ -24,6 +24,10 @@ else()
 endif()
 
 add_subdirectory($ENV{GEODE_SDK} ${CMAKE_CURRENT_BINARY_DIR}/geode)
+
+# the panel's look: buttons, sliders, themes, dialogs (header only)
+add_subdirectory(external/afterflow-ui)
+target_link_libraries(${PROJECT_NAME} afterflow_ui)
 
 setup_geode_mod(${PROJECT_NAME})
 

@@ -36,11 +36,11 @@ jobs:
           g++ -std=c++20 -Wall -Wextra -Werror tests/assist_test.cpp -o assist_test
           ./assist_test
 
-      - name: Check the ship assist
+      - name: Check the pilot
         shell: bash
         run: |
-          g++ -std=c++20 -Wall -Wextra -Werror tests/ship_test.cpp -o ship_test
-          ./ship_test
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror tests/pilot_test.cpp -o pilot_test
+          ./pilot_test
 
       - name: Check the controllable wave
         shell: bash
@@ -66,29 +66,11 @@ jobs:
           g++ -std=c++20 -Wall -Wextra -Werror tests/profiles_test.cpp -o profiles_test
           ./profiles_test
 
-      - name: Check the panel themes
-        shell: bash
-        run: |
-          g++ -std=c++20 -Wall -Wextra -Werror tests/theme_test.cpp -o theme_test
-          ./theme_test
-
       - name: Check the translations and fonts
         shell: bash
         run: |
           g++ -std=c++20 -Wall -Wextra -Werror -DGEODE_MOD_ID='"lumin.altflow"' tests/localization_test.cpp -o localization_test
           ./localization_test
-
-      - name: Check the Christmas snowfall
-        shell: bash
-        run: |
-          g++ -std=c++20 -Wall -Wextra -Werror tests/christmas_test.cpp -o christmas_test
-          ./christmas_test
-
-      - name: Check the sidebar icons
-        shell: bash
-        run: |
-          g++ -std=c++20 -Wall -Wextra -Werror tests/side_icons_test.cpp -o side_icons_test
-          ./side_icons_test
 
   # ------------------------------------------------------------------ 2.2091
   # The current target: Geode 6.x / GD 2.2091. Every platform is built from the same checkout and

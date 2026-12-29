@@ -65,6 +65,7 @@ Lang currentLanguage();
 // and Cyrillic draw cleanly in every language.
 enum class ToastKind { Info, Success, Warning };
 void toast(TextId id, ToastKind kind, float seconds);
+bool toastInPanel(TextId id, ToastKind kind, float seconds); // in the panel's own style; false while it is closed
 
 // Put a bitmap font on a label whatever its Geode version calls the setter.
 // Geode 6 uses geode::Label::setFont; Geode 5 uses CCLabelBMFont's font file setter.

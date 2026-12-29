@@ -43,6 +43,7 @@ public:
 } // namespace
 
 void aa::toast(TextId id, ToastKind kind, float seconds) {
+    if (aa::toastInPanel(id, kind, seconds)) return;
     auto lang = aa::currentLanguage();
     char const* words = aa::text(lang, id);
     auto icon = iconFor(kind);

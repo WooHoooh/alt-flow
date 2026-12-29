@@ -8,7 +8,7 @@
     },
     "id": "lumin.altflow",
     "name": "Alt Flow",
-    "version": "v2.15.0",
+    "version": "v2.16.0",
     "developer": "Lumin",
     "description": "Spam fast enough and it takes over, clicking at a steady rate you choose. Comes with a clean control panel.",
     "tags": [
@@ -115,6 +115,12 @@
             "type": "bool",
             "name": "Go straight",
             "description": "Ship, wave, ufo and swing: hold the height you started spamming at, so you fly flat. The CPS below is the fastest it clicks. Turn off to spam at a fixed rhythm that can drift up or down.",
+            "default": true
+        },
+        "look-ahead": {
+            "type": "bool",
+            "name": "Dodge walls",
+            "description": "Ship, wave, ufo and swing: look ahead for slopes, blocks, spikes and saws, and time every click so you fly around them. Clicks faster than the CPS below only where nothing slower gets through.",
             "default": true
         },
         "rhythm": {
@@ -259,15 +265,32 @@
     "resources": {
         "files": [
             "logo.png",
-            "cursor.png",
             "THIRD_PARTY_NOTICES.md",
-            "resources/left_ptr.svg",
-            "resources/Bibata_LICENSE.txt",
             "resources/altflow-body.fnt",
             "resources/altflow-body.png",
             "resources/altflow-display.fnt",
             "resources/altflow-display.png",
-            "resources/Inter_LICENSE.txt"
+            "resources/Inter_LICENSE.txt",
+            "external/afterflow-ui/resources/afterflow-body.fnt",
+            "external/afterflow-ui/resources/afterflow-body.png",
+            "external/afterflow-ui/resources/afterflow-display.fnt",
+            "external/afterflow-ui/resources/afterflow-display.png",
+            "external/afterflow-ui/resources/afui-chevron-down.png",
+            "external/afterflow-ui/resources/afui-download.png",
+            "external/afterflow-ui/resources/afui-keyboard.png",
+            "external/afterflow-ui/resources/afui-layout-grid.png",
+            "external/afterflow-ui/resources/afui-minus.png",
+            "external/afterflow-ui/resources/afui-plus.png",
+            "external/afterflow-ui/resources/afui-settings.png",
+            "external/afterflow-ui/resources/afui-sparkles.png",
+            "external/afterflow-ui/resources/afui-terminal.png",
+            "external/afterflow-ui/resources/afui-trash-2.png",
+            "external/afterflow-ui/resources/afui-x.png",
+            "resources/afui-bookmark.png",
+            "resources/afui-chart-column.png",
+            "resources/afui-gauge.png",
+            "external/afterflow-ui/licenses/LICENSE-lucide-icons.txt",
+            "external/afterflow-ui/licenses/OFL-fonts.txt"
         ]
     }
 }

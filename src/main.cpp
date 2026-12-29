@@ -6,8 +6,7 @@
 #include "input_logic.hpp"
 #include "level_profiles.hpp"
 #include "shared.hpp"
-#include "ship_assist.hpp"
-#include "theme_logic.hpp"
+#include "terrain.hpp"
 #include "wave_assist.hpp"
 
 #include <Geode/Geode.hpp>
@@ -53,6 +52,7 @@ struct Config {
     bool quickStart = false;
     bool matchYou = false;
     bool straight = true;
+    bool lookAhead = true; // see walls and slopes coming and fly around them
     double hold = .5;
     int wavePath = 0;        // wave spam: 0 level, +1 climbing, -1 falling
     double waveAngle = 20.0; // degrees, for climbing and falling
@@ -65,15 +65,35 @@ struct Config {
 
 aa::Detector g_detector;
 aa::Rhythm g_rhythm;
-aa::Leveler g_level;
-aa::Tilt g_tilt;
+aa::pilot::Pilot g_pilot; // flies the wave, ship, ufo and swing
+aa::pilot::Guard g_guard; // watches the clicks that are not the pilot's
+aa::Terrain g_terrain;    // the walls of the level being played
+void* g_terrainOwner = nullptr;
 aa::wave::Controller g_wave;
-aa::ship::Controller g_ship;
 aa::InputMonitor g_input;
-aa::TickClock g_clock; // ticks per real second, learned: 240 unless the game runs another tick rate
+aa::TickClock g_clock; // counts of m_currentProgress per real second, for the steady rhythm
+aa::TickClock g_steps; // physics steps per real second, for the pilot: 240 unless the game runs another tick rate
+unsigned g_step = 0;
+unsigned g_tickGap = 1; // how far m_currentProgress moves in one physics step
 aa::RateMeter g_sent;  // clicks the assist really sent
 unsigned g_clockTick = ~0u;
-int g_prevTilt = 0;    // last tick's tilt, to level off at the current height when a tilt ends
+int g_sinceSwitch = 1 << 16; // physics steps since the game's button last changed
+
+// How the player moved in the last physics step.
+struct Motion {
+    double x = 0.0, y = 0.0, dx = 0.0, dy = 0.0;
+    bool known = false;  // there is a step before this one
+    bool jumped = false; // a teleport, so the old height means nothing
+    void see(double nx, double ny) {
+        double const stepX = nx - x, stepY = ny - y;
+        jumped = known && (std::abs(stepX) > 30.0 || std::abs(stepY) > 40.0);
+        dy = known && !jumped ? stepY : 0.0;
+        if (known && !jumped && std::abs(stepX) > .1) dx = stepX;
+        x = nx;
+        y = ny;
+        known = true;
+    }
+} g_motion;
 bool g_active = false;
 bool g_down = false;     // what the assist last told the game
 bool g_sending = false;
@@ -84,6 +104,7 @@ double g_since = 0.0;    // when it took over
 double g_stoppedAt = -1e9;
 int g_clicks = 0;        // clicks it made since then
 int g_lastMode = -1;
+bool g_pausing = false;  // the game is opening its pause menu right now
 
 // per-level profiles
 aa::ProfileStore g_profiles;
@@ -120,6 +141,7 @@ void readSettings() {
     auto handBack = mod->getSettingValue<std::string>("hand-back");
     g_detector.eager = handBack == "original" ? 0.0 : 1.3;
     g_cfg.straight = mod->getSettingValue<bool>("go-straight");
+    g_cfg.lookAhead = mod->getSettingValue<bool>("look-ahead");
     g_cfg.hold = mod->getSettingValue<int64_t>("hold-percent") / 100.0;
     auto path = mod->getSettingValue<std::string>("wave-path");
     g_cfg.wavePath = path == "up" ? 1 : path == "down" ? -1 : 0;
@@ -314,6 +336,7 @@ void profilePollTick(float dt, void* owner) {
 }
 
 void send(GJBaseGameLayer* layer, bool down, bool countAsAssist = true) {
+    if (down != g_down) g_sinceSwitch = 0;
     g_down = down;
     auto queued = layer->m_queuedButtons.size();
     g_sending = true;
@@ -341,11 +364,11 @@ void clearAssistState() {
     g_detector.reset();
     g_rhythm = aa::Rhythm{};
     g_wave.reset();
-    g_ship.reset();
+    g_pilot.reset();
+    g_guard.reset();
     g_input.reset();
-    g_level = aa::Leveler{};
-    g_tilt = aa::Tilt{};
-    g_prevTilt = 0;
+    g_motion = Motion{};
+    g_sinceSwitch = 1 << 16;
     g_lastTick = ~0u;
     g_clockTick = ~0u;
     g_cps = 0.0;
@@ -356,12 +379,19 @@ void clearAssistState() {
     g_sent.reset(now());
 }
 
+// The objects go away with the level, so nothing may point at them after it.
+void forgetTerrain() {
+    g_terrain.clear();
+    g_terrainOwner = nullptr;
+}
+
 void stop(GJBaseGameLayer* layer, std::string const& why) {
     if (!g_active) return;
     double t = now();
     g_active = false;
     g_wave.pause(); // the steered pulse train starts fresh next time
-    g_ship.reset();
+    g_pilot.reset();
+    g_guard.reset();
     g_input.assistStop();
     g_stoppedAt = t;
     if (why.empty() && !g_input.held() && g_input.button().hasTime()) {
@@ -410,49 +440,116 @@ double tiltSlope(int tilt) {
     return tilt * std::tan(g_cfg.waveAngle * 3.14159265358979323846 / 180.0);
 }
 
-// one tick of the assist: the steered wave, tilted wave spam, level flight when Go straight is on,
-// steady spam otherwise
-int stepAssist(PlayerObject* p, unsigned tick, double t) {
+aa::pilot::Craft craftOf(Mode mode) {
+    switch (mode) {
+        case Ship: return aa::pilot::Craft::Ship;
+        case Ufo: return aa::pilot::Craft::Ufo;
+        case Swing: return aa::pilot::Craft::Swing;
+        default: return aa::pilot::Craft::Wave;
+    }
+}
+
+// What the pilot and the guard see of the game in one step.
+struct Sight {
+    aa::pilot::State state;
+    aa::pilot::Craftwork craft;
+    aa::pilot::Course course;
+    std::vector<aa::pilot::Wall> const* walls = nullptr;
+    double lo = -1e6, hi = 1e6;
+    bool mirrored = false; // a player that runs to the left sees a mirrored level
+};
+
+Sight sightOf(PlayerObject* p, Mode mode, float dt, double slope) {
+    static std::vector<aa::pilot::Wall> const open;
+    Sight s;
+    s.walls = &open;
+    s.mirrored = g_motion.dx < 0.0;
+    s.craft.craft = craftOf(mode);
+    s.craft.mini = p->m_vehicleSize < .85f;
+    s.craft.up = p->m_isUpsideDown ? -1.0 : 1.0;
+    s.craft.dx = std::max(.1, std::abs(g_motion.dx));
+    s.craft.rise = s.craft.dx * (s.craft.mini ? 2.0 : 1.0);
+    s.craft.half = p->getObjectRect().size.height * .5;
+    s.craft.tps = dt > 0.f ? 1.0 / dt : 240.0;
+    s.state = {s.mirrored ? -g_motion.x : g_motion.x, g_motion.y, g_motion.dy, g_down, g_sinceSwitch};
+    s.course.slope = slope;
+    s.course.period = g_steps.tps / g_cps;
+    return s;
+}
+
+// Adds the walls ahead.
+void lookAhead(Sight& s, GJBaseGameLayer* layer, PlayerObject* p) {
+    if (g_terrainOwner != layer) {
+        g_terrain.load(layer->m_objects);
+        g_terrainOwner = layer;
+    }
+    float const x = p->getPositionX(), back = 40.f;
+    float const ahead = static_cast<float>(s.craft.dx * (aa::pilot::kHorizon + aa::pilot::Guard::kAhead + 4));
+    s.walls = &g_terrain.around(s.mirrored ? x - ahead : x - back, s.mirrored ? x + back : x + ahead, p->getPositionY(), s.mirrored);
+    double const lo = layer->getMinPortalY() + s.craft.half, hi = layer->getMaxPortalY() - s.craft.half;
+    if (hi > lo) s.lo = lo, s.hi = hi;
+}
+
+// The pilot has the button: a line to fly on, and the clicks that stay on it without touching anything.
+int flyTick(GJBaseGameLayer* layer, PlayerObject* p, Mode mode, float dt, double slope) {
+    if (!g_pilot.running() || g_motion.jumped) g_pilot.start(g_motion.y);
+    auto s = sightOf(p, mode, dt, slope);
+    if (g_cfg.lookAhead && g_pilot.needsLook(s.state, s.craft, s.course)) lookAhead(s, layer, p);
+    bool const want = g_pilot.step(s.state, s.craft, s.course, *s.walls, s.lo, s.hi);
+    return want == g_down ? 0 : want ? 1 : -1;
+}
+
+// Clicks that are not the pilot's (`action`): they pass while they leave a way through the walls
+// ahead. `later(i, down)` plays them on: what they do i steps from now. `slope` is where they lead.
+template <class Later>
+int guardTick(GJBaseGameLayer* layer, PlayerObject* p, Mode mode, float dt, int action, double slope, Later later) {
+    if (!g_cfg.lookAhead) {
+        g_guard.reset();
+        g_pilot.reset();
+        return action;
+    }
+    if (g_guard.tick()) {
+        auto s = sightOf(p, mode, dt, slope);
+        lookAhead(s, layer, p);
+        auto clicks = [&](int i, bool down) {
+            int const act = i == 0 ? action : later(i, down);
+            return act ? act > 0 : down;
+        };
+        g_guard.look(s.state, s.craft, s.course, clicks, *s.walls, s.lo, s.hi, mode == Wave && g_cfg.waveControl);
+        if (!g_guard.taken()) g_pilot.reset(); // the next time it starts from the height it finds
+    }
+    return g_guard.taken() ? flyTick(layer, p, mode, dt, g_guard.slope()) : action;
+}
+
+// One tick of the assist: +1 press, -1 release, 0 nothing. Your own steering, the pilot, or a
+// steady rhythm.
+int stepAssist(GJBaseGameLayer* layer, PlayerObject* p, unsigned tick, double t, float dt) {
     Mode mode = modeOf(p);
     double period = g_clock.tps / g_cps; // in ticks
-    double up = p->m_isUpsideDown ? -1.0 : 1.0;
-    if (mode != Ship || !g_cfg.straight) g_ship.reset();
     // Controllable wave: your own clicks set the target hold share and the pulse train follows it.
     if (mode == Wave && g_cfg.waveControl) {
-        double x = p->getPositionX();
-        double y = p->getPositionY();
-        g_wave.observeMotion(x, y, up, g_down); // optional readings only; they never change clicks
-        return g_wave.step(tick, t, period, g_down);
+        double const up = p->m_isUpsideDown ? -1.0 : 1.0;
+        g_wave.observeMotion(p->getPositionX(), p->getPositionY(), up, g_down); // optional readings only; they never change clicks
+        int const action = g_wave.step(tick, t, period, g_down);
+        double const share = g_wave.requestedHoldShare(), steep = p->m_vehicleSize < .85f ? 2.0 : 1.0;
+        return guardTick(layer, p, mode, dt, action, (2.0 * share - 1.0) * steep * up, [=, wave = g_wave](int i, bool down) mutable {
+            return wave.step(tick + g_tickGap * i, t + i / g_steps.tps, period, down);
+        });
     }
     g_wave.pause(); // any other mode uses the automatic paths below
-    int tilt = autoTilt(mode);
-    if (tilt != g_prevTilt) { // a new tilt, or the end of one: carry on from where the wave is now
-        if (tilt == 0) g_level.start(p->getPositionY());
-        else g_tilt.start(p->getPositionX(), p->getPositionY());
-        g_prevTilt = tilt;
-    }
-    if (tilt) return aa::tiltStep(g_tilt, g_rhythm, g_down, tick, p->getPositionX(), p->getPositionY(), up, period, tiltSlope(tilt));
-    if (g_cfg.straight && flyingMode(mode)) {
-        double y = p->getPositionY();
-        if (mode == Ship) {
-            bool mini = p->m_vehicleSize < 0.85f; // both GD 2.2081 and 2.2091 bindings expose this
-            if (!g_ship.valid()) g_ship.start(y, up, period, g_clock.tps, mini, g_down);
-            return g_ship.step(y, up, period, g_clock.tps, mini);
-        }
-        g_level.held = g_down;
-        int half = std::max(1, static_cast<int>(std::lround(period / 2)));
-        int gap = std::max(2, static_cast<int>(std::lround(period)));
-        switch (mode) {
-            case Wave: return g_level.stepHold(y, up, 1.0, half);
-            case Ufo: return g_level.stepTap(y, up, 12.0, gap);
-            default: return g_level.stepFlip(y, 2.0, gap);
-        }
-    }
-    if (g_rhythm.held != g_down) { // last click came from the leveler
+    if (flyingMode(mode) && (g_cfg.straight || autoTilt(mode))) return flyTick(layer, p, mode, dt, tiltSlope(autoTilt(mode)));
+    if (g_rhythm.held != g_down) { // the last click came from somewhere else
         g_rhythm.held = g_down;
         g_rhythm.releaseAt = tick;
     }
-    return g_rhythm.step(tick, period, g_cfg.hold);
+    int const action = g_rhythm.step(tick, period, g_cfg.hold);
+    if (flyingMode(mode)) {
+        return guardTick(layer, p, mode, dt, action, 0.0, [=, rhythm = g_rhythm](int i, bool) mutable {
+            return rhythm.step(tick + g_tickGap * i, period, g_cfg.hold);
+        });
+    }
+    g_pilot.reset();
+    return action;
 }
 
 double cpsFor(Mode mode) {
@@ -504,9 +601,9 @@ aa::LiveView aa::liveView() {
                 v.calib.waveHold = g_wave.requestedHoldShare(); // last stepped value, stable while paused
                 v.calib.waveSlope = g_wave.requestedScreenSlope(p->m_isUpsideDown ? -1.0 : 1.0);
             }
-            if (m == Ship && g_cfg.straight && g_ship.valid()) {
+            if (m == Ship && g_pilot.running()) {
                 v.calib.driftReady = true;
-                v.calib.shipDrift = g_ship.drift(p->getPositionY());
+                v.calib.shipDrift = p->getPositionY() - g_pilot.line();
             }
         }
     }
@@ -616,15 +713,7 @@ aa::Lang aa::currentLanguage() {
     return aa::langFromKey(Mod::get()->getSettingValue<std::string>("language"));
 }
 
-// The theme is picked in the panel now and kept in the saved value "theme" (classic, frosted or
-// liquid). Older versions saved the old Liquid Glass switch as "ui-glass" or used the name "glass";
-// fold both into the saved value so the choice carries over. A saved value that is missing or not
-// a current name falls back to Classic.
 $on_mod(Loaded) {
-    auto* mod = Mod::get();
-    auto saved = mod->getSavedValue<std::string>("theme", "");
-    auto migrated = aa::migrateTheme(saved, mod->getSavedValue<bool>("ui-glass", false));
-    if (saved != migrated) mod->setSavedValue<std::string>("theme", migrated);
     loadLevelProfiles();
 }
 
@@ -647,6 +736,39 @@ $on_mod(Loaded) { // phones have no keyboard: the panel opens from the pause men
     installHotkeys([](auto const&, bool, bool, double) {});
 }
 #endif
+
+// The assist takes the button. `clicked`: a press of yours started it and counts as its first click, so
+// there is no gap. Otherwise a portal brought you into a mode it helps in while you were spamming.
+void takeOver(PlayerObject* p, unsigned tick, double t, int needed, bool clicked) {
+    Mode mode = modeOf(p);
+    g_active = true;
+    g_cps = cpsFor(mode);
+    bool steer = mode == Wave && g_cfg.waveControl;
+    int tilt = autoTilt(mode);
+    g_rhythm.start(tick);
+    if (steer) g_wave.pause(); // the first steered tick takes the button from the click
+    else if (clicked) g_rhythm.step(tick, g_clock.tps / g_cps, g_cfg.hold);
+    g_pilot.reset();
+    g_guard.reset();
+    g_sent.reset(t);
+    g_input.assistStart(t);
+    if (clicked) {
+        g_sent.click(t);
+        g_input.assistClick(t);
+    }
+    g_input.setTargetCps(g_cps);
+    g_down = clicked || g_userHeld;
+    g_sinceSwitch = 1 << 16; // the pilot may let go of your click at once
+    g_lastTick = ~0u;
+    g_since = t;
+    g_clicks = clicked ? 1 : 0;
+    g_lastMode = mode;
+    bool level = !steer && tilt == 0 && g_cfg.straight && flyingMode(mode);
+    auto lang = g_cfg.language;
+    auto suffix = steer ? aa::TextId::LogSteering : tilt > 0 ? aa::TextId::LogClimbing : tilt < 0 ? aa::TextId::LogFalling
+                : level ? aa::TextId::LogFlyingStraight : aa::TextId::None;
+    note(aa::TextId::LogTookOver, g_detector.rate(needed), aa::modeText(lang, static_cast<int>(mode)), aa::text(lang, suffix));
+}
 
 class $modify(AAGameLayer, GJBaseGameLayer) {
     static void onModify(auto& self) {
@@ -673,40 +795,7 @@ class $modify(AAGameLayer, GJBaseGameLayer) {
                 int needed = g_cfg.quickStart || t - g_stoppedAt < .4 ? 2 : 3;
                 PlayerObject* p = pl->m_player1;
                 if (!g_active && p && helpsHere(pl) && g_detector.spamming(g_cfg.trigger, needed)) {
-                    Mode mode = modeOf(p);
-                    unsigned tick = m_gameState.m_currentProgress;
-                    g_active = true;
-                    g_cps = cpsFor(mode);
-                    // the click that triggered it is its first click, so there's no gap at the start
-                    bool steer = mode == Wave && g_cfg.waveControl;
-                    double up = p->m_isUpsideDown ? -1.0 : 1.0;
-                    int tilt = autoTilt(mode);
-                    g_prevTilt = tilt;
-                    g_rhythm.start(tick);
-                    if (steer) g_wave.pause(); // the first steered tick takes the button from the click below
-                    else g_rhythm.step(tick, g_clock.tps / g_cps, tilt ? g_tilt.holdFraction(tiltSlope(tilt), up) : g_cfg.hold, tilt != 0);
-                    g_level.start(p->getPositionY());
-                    g_level.change(true);
-                    g_tilt.start(p->getPositionX(), p->getPositionY());
-                    g_ship.reset();
-                    if (mode == Ship && g_cfg.straight && tilt == 0) {
-                        g_ship.start(p->getPositionY(), up, g_clock.tps / g_cps, g_clock.tps, p->m_vehicleSize < 0.85f, true);
-                    }
-                    g_sent.reset(t);
-                    g_sent.click(t);
-                    g_input.assistStart(t);
-                    g_input.assistClick(t);
-                    g_input.setTargetCps(g_cps);
-                    g_down = true;
-                    g_lastTick = ~0u;
-                    g_since = t;
-                    g_clicks = 1;
-                    g_lastMode = mode;
-                    bool level = !steer && tilt == 0 && g_cfg.straight && flyingMode(mode);
-                    auto lang = g_cfg.language;
-                    auto suffix = steer ? aa::TextId::LogSteering : tilt > 0 ? aa::TextId::LogClimbing : tilt < 0 ? aa::TextId::LogFalling
-                                : level ? aa::TextId::LogFlyingStraight : aa::TextId::None;
-                    note(aa::TextId::LogTookOver, g_detector.rate(needed), aa::modeText(lang, static_cast<int>(mode)), aa::text(lang, suffix));
+                    takeOver(p, m_gameState.m_currentProgress, t, needed, true);
                     return GJBaseGameLayer::handleButton(down, button, isPlayer1);
                 }
             }
@@ -726,8 +815,18 @@ class $modify(AAGameLayer, GJBaseGameLayer) {
         unsigned tick = m_gameState.m_currentProgress;
         bool isPlay = pl && static_cast<GJBaseGameLayer*>(pl) == this;
         if (isPlay && tick != g_clockTick) {
+            if (tick > g_clockTick && tick - g_clockTick <= 16) g_tickGap = tick - g_clockTick;
             g_clockTick = tick;
             g_clock.observe(tick, t); // keeps "cps" meaning clicks per real second (once per tick)
+            if (auto* p = pl->m_player1) {
+                g_steps.observe(++g_step, t);
+                g_motion.see(p->getPositionX(), p->getPositionY());
+                if (g_sinceSwitch < 1 << 16) ++g_sinceSwitch;
+                // you are spamming already and a portal puts you into a mode it helps in: no need to wait for more clicks
+                if (!g_active && g_detector.spamming(g_cfg.trigger, 3) && g_detector.alive(t, g_cfg.trigger) && helpsHere(pl)) {
+                    takeOver(p, tick, t, 3, false);
+                }
+            }
         }
         if (g_active && isPlay && pl->m_player1) {
             if (tick != g_lastTick) { // once per tick (half-tick calls share one)
@@ -750,7 +849,7 @@ class $modify(AAGameLayer, GJBaseGameLayer) {
                     bool rest = steer && g_wave.idle(t, 1.0 / std::max(1.0, g_cps));
                     bool stopped = !steer && !g_detector.alive(t, g_cfg.trigger);
                     if (rest || stopped) stop(this, "");
-                    else if (int action = stepAssist(pl->m_player1, tick, t)) send(this, action > 0);
+                    else if (int action = stepAssist(this, pl->m_player1, tick, t, dt)) send(this, action > 0);
                 }
             }
         }
@@ -778,6 +877,8 @@ class $modify(AAPlayLayer, PlayLayer) {
         m_fields->started = true;
         profileBegin(m_level, this);
         readSettings();
+        g_terrain.load(m_objects);
+        g_terrainOwner = this;
         // the mod used to be called alternate.altflow: if that copy is still installed too, both would click at once
         if (auto old = Loader::get()->getLoadedMod("alternate.altflow"); old && old->isOrWillBeEnabled()) {
             note(aa::TextId::LogOldCopy);
@@ -876,13 +977,25 @@ class $modify(AAPlayLayer, PlayLayer) {
 
     void onQuit() {
         clearAssistState();
+        forgetTerrain();
         profileEnd(this); // save this level, then put the default settings back
         PlayLayer::onQuit();
     }
 
+    void pauseGame(bool unfocused) {
+        g_pausing = true;
+        PlayLayer::pauseGame(unfocused);
+        g_pausing = false;
+    }
+
     void onExit() {
         clearAssistState();
-        profileEnd(this); // a level that leaves the scene must not leave its settings behind
+        // The game also calls this for a pause. The level is still open then and keeps its profile,
+        // or the panel in the pause menu would have no level to save to.
+        if (!g_pausing) {
+            profileEnd(this); // a level that leaves the scene must not leave its settings behind
+            forgetTerrain();
+        }
         PlayLayer::onExit();
     }
 };
