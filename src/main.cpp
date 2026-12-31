@@ -243,11 +243,10 @@ void loadLevelProfiles() {
         g_profiles.setDefaults(captureProfileValues());
         saveLevelProfiles();
     }
-    // The game closed while a level was running (or crashed): the settings on disk are that
-    // level's, so put the default back. A clean exit to the menu clears this flag.
+    // The game closed while a level was running (or crashed). Clear the flag but keep the
+    // settings on disk: they are the ones the player was using, so the next level uses them too.
     if (mod->getSavedValue<bool>("level-profile-active", false)) {
         mod->setSavedValue<bool>("level-profile-active", false);
-        applyProfileValues(g_profiles.defaults());
     }
 }
 
@@ -300,10 +299,15 @@ void profileBegin(GJGameLevel* level, void* owner) {
     if (!level) return;
     if (g_profileOwner == owner) return; // this level already has its profile
     if (!g_profilesLoaded) loadLevelProfiles();
-    // A level that is still open saves itself first. Outside a level the settings are the default,
-    // so anything changed in the menu becomes the new default before this level's profile applies.
-    if (g_profileOwner) profileFlush(g_profileOwner, false);
-    else aa::refreshDefaultProfile();
+    // A level that is still open saves itself first. The settings in use now (set in the menu or
+    // in the last level) become the default before this level's own profile, if any, applies.
+    if (g_profileOwner) {
+        profileFlush(g_profileOwner, false);
+        g_profileOwner = nullptr;
+        g_profileKey.clear();
+        g_profileName.clear();
+    }
+    aa::refreshDefaultProfile();
     g_profileOwner = owner;
     g_profileKey = profileKeyFor(level);
     g_profileName = aa::cleanProfileName(level->m_levelName);
@@ -323,7 +327,9 @@ void profileEnd(void* owner) {
     g_profileOwner = nullptr; // no longer a level: a late flush must not touch this profile
     g_profileKey.clear();
     g_profileName.clear();
-    applyProfileValues(g_profiles.defaults());
+    // Keep the settings the player was using and save them as the default, so a change made in one
+    // level carries over to the next instead of going back to an older default.
+    aa::refreshDefaultProfile();
     Mod::get()->setSavedValue<bool>("level-profile-active", false);
 }
 

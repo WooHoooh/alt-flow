@@ -8,7 +8,7 @@ Open it with the **Alt Flow logo** in the pause menu (any device, including phon
 - **Live:** the on/off switch (F7 does it too on PC), your CPS, what the assist is doing right now, and an activity feed of every takeover and hand-back.
 - **Speed:** trigger CPS, hold %, go straight, quick start, match my speed, hand-back, and the CPS for each gamemode. Drag a slider, or use - and + for an exact number. **Recommended** puts every speed and mode back to the recommended setup.
 - **Modes:** the gamemodes it should help in (ship, wave, UFO and swing by default), and the wave: automatic or steered by you (see below).
-- **Saved:** save or reset the level you are in, and every level with its own saved settings. Delete one with its trash button, or all with **Clear all**. Deleting the level you are in resets it to the defaults.
+- **Saved:** your settings carry over from one level to the next. You can also save or reset the level you are in, and every level with its own saved settings. Delete one with its trash button, or all with **Clear all**. Deleting the level you are in resets it to the defaults.
 - **Stats:** live readings of your tapping and of what the assist sends.
 - **Settings:** 22 themes (five of them with snow), panel size, language, animations, CPS on screen, updates, your keys, the quick tour, and a reset.
 

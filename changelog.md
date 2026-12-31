@@ -1,3 +1,6 @@
+# v2.16.1
+- **Your settings stay across levels.** Leaving a level no longer puts the old default settings back. A change such as **Controllable wave** stays on in the next level and becomes your default for levels without a saved profile. Settings also stay if the game closes while you are in a level.
+
 # v2.16.0
 - **It sees walls now.** In the wave, ship, ufo and swing, Alt Flow looks 0.8 seconds ahead for slopes, blocks, spikes and saws and times every click so you fly around them. It got through the slope spam challenge Looping, where the old version died at 4%.
 - **New click engine** for all four flying modes. It simulates the game's own movement and picks the smoothest clicks that survive. It keeps to your CPS and only clicks faster where nothing slower gets through.

@@ -77,8 +77,9 @@ inline void setLabelFont(LabelT* label, char const* font) {
     else if constexpr (requires { label->setFNTFile(font); }) label->setFNTFile(font);
 }
 
-// Per-level profiles (main.cpp). A level keeps its own gameplay settings; a level without one
-// uses the default. The panel calls these when it saves, resets or closes.
+// Per-level profiles (main.cpp). A level with its own profile loads it; a level without one uses
+// the settings you used last. Leaving a level keeps your settings and makes them the default.
+// The panel calls these when it saves, resets or closes.
 constexpr float kProfileSaveInterval = .75f; // seconds between checks for changed settings
 bool levelProfileAvailable();
 bool saveLevelProfileNow();
