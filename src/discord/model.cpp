@@ -190,9 +190,10 @@ Activity buildActivity(GameState const& state, std::int64_t sessionStartUnix) {
         activity.details = "Playing Geometry Dash with AltFlow";
         activity.state = levelOrFallback;
         if (state.assistActive) {
-            std::string small = "Assist active: " + modeName(state.modeKey);
-            if (state.waveControl && state.modeKey == "wave") small += " (Controllable wave)";
-            activity.smallText = std::move(small);
+            // Do not name this variable "small": the Windows SDK headers define that as a macro.
+            std::string modeLine = "Assist active: " + modeName(state.modeKey);
+            if (state.waveControl && state.modeKey == "wave") modeLine += " (Controllable wave)";
+            activity.smallText = std::move(modeLine);
         }
         else {
             activity.smallText = "Assist ready";

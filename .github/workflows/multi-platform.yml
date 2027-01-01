@@ -103,9 +103,9 @@ jobs:
             id: ios
             target: iOS
             # pinned to a bindings commit that carries bindings/2.2091 (including the iOS
-            # offsets): the iOS job rebuilds the bindings locally, and an older pin would have
-            # nothing to generate for this gd version
-            bindings-ref: d809df8ec8dd138e07fee335c2eba6df8c08acb8
+            # offsets) and the Geode/modify/Source.hpp header used by the current Codegen:
+            # the iOS job rebuilds the bindings locally, and an older pin breaks the build
+            bindings-ref: a5dce6f769ca335e5bdbfb7e04b691cafb73d46c
 
           - name: Android32
             os: ubuntu-latest
