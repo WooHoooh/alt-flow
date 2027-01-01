@@ -1,3 +1,11 @@
+# v2.17.0
+- **Discord Rich Presence.** Your Discord profile can now show what you are doing in Alt Flow: **Playing AltFlow** in the menu, **Using AltFlow settings** while the control panel is open, and **Playing Geometry Dash with AltFlow** with the level name in a level. The small image tooltip shows **Assist active: Wave (Controllable wave)** and the other modes while the assist is clicking.
+- **A live timer, artwork and buttons.** The activity has an elapsed playtime timer, the Alt Flow logo and a secondary icon with custom hover text, and two buttons: **Get AltFlow** and **Join the Discord**.
+- **Works on Windows and macOS.** Alt Flow connects to the Discord desktop app over Discord's local IPC channel (a named pipe on Windows, a Unix socket on macOS). It needs no account login, bundles no credentials and does not touch gameplay, the assist, profiles or the panel. Updates are automatic, throttled to Discord's limit, and recover when Discord starts late or restarts.
+- **A setting.** Turn **Discord Rich Presence** on or off in Geode's mod settings. It is on by default.
+- **Android and iOS.** Discord's unauthenticated RPC is supported on desktop and (from Discord Social SDK 1.10+) on Android, but not on iOS; this build does not bundle the Social SDK. On both mobile platforms Alt Flow makes no Discord connection and starts no background thread, in JIT and JIT-less iOS builds alike.
+- **Artwork setup.** The two 1024x1024 images are in `discord/`. Upload them once to the AltFlow Discord application's Rich Presence Art Assets with the keys `altflow_logo` and `altflow_icon`; see `discord/README.md`.
+
 # v2.16.1
 - **Your settings stay across levels.** Leaving a level no longer puts the old default settings back. A change such as **Controllable wave** stays on in the next level and becomes your default for levels without a saved profile. Settings also stay if the game closes while you are in a level.
 

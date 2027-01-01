@@ -6,6 +6,7 @@
 // it back. Only the theme and the animations switch are saved values of the kit.
 
 #include "shared.hpp"
+#include "discord/presence.hpp"
 
 #include <afterflow-ui/afterflow-ui.hpp>
 
@@ -768,7 +769,10 @@ void openPanel() {
     options.title = "Alt Flow";
     options.logo = "logo.png"_spr;
     options.status = statusText();
-    options.onClose = [] { Keeper::keepProfile(); };
+    options.onClose = [] {
+        aa::discord::setPanelOpen(false);
+        Keeper::keepProfile();
+    };
     auto* panel = afui::Panel::open(std::move(options), [](afui::Panel& built) {
         livePage(built); // the order of PageIndex
         speedPage(built);
@@ -778,6 +782,7 @@ void openPanel() {
         optionsPage(built);
     });
     if (!panel) return;
+    aa::discord::setPanelOpen(true);
     panel->addChild(Keeper::create());
     if (!mod()->getSavedValue<bool>("tutorial-done", false) || flag("replay-tutorial")) startTour();
 }

@@ -8,7 +8,7 @@
     },
     "id": "lumin.altflow",
     "name": "Alt Flow",
-    "version": "v2.16.1",
+    "version": "v2.17.0",
     "developer": "Lumin",
     "description": "Spam fast enough and it takes over, clicking at a steady rate you choose. Comes with a clean control panel.",
     "tags": [
@@ -75,6 +75,12 @@
             "type": "bool",
             "name": "Check for updates",
             "description": "When the game starts, look for a newer Alt Flow release and offer to install it.",
+            "default": true
+        },
+        "discord-presence": {
+            "type": "bool",
+            "name": "Discord Rich Presence",
+            "description": "Show what you are doing in Alt Flow on your Discord profile. Works on Windows and macOS when the Discord app is running.",
             "default": true
         },
         "show-cps": {

@@ -66,6 +66,12 @@ jobs:
           g++ -std=c++20 -Wall -Wextra -Werror tests/profiles_test.cpp -o profiles_test
           ./profiles_test
 
+      - name: Check Discord Rich Presence
+        shell: bash
+        run: |
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pthread src/discord/model.cpp src/discord/client.cpp src/discord/transport_unix.cpp tests/discord_test.cpp -o discord_test
+          ./discord_test
+
       - name: Check the translations and fonts
         shell: bash
         run: |

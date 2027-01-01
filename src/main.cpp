@@ -8,6 +8,7 @@
 #include "shared.hpp"
 #include "terrain.hpp"
 #include "wave_assist.hpp"
+#include "discord/presence.hpp"
 
 #include <Geode/Geode.hpp>
 #include <Geode/modify/GJBaseGameLayer.hpp>
@@ -331,6 +332,7 @@ void profileEnd(void* owner) {
     // level carries over to the next instead of going back to an older default.
     aa::refreshDefaultProfile();
     Mod::get()->setSavedValue<bool>("level-profile-active", false);
+    aa::discord::leaveLevel();
 }
 
 void profilePollTick(float dt, void* owner) {
@@ -883,6 +885,7 @@ class $modify(AAPlayLayer, PlayLayer) {
         m_fields->started = true;
         profileBegin(m_level, this);
         readSettings();
+        aa::discord::enterLevel(std::string(std::string_view(m_level->m_levelName)));
         g_terrain.load(m_objects);
         g_terrainOwner = this;
         // the mod used to be called alternate.altflow: if that copy is still installed too, both would click at once
@@ -918,6 +921,7 @@ class $modify(AAPlayLayer, PlayLayer) {
         profilePollTick(dt, this);
         double t = now();
         refreshSettingsIfDue(t);
+        if (m_player1) aa::discord::setGameplay(g_active, kModeKeys[modeOf(m_player1)], g_cfg.waveControl);
         auto label = m_fields->label;
         if (!label) return;
         label->setVisible(g_cfg.showCps);

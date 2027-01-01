@@ -72,6 +72,25 @@ Pick the language on the **Settings** page of the panel, or in the mod's **Langu
 
 English is the default. In the panel, English and Spanish use the fonts of Afterflow UI (Poppins and Montserrat). The other languages, and everything outside the panel, use the bundled Inter bitmap fonts, which carry Latin, Latin Extended-A, Cyrillic, Turkish letters and symbols. The updater's buttons and labels follow the same setting. Geode's own settings window stays in English because its labels use ASCII-only fonts. If a saved profile name or level name has letters outside the bundled glyph set, those letters fall back to blanks.
 
+## Discord Rich Presence
+With **Discord Rich Presence** on (the default), Alt Flow shows what you are doing on your Discord profile while Geometry Dash runs:
+
+- **Playing AltFlow** in the menu.
+- **Using AltFlow settings** while the control panel is open.
+- **Playing Geometry Dash with AltFlow** in a level, with the level name as the state line. The small icon tooltip changes to **Assist active: Wave (Controllable wave)** and the other modes while the assist is clicking.
+- An elapsed playtime timer, the Alt Flow logo and a secondary icon with custom hover text, and two buttons: **Get AltFlow** and **Join the Discord**.
+
+Alt Flow talks to the local Discord desktop app over Discord's documented IPC channel: a named pipe on Windows, a Unix socket on macOS. It needs no Discord login, bundles no credentials and does not change gameplay or the assist. It reconnects by itself when Discord starts late or restarts, throttles updates to Discord's limit (one every 5 seconds), and clears its activity when the game exits. You can turn it off in Geode's mod settings under **Discord Rich Presence**. The module lives in `src/discord/` and is separate from the gameplay code: `model.cpp` builds the activity and JSON, `client.cpp` runs one worker thread, and one `transport_*.cpp` exists per platform.
+
+| Platform | Rich Presence |
+| --- | --- |
+| Windows | Yes, when the Discord desktop app is running |
+| macOS (Intel and Apple Silicon) | Yes, when the Discord desktop app is running |
+| Android 32-bit and 64-bit | Off. Discord's unauthenticated RPC on Android needs the Discord Social SDK 1.10+ (not bundled here), so Alt Flow makes no connection and starts no background thread. |
+| iOS (JIT and JIT-less) | Off. Discord does not support unauthenticated RPC on iOS; it needs account linking through the Discord Social SDK. Alt Flow makes no connection and starts no background thread. |
+
+The two 1024x1024 artwork files are in `discord/`. Discord shows them only after they are uploaded once to the AltFlow Discord application (ID `1588361429059248231`) under Rich Presence -> Art Assets with the keys `altflow_logo` and `altflow_icon`; see `discord/README.md` for the exact steps. `docs/discord-jit-jitless.md` has the platform and JIT/JIT-less analysis.
+
 ## Releases and the updater
 The in-game updater reads your latest GitHub release. For it to offer an update, publish a release whose tag is newer than the installed version (for example `v2.0.1`) and attach the files `lumin.altflow.geode` and `lumin.altflow-2.2081.geode` to it. The update offer card shows the version line and, when the release has them, its notes in a small scroll box above **Later** and **Update**. The offer, the download screen and the restart countdown share one graphene-gray card with one anodized-violet mark: a short rule at the top left, the big figure and the progress fill. The download figure and bar glide to each new value, and the countdown bar drains smoothly through 3, 2 and 1 before the game restarts. `src/updater.cpp` stands alone: delete that file and the mod builds without the updater.
 
@@ -81,6 +100,7 @@ for t in assist pilot update profiles wave input; do
   g++ -std=c++20 -Wall -Wextra -Werror tests/${t}_test.cpp -o /tmp/${t}_test && /tmp/${t}_test
 done
 g++ -std=c++20 -Wall -Wextra -Werror -DGEODE_MOD_ID='"lumin.altflow"' tests/localization_test.cpp -o /tmp/localization_test && /tmp/localization_test
+g++ -std=c++20 -O2 -Wall -Wextra -Werror -pthread src/discord/model.cpp src/discord/client.cpp src/discord/transport_unix.cpp tests/discord_test.cpp -o /tmp/discord_test && /tmp/discord_test
 python3 tools/preflight.py
 python3 tools/check_package.py path/to/the/built.geode
 ```

@@ -32,6 +32,7 @@ The look is [Afterflow UI](https://github.com/prsevend/afterflow-ui) by the Afte
 - **Hand-back speed:** *quick* (default) gives you control back about 40% sooner after you stop spamming. *original* is the older, slower hand-back; pick it if a very uneven spam ever gets cut out mid-spam.
 - **CPS on screen (Show CPS):** your clicks per second in the bottom-left corner, green while the assist is spamming.
 - **Check for updates:** when the game starts, Alt Flow looks for a newer release on GitHub. If there is one, a graphene-gray card with a short anodized-violet rule shows the version line, the release notes in a small scroll box when the release has them, and offers to install it. It then shows the download progress and a smooth 3 second countdown before the game restarts.
+- **Discord Rich Presence (on by default, Windows and macOS):** shows **Playing AltFlow** in the menu, **Using AltFlow settings** while the control panel is open, and **Playing Geometry Dash with AltFlow** with the level name in a level, plus an elapsed timer, the Alt Flow artwork and the **Get AltFlow** and **Join the Discord** buttons. It needs the Discord desktop app running and no login. On Android and iOS it stays off and changes nothing.
 
 ## Platforms
 Geometry Dash 2.2091 (Geode v6) and 2.2081 (Geode v5), each for Windows, macOS (Apple Silicon and Intel), iOS (JIT and JIT-less), Android 64-bit (ARM64) and Android 32-bit (ARMv7).
